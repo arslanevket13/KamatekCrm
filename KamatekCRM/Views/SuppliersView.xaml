@@ -113,6 +113,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <!-- Şirket Adı -->
@@ -149,6 +150,24 @@
                         <StackPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,0,0,20">
                             <TextBlock Text="Firma Adresi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6"/>
                             <ui:TextBox Text="{Binding SelectedSupplier.Address, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Tam adres giriniz..." TextWrapping="Wrap" AcceptsReturn="True" Height="90" FontSize="14"/>
+                        </StackPanel>
+
+                        <!-- Bağlı Ürünler -->
+                        <StackPanel Grid.Row="4" Grid.ColumnSpan="3" Margin="0,0,0,12">
+                            <TextBlock Text="{Binding LinkedProductsCountDisplay}" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                            <DataGrid ItemsSource="{Binding LinkedProducts}" AutoGenerateColumns="False" IsReadOnly="True"
+                                      CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      MaxHeight="220" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                      Background="Transparent">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="SKU" Binding="{Binding SKU}" Width="100"/>
+                                    <DataGridTextColumn Header="Ürün Adı" Binding="{Binding ProductName}" Width="*" MinWidth="160"/>
+                                    <DataGridTextColumn Header="Stok" Binding="{Binding TotalStockQuantity}" Width="64"/>
+                                    <DataGridTextColumn Header="Alış" Binding="{Binding PurchasePrice, StringFormat='{}{0:N2} ₺'}" Width="96"/>
+                                    <DataGridTextColumn Header="Satış" Binding="{Binding SalePrice, StringFormat='{}{0:N2} ₺'}" Width="96"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
                         </StackPanel>
                     </Grid>
                 </ScrollViewer>

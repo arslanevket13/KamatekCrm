@@ -245,9 +245,65 @@
                             </StackPanel>
                         </Button>
 
+                        <Border Margin="16,10,16,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+                        <TextBlock Text="GÜNLÜK OPERASYON" Style="{DynamicResource NavigationSectionHeader}"
+                                   Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+
+                        <Button Command="{Binding NavigateToServiceJobsCommand}" ToolTip="İş Emirleri (F3: Yeni)">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CurrentViewName}" Value="ServiceJob">
+                                            <Setter Property="Foreground" Value="{DynamicResource SidebarActiveFgBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource WrenchIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
+                                <TextBlock Text=" İş Emirleri" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Command="{Binding OpenProjectQuoteCommand}" ToolTip="Proje &amp; Fiyat Teklifi (F4: Yeni)">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CurrentViewName}" Value="QuoteList">
+                                            <Setter Property="Foreground" Value="{DynamicResource SidebarActiveFgBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource ConstructionIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
+                                <TextBlock Text=" Proje &amp; Fiyat Teklifi" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Command="{Binding NavigateToCustomerInteractionsCommand}" ToolTip="İletişim &amp; Talepler (F2: Yeni)">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding CurrentViewName}" Value="CustomerInteractions">
+                                            <Setter Property="Foreground" Value="{DynamicResource SidebarActiveFgBrush}"/>
+                                            <Setter Property="FontWeight" Value="SemiBold"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource PhoneCallIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
+                                <TextBlock Text=" İletişim &amp; Talepler" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </Button>
+
                         <Border Margin="16,12,16,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSubtleBrush}"
                                 Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                        <TextBlock Text="CRM &amp; OPERASYON" Style="{DynamicResource NavigationSectionHeader}"
+                        <TextBlock Text="CRM &amp; STOK" Style="{DynamicResource NavigationSectionHeader}"
                                    Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
                         
                         <Button Command="{Binding NavigateToCustomersCommand}" ToolTip="Müşteriler">
@@ -264,23 +320,6 @@
                             <StackPanel Orientation="Horizontal">
                                 <Path Data="{StaticResource PeopleIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
                                 <TextBlock Text=" Müşteriler" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-                        </Button>
-
-                        <Button Command="{Binding NavigateToCustomerInteractionsCommand}" ToolTip="İletişim &amp; Talepler">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding CurrentViewName}" Value="CustomerInteractions">
-                                            <Setter Property="Foreground" Value="{DynamicResource SidebarActiveFgBrush}"/>
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource PhoneCallIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text=" İletişim &amp; Talepler" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>
                         </Button>
 
@@ -317,23 +356,6 @@
                                 <TextBlock Text=" Stoklar" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>
                         </Button>
-                        
-                        <Button Command="{Binding NavigateToServiceJobsCommand}" ToolTip="İş Emirleri">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding CurrentViewName}" Value="ServiceJob">
-                                            <Setter Property="Foreground" Value="{DynamicResource SidebarActiveFgBrush}"/>
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource WrenchIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text=" İş Emirleri" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-                        </Button>
 
                         <!-- Separator -->
                         <Border Margin="16,12,16,6" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSubtleBrush}"
@@ -362,23 +384,6 @@
                             <StackPanel Orientation="Horizontal">
                                 <Path Data="{StaticResource ClipboardIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
                                 <TextBlock Text=" Fiyat Teklifi" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-                        </Button>
-
-                        <Button Command="{Binding OpenProjectQuoteCommand}" ToolTip="Proje &amp; Teklif">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding CurrentViewName}" Value="QuoteList">
-                                            <Setter Property="Foreground" Value="{DynamicResource SidebarActiveFgBrush}"/>
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource ConstructionIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text=" Proje &amp; Teklif" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
                             </StackPanel>
                         </Button>
 
@@ -691,6 +696,19 @@
                     <!-- Center / Right Status & Search & User Profile -->
                     <!-- Single-line StackPanel: ASLA alt satıra düşmez, taşmayı sol sütun text-trimming yönetir -->
                     <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+
+                        <!-- Top-Bar Quick-Launch Strip (F2 / F3 / F4) -->
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                            <ui:Button Content="+ Talep" Appearance="Secondary" Height="30" Padding="9,0" FontSize="11"
+                                       Margin="0,0,6,0" ToolTip="Yeni İletişim Talebi (F2)"
+                                       Command="{Binding QuickNewInteractionCommand}"/>
+                            <ui:Button Content="+ İş Emri" Appearance="Primary" Height="30" Padding="9,0" FontSize="11"
+                                       Margin="0,0,6,0" ToolTip="Yeni İş Emri (F3)"
+                                       Command="{Binding QuickNewServiceJobCommand}"/>
+                            <ui:Button Content="+ Teklif" Appearance="Secondary" Height="30" Padding="9,0" FontSize="11"
+                                       ToolTip="Yeni Proje Teklifi (F4)"
+                                       Command="{Binding QuickNewProjectQuoteCommand}"/>
+                        </StackPanel>
                         
                         <!-- Server Connection Status Pill -->
                         <Border CornerRadius="12" Padding="10,4" Margin="0,0,10,0" Background="{DynamicResource SurfacePageBrush}">

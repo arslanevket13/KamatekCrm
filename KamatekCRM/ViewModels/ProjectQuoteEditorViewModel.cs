@@ -1466,6 +1466,71 @@ namespace KamatekCrm.ViewModels
             return string.Concat(value.Trim().Select(character => invalid.Contains(character) ? '_' : character));
         }
 
+        #region Ticari Şartname Şablonları (Apartman / Fabrika / Kurumsal Bakım)
+
+        public sealed record CommercialTermTemplate(string Name, string TermsText);
+
+        public IReadOnlyList<CommercialTermTemplate> CommercialTermTemplates { get; } = new[]
+        {
+            new CommercialTermTemplate(
+                "Apartman / Site",
+                "Ödeme: %40 sipariş avansı, %60 montaj ve devreye alma tesliminde.\n" +
+                "Garanti: Kullanılan tüm ürünlerde 2 yıl distribütör, işçilikte 1 yıl servis garantisi.\n" +
+                "Geçerlilik: Teklif tarihinden itibaren 15 takvim günü geçerlidir.\n" +
+                "Teslimat: Onay sonrası 3-5 iş günü içinde montaj başlatılır; kablolama ve devreye alma dahildir."),
+            new CommercialTermTemplate(
+                "Fabrika / Endüstriyel",
+                "Ödeme: %50 sipariş onayı ile peşin, %30 malzeme tesliminde, %20 geçici kabul ve test sonrasında.\n" +
+                "Garanti: Endüstriyel ekipmanlarda 2 yıl garanti, 7/24 kritik arıza SLA desteği opsiyoneldir.\n" +
+                "Geçerlilik: Teklif tarihinden itibaren 10 iş günü (kur değişimlerinde TCMB satış kuru esas alınır).\n" +
+                "Teslimat: İş güvenliği (İSG) evrakları ve saha koordinasyonu sonrası 7-14 iş günü içinde teslim."),
+            new CommercialTermTemplate(
+                "Kurumsal Bakım Anlaşması",
+                "Ödeme: Aylık / yıllık periyodik faturalandırma, fatura tarihinden itibaren 15 gün vade.\n" +
+                "Garanti ve SLA: Yılda 4 periyodik koruyucu bakım + arıza bildiriminde en geç 24 saat içinde yerinde müdahale.\n" +
+                "Geçerlilik: Teklif 30 gün geçerlidir; sözleşme süresi 12 aydır.\n" +
+                "Kapsam: Yazılım güncellemeleri, sistem sağlık raporu ve arıza tespit işçiliği dahildir (yedek parça hariç).")
+        };
+
+        private CommercialTermTemplate? _selectedCommercialTemplate;
+        public CommercialTermTemplate? SelectedCommercialTemplate
+        {
+            get => _selectedCommercialTemplate;
+            set
+            {
+                if (SetProperty(ref _selectedCommercialTemplate, value))
+                {
+                    ApplyCommercialTemplateCommand.NotifyCanExecuteChanged();
+                }
+            }
+        }
+
+        public string CommercialTermsText
+        {
+            get => CurrentProject?.PaymentTerms ?? string.Empty;
+            set
+            {
+                if (CurrentProject is null) return;
+                if (CurrentProject.PaymentTerms != value)
+                {
+                    CurrentProject.PaymentTerms = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
+
+        private bool CanApplyCommercialTemplate() => SelectedCommercialTemplate is not null;
+
+        [RelayCommand(CanExecute = nameof(CanApplyCommercialTemplate))]
+        private void ApplyCommercialTemplate()
+        {
+            if (SelectedCommercialTemplate is null) return;
+            CommercialTermsText = SelectedCommercialTemplate.TermsText;
+            _toastService?.ShowSuccess($"'{SelectedCommercialTemplate.Name}' ticari şartnamesi uygulandı (UI + PDF).");
+        }
+
+        #endregion
+
         [RelayCommand]
         private void Cancel(object? parameter)
         {

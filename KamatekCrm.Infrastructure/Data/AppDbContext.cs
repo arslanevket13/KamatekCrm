@@ -123,6 +123,9 @@ namespace KamatekCrm.Infrastructure.Data
         public DbSet<InstallationMaterial> InstallationMaterials { get; set; }
         public DbSet<InstallationTask> InstallationTasks { get; set; }
         public DbSet<JobDelivery> JobDeliveries { get; set; }
+        public DbSet<WorkCategory> WorkCategories { get; set; }
+        public DbSet<MaterialKit> MaterialKits { get; set; }
+        public DbSet<MaterialKitItem> MaterialKitItems { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -667,6 +670,63 @@ namespace KamatekCrm.Infrastructure.Data
             {
                 entity.HasIndex(e => e.Date);
                 entity.HasIndex(e => e.TransactionType);
+            });
+
+            modelBuilder.Entity<Product>(entity =>
+            {
+                entity.HasOne(e => e.Supplier)
+                      .WithMany(s => s.Products)
+                      .HasForeignKey(e => e.SupplierId)
+                      .OnDelete(DeleteBehavior.SetNull);
+                entity.HasIndex(e => e.SupplierId);
+            });
+
+            modelBuilder.Entity<WorkCategory>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.ColorHex).HasMaxLength(16);
+                entity.Property(e => e.DefaultChecklistJson).HasColumnType("jsonb");
+                entity.HasIndex(e => e.DisplayOrder);
+                entity.HasIndex(e => e.IsActive);
+            });
+
+            modelBuilder.Entity<MaterialKit>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(160);
+                entity.Property(e => e.Description).HasMaxLength(500);
+                entity.HasOne(e => e.Category)
+                      .WithMany()
+                      .HasForeignKey(e => e.CategoryId)
+                      .OnDelete(DeleteBehavior.SetNull);
+                entity.HasIndex(e => e.IsActive);
+            });
+
+            modelBuilder.Entity<MaterialKitItem>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.HasOne(e => e.MaterialKit)
+                      .WithMany(k => k.Items)
+                      .HasForeignKey(e => e.MaterialKitId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(e => e.Product)
+                      .WithMany()
+                      .HasForeignKey(e => e.ProductId)
+                      .OnDelete(DeleteBehavior.Restrict);
+                entity.HasIndex(e => e.MaterialKitId);
+                entity.HasIndex(e => e.ProductId);
+            });
+
+            modelBuilder.Entity<Transaction>(entity =>
+            {
+                entity.Property(e => e.RemainingAmount).HasColumnType("decimal(18,2)");
+                entity.HasOne(e => e.ServiceJob)
+                      .WithMany()
+                      .HasForeignKey(e => e.ServiceJobId)
+                      .OnDelete(DeleteBehavior.SetNull);
+                entity.HasIndex(e => e.ServiceJobId);
+                entity.HasIndex(e => e.DueDateUtc);
             });
         }
 

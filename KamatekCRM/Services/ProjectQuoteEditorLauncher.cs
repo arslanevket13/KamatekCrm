@@ -22,14 +22,27 @@ public sealed class ProjectQuoteEditorLauncher : IProjectQuoteEditorLauncher
         _serviceProvider = serviceProvider;
     }
 
-    public void ShowNew() => CreateWindow().ShowDialog();
+    public void ShowNew()
+    {
+        var window = CreateWindow();
+        WindowPlacementService.Attach(window, "ProjectQuoteEditor");
+        window.Closed += (_, _) => EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Quote"));
+        window.Show();
+    }
 
     public void ShowEdit(int projectId)
     {
+        var key = $"ProjectQuote:{projectId}";
+        if (WorkstationWindowRegistry.TryActivate(key)) return;
+
         var window = CreateWindow();
         if (window.DataContext is ProjectQuoteEditorViewModel viewModel)
             viewModel.LoadExistingProject(projectId);
-        window.ShowDialog();
+
+        WindowPlacementService.Attach(window, "ProjectQuoteEditor");
+        WorkstationWindowRegistry.Register(key, window);
+        window.Closed += (_, _) => EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Quote", projectId));
+        window.Show();
     }
 
     private ProjectQuoteEditorWindow CreateWindow() =>

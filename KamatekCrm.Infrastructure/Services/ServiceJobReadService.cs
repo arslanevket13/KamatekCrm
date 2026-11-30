@@ -268,6 +268,7 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             {
                 item.Id, item.WorkOrderType, item.Description, item.DiscoveryTechnicalNotes,
                 item.TechnicianNotes, item.AssignedTechnician, item.Priority, item.ScheduledDate,
+                item.DiscoveryChecklistJson,
                 item.CustomerId, item.Customer.FullName, item.Customer.CompanyName,
                 item.Customer.PhoneNumber, item.Customer.City, item.Customer.District,
                 item.Customer.Neighborhood, item.Customer.Street, item.Customer.BuildingNo,
@@ -280,7 +281,8 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             row.Id, row.WorkOrderType, row.Description, row.DiscoveryTechnicalNotes,
             row.TechnicianNotes, row.AssignedTechnician, row.Priority, row.ScheduledDate,
             row.CustomerId, row.FullName, row.CompanyName ?? string.Empty, row.PhoneNumber,
-            BuildAddress(row.Neighborhood, row.Street, row.BuildingNo, row.ApartmentNo, row.District, row.City)));
+            BuildAddress(row.Neighborhood, row.Street, row.BuildingNo, row.ApartmentNo, row.District, row.City),
+            row.DiscoveryChecklistJson));
     }
 
     public async Task<Result<WorkOrderWorkflowDto>> GetWorkOrderWorkflowAsync(

@@ -1,0 +1,44 @@
+<Window x:Class="KamatekCrm.Views.DetachedModuleWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="Kamatek CRM"
+        Width="1280" Height="780"
+        MinWidth="960" MinHeight="600"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterScreen"
+        Style="{DynamicResource PremiumWindowStyle}"
+        Background="{DynamicResource SurfacePageBrush}">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Compact Workstation Bar -->
+        <Border Grid.Row="0" Background="{DynamicResource SurfaceCardBrush}"
+                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
+                Padding="14,8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button x:Name="SendToScreenButton"
+                               Content="Diğer Ekrana Gönder"
+                               Icon="{ui:SymbolIcon DesktopArrowRight24}"
+                               Appearance="Secondary" Height="30" Padding="10,0" FontSize="11"
+                               ToolTip="Pencereyi diğer monitöre taşı ve tam ekran yap"
+                               Click="SendToScreenButton_Click"/>
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:SymbolIcon Symbol="WindowNew24" FontSize="16" Foreground="{DynamicResource AccentPrimaryBrush}" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="ModuleHeaderTitle" Text="Ayrılmış Çalışma Penceresi"
+                               FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- Hosted Module Content -->
+        <ContentControl x:Name="ModuleContentHost" Grid.Row="1"/>
+    </Grid>
+</Window>

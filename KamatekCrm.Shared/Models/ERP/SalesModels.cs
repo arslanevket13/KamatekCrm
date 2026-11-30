@@ -80,6 +80,16 @@ namespace KamatekCrm.Shared.Models
         public string Description { get; set; } = string.Empty;
         public int? SalesOrderId { get; set; }
         public int? SalesReturnId { get; set; }
+        public int? ServiceJobId { get; set; }
+        [ForeignKey(nameof(ServiceJobId))]
+        public virtual ServiceJob? ServiceJob { get; set; }
+        public int? QuoteId { get; set; }
+        public string? InvoiceNo { get; set; }
+        public DateTime? DueDateUtc { get; set; }
+        public PaymentMethod? PaymentMethod { get; set; }
+        public decimal RemainingAmount { get; set; }
+        public string? RecordedByUser { get; set; }
+        public string? DetailedNote { get; set; }
         public string? ReconciliationKey { get; set; }
         [ForeignKey(nameof(CustomerId))]
         public virtual Customer? Customer { get; set; }

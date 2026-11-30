@@ -74,10 +74,15 @@
                                Command="{Binding LoadInteractionsCommand}" Appearance="Secondary"
                                Height="34" Width="34" Padding="0" Margin="0,0,10,0" Cursor="Hand" VerticalAlignment="Center"/>
 
-                    <!-- + Yeni Kayıt (Ctrl+N) Butonu -->
-                    <ui:Button Grid.Column="4" Icon="{ui:SymbolIcon Add24}" Content="+ Yeni Kayıt (Ctrl+N)"
-                               Command="{Binding OpenNewDrawerCommand}" Appearance="Primary"
-                               Height="34" Padding="14,0" FontWeight="SemiBold" Cursor="Hand" VerticalAlignment="Center"/>
+                    <!-- + Yeni Kayıt (Ctrl+N) + Pop-out -->
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Icon="{ui:SymbolIcon Add24}" Content="+ Yeni Kayıt (Ctrl+N)"
+                                   Command="{Binding OpenNewDrawerCommand}" Appearance="Primary"
+                                   Height="34" Padding="14,0" Margin="0,0,8,0" FontWeight="SemiBold" Cursor="Hand"/>
+                        <ui:Button Icon="{ui:SymbolIcon WindowNew24}" ToolTip="Yeni Pencerede Aç (Çoklu Monitör)"
+                                   Appearance="Secondary" Height="34" Width="34" Padding="0" Cursor="Hand"
+                                   Click="PopOutButton_Click"/>
+                    </StackPanel>
                 </Grid>
             </Border>
 

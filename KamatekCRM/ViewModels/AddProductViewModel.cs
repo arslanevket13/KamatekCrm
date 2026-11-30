@@ -1,4 +1,5 @@
 using System;
+using System.Collections.ObjectModel;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
@@ -104,6 +105,117 @@ namespace KamatekCrm.ViewModels
             if (_isEditMode && !string.IsNullOrEmpty(_newProduct.ImagePath))
             {
                 LoadExistingImagePreview();
+            }
+
+            LoadSuppliers();
+        }
+
+        public ObservableCollection<Supplier> Suppliers { get; } = new();
+
+        private Supplier? _selectedSupplier;
+        public Supplier? SelectedSupplier
+        {
+            get => _selectedSupplier;
+            set
+            {
+                if (SetProperty(ref _selectedSupplier, value) && _newProduct != null)
+                {
+                    _newProduct.SupplierId = value?.Id;
+                    _newProduct.SupplierName = value is null
+                        ? string.Empty
+                        : (!string.IsNullOrWhiteSpace(value.CompanyName) ? value.CompanyName : value.Name);
+                    OnPropertyChanged(nameof(NewProduct));
+                }
+            }
+        }
+
+        private void LoadSuppliers()
+        {
+            try
+            {
+                using var context = _dbContextFactory.CreateDbContext();
+                var list = context.Suppliers
+                    .AsNoTracking()
+                    .Where(s => !s.IsDeleted && s.IsActive)
+                    .OrderBy(s => s.CompanyName)
+                    .ThenBy(s => s.Name)
+                    .ToList();
+
+                Suppliers.Clear();
+                foreach (var s in list)
+                {
+                    if (string.IsNullOrWhiteSpace(s.CompanyName)) s.CompanyName = s.Name;
+                    Suppliers.Add(s);
+                }
+
+                if (_newProduct != null)
+                {
+                    if (_newProduct.SupplierId.HasValue)
+                    {
+                        _selectedSupplier = Suppliers.FirstOrDefault(s => s.Id == _newProduct.SupplierId.Value);
+                    }
+                    else if (!string.IsNullOrWhiteSpace(_newProduct.SupplierName))
+                    {
+                        _selectedSupplier = Suppliers.FirstOrDefault(s =>
+                            string.Equals(s.CompanyName, _newProduct.SupplierName, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(s.Name, _newProduct.SupplierName, StringComparison.OrdinalIgnoreCase));
+                    }
+                    OnPropertyChanged(nameof(SelectedSupplier));
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Tedarikçi listesi ürün formu için yüklenemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private async Task QuickAddSupplierAsync()
+        {
+            if (_dialogService is null) return;
+            var companyName = await _dialogService.ShowInputAsync(
+                "Yeni tedarikçi firma adını girin:",
+                "Hızlı Tedarikçi Ekle");
+            if (string.IsNullOrWhiteSpace(companyName)) return;
+
+            try
+            {
+                var trimmed = companyName.Trim();
+                using var context = _dbContextFactory.CreateDbContext();
+                var existing = await context.Suppliers
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(s => !s.IsDeleted && s.CompanyName.ToLower() == trimmed.ToLower());
+
+                Supplier target;
+                if (existing is not null)
+                {
+                    target = existing;
+                }
+                else
+                {
+                    var entity = new Supplier
+                    {
+                        Name = trimmed,
+                        CompanyName = trimmed,
+                        IsActive = true,
+                        CreatedDate = DateTime.UtcNow
+                    };
+                    context.Suppliers.Add(entity);
+                    await context.SaveChangesAsync();
+                    target = entity;
+                }
+
+                if (!Suppliers.Any(s => s.Id == target.Id))
+                {
+                    Suppliers.Add(target);
+                }
+                SelectedSupplier = Suppliers.FirstOrDefault(s => s.Id == target.Id);
+                _toastService?.ShowSuccess($"Tedarikçi eklendi ve seçildi: {target.CompanyName}");
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Hızlı tedarikçi eklenirken hata oluştu.");
+                _toastService?.ShowError($"Tedarikçi eklenemedi: {ex.GetBaseException().Message}");
             }
         }
 
@@ -844,6 +956,7 @@ namespace KamatekCrm.ViewModels
                         trackedProduct.AverageCost = NewProduct.AverageCost;
                         trackedProduct.VatRate = NewProduct.VatRate;
                         trackedProduct.MinStockLevel = NewProduct.MinStockLevel;
+                        trackedProduct.SupplierId = NewProduct.SupplierId;
                         trackedProduct.SupplierName = NewProduct.SupplierName;
                         trackedProduct.ImagePath = NewProduct.ImagePath;
                         trackedProduct.Specifications = NewProduct.Specifications;
@@ -878,6 +991,7 @@ namespace KamatekCrm.ViewModels
                             VatRate = NewProduct.VatRate,
                             MinStockLevel = NewProduct.MinStockLevel,
                             TotalStockQuantity = openingStock,
+                            SupplierId = NewProduct.SupplierId,
                             SupplierName = NewProduct.SupplierName,
                             ImagePath = NewProduct.ImagePath,
                             Specifications = NewProduct.Specifications

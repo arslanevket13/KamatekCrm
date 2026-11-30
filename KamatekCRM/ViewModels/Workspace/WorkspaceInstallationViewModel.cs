@@ -117,7 +117,7 @@ namespace KamatekCrm.ViewModels
             OnPropertyChanged(nameof(CompletionSummary));
         }
 
-        /// <summary>Montajı planlar (yalnızca kabul edilmiş teklif; servis doğrular).</summary>
+        /// <summary>Montajı planlar (yalnızca kabul edilmiş teklif; takvim + saat + teknisyen çakışma kontrolü).</summary>
         public async Task PlanAsync()
         {
             if (!IsActionEnabled(WorkOrderAction.PlanInstallation, out var reason))
@@ -126,28 +126,26 @@ namespace KamatekCrm.ViewModels
                 return;
             }
 
-            string? dateInput = await _dialogService.ShowInputAsync(
-                "Montaj tarihi (ör. 2026-08-10) ve/veya boş bırakarak planlayın:",
-                "Montaj Planlama");
-            if (dateInput is null) return; // iptal
-
-            DateTime? installationDate = null;
-            if (!string.IsNullOrWhiteSpace(dateInput))
-            {
-                if (!DateTime.TryParse(dateInput, out var parsed))
-                {
-                    _toastService.ShowWarning("Geçerli bir tarih girilmedi; montaj plansız kaydedilecek.");
-                }
-                else
-                {
-                    installationDate = parsed;
-                }
-            }
-
             try
             {
+                var planVm = new SchedulePlanningViewModel(
+                    _readService,
+                    _jobId,
+                    dialogTitle: $"Montaj Planlama — İş #{_jobId}",
+                    subtitle: "Montaj tarihi (takvim), saat dilimi ve teknisyen seçin; program çakışmaları canlı kontrol edilir.",
+                    confirmButtonText: "Montajı Planla");
+                await planVm.InitializeAsync(Technician == "—" || Technician == "Atanmadı" ? null : Technician);
+
+                var planWindow = new SchedulePlanningWindow(planVm) { Owner = _ownerProvider() };
+                if (planWindow.ShowDialog() != true) return;
+
                 var result = await _commandService.PlanInstallationAsync(new PlanInstallationRequest(
-                    _jobId, null, null, installationDate, null, App.CurrentUser?.Username ?? "Sistem"));
+                    _jobId,
+                    planVm.SelectedTechnicianId,
+                    planVm.SelectedTechnicianName,
+                    planVm.ScheduledDateUtc,
+                    string.IsNullOrWhiteSpace(planVm.Notes) ? null : planVm.Notes.Trim(),
+                    App.CurrentUser?.Username ?? "Sistem"));
                 if (result.IsFailure)
                 {
                     _toastService.ShowError(result.Error);
@@ -160,7 +158,8 @@ namespace KamatekCrm.ViewModels
             }
             catch (Exception ex)
             {
-                _toastService.ShowError($"Montaj planlanamadı: {ex.Message}");
+                Serilog.Log.Error(ex, "Montaj planlanırken hata oluştu. JobId={JobId}", _jobId);
+                _toastService.ShowError($"Montaj planlanamadı: {ex.GetBaseException().Message}");
             }
         }
 
@@ -189,11 +188,13 @@ namespace KamatekCrm.ViewModels
                 }
 
                 var window = new InstallationEditorWindow(vm) { Owner = _ownerProvider() };
-                if (window.ShowDialog() == true) await _refresh();
+                window.ShowDialog();
+                await _refresh();
             }
             catch (Exception ex)
             {
-                _toastService.ShowError($"Montaj ekranı açılamadı: {ex.Message}");
+                Serilog.Log.Error(ex, "Montaj ekranı açılırken hata oluştu. JobId={JobId}", _jobId);
+                _toastService.ShowError($"Montaj ekranı açılamadı: {ex.GetBaseException().Message}");
             }
         }
 

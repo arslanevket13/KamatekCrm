@@ -437,27 +437,60 @@ namespace KamatekCrm.ViewModels
             }
         }
 
+        private bool _hasScheduleConflict;
+        public bool HasScheduleConflict
+        {
+            get => _hasScheduleConflict;
+            private set => SetProperty(ref _hasScheduleConflict, value);
+        }
+
+        private string _scheduleConflictWarningText = string.Empty;
+        public string ScheduleConflictWarningText
+        {
+            get => _scheduleConflictWarningText;
+            private set => SetProperty(ref _scheduleConflictWarningText, value);
+        }
+
+        private string _prioritySlaHintText = "Normal öncelik: Önerilen SLA 72 saat (düzenlenebilir)";
+        public string PrioritySlaHintText
+        {
+            get => _prioritySlaHintText;
+            private set => SetProperty(ref _prioritySlaHintText, value);
+        }
+
         public async Task<bool> CheckScheduleConflictAsync()
         {
+            HasScheduleConflict = false;
+            ScheduleConflictWarningText = string.Empty;
             if (!_selectedTechnicianId.HasValue || !_scheduledDate.HasValue) return false;
             try
             {
+                var checkUtc = _scheduledDate.Value.Kind == DateTimeKind.Utc
+                    ? _scheduledDate.Value
+                    : DateTime.SpecifyKind(_scheduledDate.Value, DateTimeKind.Local).ToUniversalTime();
+
                 var result = await _serviceJobReadService.CheckTechnicianConflictAsync(
                     _selectedTechnicianId.Value,
-                    _scheduledDate.Value,
+                    checkUtc,
                     SelectedServiceJob?.Id);
 
                 if (result.IsSuccess && result.Value is not null && result.Value.Count > 0)
                 {
                     var conflict = result.Value[0];
                     string techName = Technicians?.FirstOrDefault(t => t.Id == _selectedTechnicianId.Value)?.FullName ?? "Teknisyen";
-                    _toastService?.ShowWarning($"⚠️ Teknisyen Çakışması: {techName} için {conflict.ScheduledDate:dd.MM HH:mm} zamanında #{conflict.Id} numaralı aktif bir iş emri bulunmaktadır.");
+                    var conflictLocal = conflict.ScheduledDate.HasValue
+                        ? conflict.ScheduledDate.Value.ToLocalTime().ToString("dd.MM HH:mm")
+                        : "Planlı";
+                    string msg = $"Teknisyen Çakışması: {techName} için {conflictLocal} saatinde #{conflict.Id} ({conflict.CustomerFullName}) aktif iş emri mevcut.";
+                    HasScheduleConflict = true;
+                    ScheduleConflictWarningText = msg;
+                    _toastService?.ShowWarning(msg);
                     return true;
                 }
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"[ConflictCheck] Error: {ex.Message}");
+                Serilog.Log.Error(ex, "Teknisyen çakışma kontrolü hatası. TechId={TechId}", _selectedTechnicianId);
             }
             return false;
         }
@@ -472,18 +505,39 @@ namespace KamatekCrm.ViewModels
         }
 
         /// <summary>
-        /// Seçili öncelik (değiştiğinde yeni iş kaydında SLA hedef süresini Türkiye mesai saatlerine göre günceller)
+        /// Seçili öncelik (değiştiğinde önerilen SLA saati ve hedef tarihi otomatik hesaplar; kullanıcı düzenleyebilir).
         /// </summary>
         public JobPriority SelectedPriority
         {
             get => _selectedPriority;
             set
             {
-                if (SetProperty(ref _selectedPriority, value) && !_isEditing && _slaService != null)
+                if (SetProperty(ref _selectedPriority, value))
                 {
-                    SlaDeadline = _slaService.CalculateWorkingHoursDeadline(
-                        DateTime.UtcNow,
-                        _slaService.GetDefaultSlaDuration(value));
+                    var suggestion = _intelligenceService?.SuggestPrioritySchedule(value);
+                    if (suggestion is not null)
+                    {
+                        PrioritySlaHintText = $"{suggestion.Summary} — Önerilen hedef: {suggestion.SuggestedTargetDateUtc.ToLocalTime():dd.MM.yyyy HH:mm}";
+                    }
+
+                    if (!_isEditing)
+                    {
+                        if (_slaService != null)
+                        {
+                            SlaDeadline = _slaService.CalculateWorkingHoursDeadline(
+                                DateTime.UtcNow,
+                                _slaService.GetDefaultSlaDuration(value));
+                        }
+                        else if (suggestion is not null)
+                        {
+                            SlaDeadline = suggestion.SuggestedTargetDateUtc.ToLocalTime();
+                        }
+
+                        if (!ScheduledDate.HasValue && suggestion is not null)
+                        {
+                            ScheduledDate = suggestion.SuggestedTargetDateUtc.ToLocalTime();
+                        }
+                    }
                 }
             }
         }
@@ -1446,11 +1500,24 @@ namespace KamatekCrm.ViewModels
 
             if (!string.IsNullOrEmpty(job.CategoriesJson))
             {
-                var jobCats = JsonSerializer.Deserialize<System.Collections.Generic.List<int>>(job.CategoriesJson);
-                if (jobCats != null)
+                var names = ParseRowCategoryNames(job);
+                foreach (var gcat in GlobalWorkCategories)
                 {
-                    foreach (var cat in CategoryItems)
-                        cat.IsSelected = jobCats.Contains((int)cat.Category);
+                    gcat.IsSelected = names.Any(n => string.Equals(n, gcat.Name, StringComparison.OrdinalIgnoreCase));
+                }
+
+                try
+                {
+                    var jobCats = JsonSerializer.Deserialize<System.Collections.Generic.List<int>>(job.CategoriesJson);
+                    if (jobCats != null)
+                    {
+                        foreach (var cat in CategoryItems)
+                            cat.IsSelected = jobCats.Contains((int)cat.Category);
+                    }
+                }
+                catch (JsonException)
+                {
+                    // Yeni dinamik string[] formatında saklanan kategoriler GlobalWorkCategories üzerinden yüklendi.
                 }
             }
 
@@ -1528,46 +1595,68 @@ namespace KamatekCrm.ViewModels
         }
 
         /// <summary>
-        /// İş detayını görüntüle (Sağ Çekmece Panelini Aç)
+        /// İş Emri Çalışma Alanını açar (Kanban kartı, Tablo satırı, Sağ önizleme ve Takvim slotundan çağrılır).
         /// </summary>
         [RelayCommand]
-        private void ViewJobDetail(ServiceJobRowDto? job)
+        private async Task ViewJobDetail(ServiceJobRowDto? job)
         {
-            if (job != null)
-            {
-                SelectedServiceJob = job;
-                _ = LoadSelectedJobHistory();
-            }
-            IsDetailPanelOpen = true;
+            await OpenWorkspaceAsync(job);
         }
 
         [RelayCommand]
         private async Task EditJob(ServiceJobRowDto? job)
         {
+            await OpenWorkspaceAsync(job);
+        }
+
+        private async Task OpenWorkspaceAsync(ServiceJobRowDto? job)
+        {
             var targetJob = job ?? SelectedServiceJob;
-            if (targetJob == null) return;
-
-            // 'İşi Düzenle' artık yeni kayıt formunu değil, İş Emri Çalışma Alanını açar.
-            // Genel bilgiler, çalışma alanından ayrı bir butonla düzenlenebilir.
-            var workspaceVm = new WorkOrderWorkspaceViewModel(
-                targetJob,
-                _serviceJobReadService,
-                _serviceJobCommandService,
-                _pdfService,
-                _dialogService,
-                _toastService,
-                () => OpenGeneralEditorWindowAsync(targetJob),
-                _intelligenceService);
-
-            if (!await workspaceVm.InitializeAsync()) return;
-
-            var window = new WorkOrderWorkspaceWindow(workspaceVm)
+            if (targetJob == null)
             {
-                Owner = System.Windows.Application.Current.MainWindow
-            };
-            window.ShowDialog();
+                _toastService?.ShowWarning("Lütfen önce bir iş emri seçin.");
+                return;
+            }
 
-            await RefreshList();
+            SelectedServiceJob = targetJob;
+
+            var windowKey = $"WorkOrder:{targetJob.Id}";
+            if (WorkstationWindowRegistry.TryActivate(windowKey))
+            {
+                return;
+            }
+
+            try
+            {
+                var workspaceVm = new WorkOrderWorkspaceViewModel(
+                    targetJob,
+                    _serviceJobReadService,
+                    _serviceJobCommandService,
+                    _pdfService,
+                    _dialogService,
+                    _toastService,
+                    () => OpenGeneralEditorWindowAsync(targetJob),
+                    _intelligenceService);
+
+                if (!await workspaceVm.InitializeAsync())
+                {
+                    _toastService?.ShowError("İş emri çalışma alanı yüklenemedi.");
+                    return;
+                }
+
+                var window = new WorkOrderWorkspaceWindow(workspaceVm);
+                WorkstationWindowRegistry.Register(windowKey, window);
+                window.Closed += (_, _) =>
+                {
+                    RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterWorkspaceClose");
+                };
+                window.Show();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "İş emri çalışma alanı açılırken hata oluştu. JobId={JobId}", targetJob.Id);
+                _toastService?.ShowError($"Çalışma alanı açılamadı: {ex.GetBaseException().Message}");
+            }
         }
 
         /// <summary>
@@ -1726,14 +1815,28 @@ namespace KamatekCrm.ViewModels
             {
                 if (target?.InstallationOrderId is null)
                 {
+                    var planVm = new SchedulePlanningViewModel(
+                        _serviceJobReadService,
+                        jobId.Value,
+                        dialogTitle: $"Montaj Planlama — İş #{jobId.Value}",
+                        subtitle: "Montaj tarihi (takvim), saat dilimi ve teknisyen seçin; program çakışmaları canlı kontrol edilir.",
+                        confirmButtonText: "Montajı Planla");
+                    await planVm.InitializeAsync(target?.AssignedTechnician);
+
+                    var planWindow = new SchedulePlanningWindow(planVm)
+                    {
+                        Owner = System.Windows.Application.Current.MainWindow
+                    };
+                    if (planWindow.ShowDialog() != true) return;
+
                     _loadingService?.Show("Montaj emri hazırlanıyor...");
                     var result = await _serviceJobCommandService.PlanInstallationAsync(
                         new PlanInstallationRequest(
                             jobId.Value,
-                            null,
-                            null,
-                            DateTime.UtcNow.Date.AddDays(1),
-                            null,
+                            planVm.SelectedTechnicianId,
+                            planVm.SelectedTechnicianName,
+                            planVm.ScheduledDateUtc,
+                            string.IsNullOrWhiteSpace(planVm.Notes) ? null : planVm.Notes.Trim(),
                             App.CurrentUser?.Username ?? "Sistem"));
 
                     if (result.IsFailure || result.Value is null)
@@ -2375,11 +2478,17 @@ namespace KamatekCrm.ViewModels
                 }
 
                 // === ADIM 2: Kategorileri JSON olarak kaydet ===
+                var selectedGlobalCategoryNames = GlobalWorkCategories
+                    .Where(c => c.IsSelected)
+                    .Select(c => c.Name)
+                    .ToList();
                 var selectedCategories = CategoryItems?
                     .Where(c => c.IsSelected)
                     .Select(c => (int)c.Category)
                     .ToList() ?? new List<int>();
-                string categoriesJson = JsonSerializer.Serialize(selectedCategories);
+                string categoriesJson = selectedGlobalCategoryNames.Count > 0
+                    ? JsonSerializer.Serialize(selectedGlobalCategoryNames)
+                    : JsonSerializer.Serialize(selectedCategories);
 
                 // Keşif talebi için Description boşsa otomatik doldur
                 if (IsDiscoveryOnly && string.IsNullOrWhiteSpace(Description))
@@ -2698,7 +2807,7 @@ namespace KamatekCrm.ViewModels
                         if (data.Discovery is not null)
                         {
                             if (!await ChooseAndGenerateAsync("Keşif Raporunu Kaydet", suggestedName, filePath =>
-                                    _pdfService.GenerateDiscoveryReportPdf(data.Discovery, jobInfo, filePath)))
+                                    _pdfService.GenerateDiscoveryReportPdf(data.Discovery, jobInfo, filePath, data.Visits)))
                                 return;
                         }
                         else

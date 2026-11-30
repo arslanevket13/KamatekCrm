@@ -416,12 +416,15 @@ namespace KamatekCrm.ViewModels
                     break;
                 case WorkOrderAction.CreateQuotation:
                     await DiscoveryTab.CreateQuotationAsync();
+                    ActiveTabIndex = 2;
                     break;
                 case WorkOrderAction.EditQuotation:
-                case WorkOrderAction.AcceptQuotation:
                 case WorkOrderAction.RejectQuotation:
                 case WorkOrderAction.ReviseQuotation:
                     await QuotationTab.OpenEditorAsync();
+                    break;
+                case WorkOrderAction.AcceptQuotation:
+                    await QuotationTab.AcceptAndProceedToInstallationAsync();
                     break;
                 case WorkOrderAction.SendQuotation:
                     // Gerçek uygulama: teklifi gönderilmiş olarak işaretle (Draft → Sent).
@@ -463,6 +466,7 @@ namespace KamatekCrm.ViewModels
 
             // Sekme işlemi sonrası tüm sekmelerin güncel veriyi yansıtmasını garanti et
             await InitializeAsync();
+            EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", _jobId));
         }
 
         private async Task OpenGeneralEditorAsync()

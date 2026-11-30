@@ -54,6 +54,13 @@
                            Appearance="Secondary"
                            Height="38" Padding="14,0" Margin="0,0,8,0"/>
 
+                <ui:Button Content="Paket / Reçete"
+                           Icon="{ui:SymbolIcon Box24}"
+                           Command="{Binding OpenMaterialKitManagerCommand}"
+                           Appearance="Secondary"
+                           ToolTip="Stok ürünlerinden malzeme paketi / reçete oluştur ve yönet"
+                           Height="38" Padding="14,0" Margin="0,0,8,0"/>
+
                 <ui:Button Content="Yeni Ürün Ekle" 
                            Icon="{ui:SymbolIcon Add24}"
                            Command="{Binding AddNewProductCommand}"

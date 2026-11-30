@@ -220,7 +220,7 @@ namespace KamatekCrm.ViewModels
                 switch (item.Key)
                 {
                     case "Discovery":
-                        _pdfService.GenerateDiscoveryReportPdf(workflow.Discovery!, document.Value, filePath);
+                        _pdfService.GenerateDiscoveryReportPdf(workflow.Discovery!, document.Value, filePath, workflow.Visits);
                         break;
                     case "Quotation":
                         _pdfService.GenerateWorkOrderQuotationPdf(workflow.Quotation!, document.Value, filePath);

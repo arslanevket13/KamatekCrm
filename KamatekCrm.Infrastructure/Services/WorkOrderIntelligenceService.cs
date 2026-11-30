@@ -199,12 +199,31 @@ public sealed class WorkOrderIntelligenceService : IWorkOrderIntelligenceService
                     "SLA aşıldı",
                     WorkOrderSeverity.Critical));
             }
-            else if ((job.SlaDeadline.Value - now).TotalHours <= 24)
+            else
+            {
+                var totalSla = (job.SlaDeadline.Value - job.CreatedDate).TotalMinutes;
+                var elapsed = (now - job.CreatedDate).TotalMinutes;
+                bool over75 = totalSla > 0 && (elapsed / totalSla) >= 0.75;
+                if (over75 || (job.SlaDeadline.Value - now).TotalHours <= 24)
+                {
+                    alerts.Add(new WorkOrderAlertBadgeDto(
+                        WorkOrderAlertCode.SlaAtRisk,
+                        over75 ? "SLA %75+ tükendi" : "SLA riskli (<24s)",
+                        over75 ? WorkOrderSeverity.Critical : WorkOrderSeverity.Warning));
+                }
+            }
+        }
+
+        bool isUnstarted = job.Status is JobStatus.Pending or JobStatus.DiscoveryRequest or JobStatus.PendingDiscovery or JobStatus.InstallationPlanned;
+        if (!isClosed && isUnstarted && job.ScheduledDate.HasValue)
+        {
+            var hoursUntil = (job.ScheduledDate.Value - now).TotalHours;
+            if (hoursUntil <= 24 && hoursUntil >= -12)
             {
                 alerts.Add(new WorkOrderAlertBadgeDto(
-                    WorkOrderAlertCode.SlaAtRisk,
-                    "SLA riskli (<24s)",
-                    WorkOrderSeverity.Warning));
+                    WorkOrderAlertCode.FollowUpDue,
+                    hoursUntil < 0 ? "Planlanan saat geçti (başlamadı)" : "Planlanan tarih <24s (başlamadı)",
+                    WorkOrderSeverity.Critical));
             }
         }
 
@@ -279,12 +298,31 @@ public sealed class WorkOrderIntelligenceService : IWorkOrderIntelligenceService
                     "SLA aşıldı",
                     WorkOrderSeverity.Critical));
             }
-            else if ((row.SlaDeadline.Value - now).TotalHours <= 24)
+            else
+            {
+                var totalSla = (row.SlaDeadline.Value - row.CreatedDate).TotalMinutes;
+                var elapsed = (now - row.CreatedDate).TotalMinutes;
+                bool over75 = totalSla > 0 && (elapsed / totalSla) >= 0.75;
+                if (over75 || (row.SlaDeadline.Value - now).TotalHours <= 24)
+                {
+                    alerts.Add(new WorkOrderAlertBadgeDto(
+                        WorkOrderAlertCode.SlaAtRisk,
+                        over75 ? "SLA %75+ tükendi" : "SLA riskli (<24s)",
+                        over75 ? WorkOrderSeverity.Critical : WorkOrderSeverity.Warning));
+                }
+            }
+        }
+
+        bool isRowUnstarted = row.Status is JobStatus.Pending or JobStatus.DiscoveryRequest or JobStatus.PendingDiscovery or JobStatus.InstallationPlanned;
+        if (!isClosed && isRowUnstarted && row.ScheduledDate.HasValue)
+        {
+            var hoursUntil = (row.ScheduledDate.Value - now).TotalHours;
+            if (hoursUntil <= 24 && hoursUntil >= -12)
             {
                 alerts.Add(new WorkOrderAlertBadgeDto(
-                    WorkOrderAlertCode.SlaAtRisk,
-                    "SLA riskli (<24s)",
-                    WorkOrderSeverity.Warning));
+                    WorkOrderAlertCode.FollowUpDue,
+                    hoursUntil < 0 ? "Planlanan saat geçti (başlamadı)" : "Planlanan tarih <24s (başlamadı)",
+                    WorkOrderSeverity.Critical));
             }
         }
 
@@ -525,97 +563,320 @@ public sealed class WorkOrderIntelligenceService : IWorkOrderIntelligenceService
         {
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-            var products = await context.Products
+            var dbKits = await context.MaterialKits
                 .AsNoTracking()
-                .Where(p => !p.IsDeleted)
-                .Select(p => new { p.Id, p.ProductName, p.SalePrice })
+                .Where(k => k.IsActive)
+                .Include(k => k.Category)
+                .Include(k => k.Items)
+                    .ThenInclude(i => i.Product)
+                .OrderBy(k => k.Name)
                 .ToListAsync(cancellationToken);
 
-            var stockResult = await GetStockAvailabilityMapAsync(products.Select(p => p.Id), cancellationToken);
+            if (dbKits.Count == 0)
+            {
+                return Result.Success<IReadOnlyList<QuickMaterialKitDto>>(Array.Empty<QuickMaterialKitDto>());
+            }
+
+            var productIds = dbKits
+                .SelectMany(k => k.Items.Select(i => i.ProductId))
+                .Distinct()
+                .ToList();
+
+            var stockResult = await GetStockAvailabilityMapAsync(productIds, cancellationToken);
             IReadOnlyDictionary<int, int> stockMap = stockResult.IsSuccess && stockResult.Value is not null
                 ? stockResult.Value
                 : new Dictionary<int, int>();
 
-            QuickMaterialKitItemDto MatchItem(string displayName, int qty, params string[] keywords)
+            var kits = dbKits.Select(k =>
             {
-                var found = products.FirstOrDefault(p =>
-                    keywords.Any(k => p.ProductName.Contains(k, StringComparison.OrdinalIgnoreCase)));
-
-                if (found is null)
-                {
-                    return new QuickMaterialKitItemDto(null, displayName, qty, 0m, 0, false);
-                }
-
-                int avail = stockMap.TryGetValue(found.Id, out var s) ? s : 0;
-                return new QuickMaterialKitItemDto(
-                    found.Id,
-                    found.ProductName,
-                    qty,
-                    FinancialCalculator.RoundMoney(found.SalePrice),
-                    avail,
-                    avail >= qty);
-            }
-
-            var kits = new List<QuickMaterialKitDto>
-            {
-                new(
-                    "cctv-4ch",
-                    "4 Kameralı IP Güvenlik Seti",
-                    "Kamera",
-                    "4 IP Kamera, 4 Kanal NVR, 1TB Disk, PoE Switch ve CAT6 kablo",
-                    new[]
+                var items = k.Items
+                    .OrderBy(i => i.SortOrder)
+                    .ThenBy(i => i.Id)
+                    .Select(i =>
                     {
-                        MatchItem("IP Güvenlik Kamerası", 4, "kamera", "ipc", "bullet", "dome"),
-                        MatchItem("4 Kanal NVR Kayıt Cihazı", 1, "nvr", "kayıt"),
-                        MatchItem("Güvenlik Harddisk (HDD)", 1, "hdd", "disk", "skyhawk", "purple"),
-                        MatchItem("PoE Switch", 1, "poe", "switch"),
-                        MatchItem("CAT6 Kablo (Metre)", 100, "cat6", "kablo")
-                    }),
-                new(
-                    "intercom-std",
-                    "Apartman Görüntülü Diafon Seti",
-                    "Diafon",
-                    "Zil Paneli, Daire Monitörleri, Güç Kaynağı ve Bus/CAT6 Kablo",
-                    new[]
-                    {
-                        MatchItem("Diafon Zil Paneli", 1, "zil", "panel", "diafon"),
-                        MatchItem("Görüntülü Diafon Monitörü", 4, "monitör", "diafon", "interkom"),
-                        MatchItem("Diafon Güç Kaynağı", 1, "güç kaynağı", "adaptör", "trafo"),
-                        MatchItem("Diafon Kablosu (Metre)", 100, "dt8", "cat6", "kablo")
-                    }),
-                new(
-                    "fire-starter",
-                    "Yangın İhbar Başlangıç Paketi",
-                    "Yangın",
-                    "Yangın Santrali, Optik Duman Dedektörü, İhbar Butonu ve Siren",
-                    new[]
-                    {
-                        MatchItem("Yangın İhbar Santrali", 1, "yangın santral", "santral"),
-                        MatchItem("Optik Duman Dedektörü", 6, "duman", "dedektör"),
-                        MatchItem("Yangın İhbar Butonu", 2, "buton", "ihbar"),
-                        MatchItem("Flaşörlü Yangın Sireni", 2, "siren")
-                    }),
-                new(
-                    "alarm-home",
-                    "Hırsız Alarm Temel Kiti",
-                    "Alarm",
-                    "Alarm Paneli, PIR Dedektör, Manyetik Kontak ve Harici Siren",
-                    new[]
-                    {
-                        MatchItem("Alarm Kontrol Paneli", 1, "alarm panel", "alarm"),
-                        MatchItem("PIR Hareket Dedektörü", 3, "pir", "hareket"),
-                        MatchItem("Manyetik Kapı Kontağı", 2, "kontak", "manyetik"),
-                        MatchItem("Harici Alarm Sireni", 1, "siren")
+                        int avail = stockMap.TryGetValue(i.ProductId, out var s) ? s : 0;
+                        string name = i.Product?.ProductName ?? $"Ürün #{i.ProductId}";
+                        decimal price = FinancialCalculator.RoundMoney(i.Product?.SalePrice ?? 0m);
+                        return new QuickMaterialKitItemDto(
+                            i.ProductId,
+                            name,
+                            i.Quantity,
+                            price,
+                            avail,
+                            avail >= i.Quantity);
                     })
-            };
+                    .ToList();
+
+                return new QuickMaterialKitDto(
+                    k.Id.ToString(CultureInfo.InvariantCulture),
+                    k.Name,
+                    k.Category?.Name ?? "Genel",
+                    k.Description ?? string.Empty,
+                    items);
+            }).ToList();
 
             return Result.Success<IReadOnlyList<QuickMaterialKitDto>>(kits);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Hazır malzeme paketleri yüklenemedi.");
-            return Result.Failure<IReadOnlyList<QuickMaterialKitDto>>("Hazır malzeme paketleri alınamadı.");
+            _logger.LogError(ex, "Kullanıcı malzeme paketleri yüklenemedi.");
+            return Result.Failure<IReadOnlyList<QuickMaterialKitDto>>("Malzeme paketleri alınamadı.");
         }
+    }
+
+    public async Task<Result<IReadOnlyList<WorkCategoryDto>>> GetWorkCategoriesAsync(
+        bool includeArchived = false,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            bool anyExists = await context.WorkCategories.AsNoTracking().AnyAsync(cancellationToken);
+            if (!anyExists)
+            {
+                var defaults = new[]
+                {
+                    new KamatekCrm.Shared.Models.WorkOrders.WorkCategory { Name = "Genel Servis", ColorHex = "#2563EB", DisplayOrder = 1, IsActive = true, CreatedAtUtc = DateTime.UtcNow },
+                    new KamatekCrm.Shared.Models.WorkOrders.WorkCategory { Name = "Kurulum / Montaj", ColorHex = "#059669", DisplayOrder = 2, IsActive = true, CreatedAtUtc = DateTime.UtcNow },
+                    new KamatekCrm.Shared.Models.WorkOrders.WorkCategory { Name = "Bakım / Kontrol", ColorHex = "#0891B2", DisplayOrder = 3, IsActive = true, CreatedAtUtc = DateTime.UtcNow },
+                    new KamatekCrm.Shared.Models.WorkOrders.WorkCategory { Name = "Arıza / Onarım", ColorHex = "#DC2626", DisplayOrder = 4, IsActive = true, CreatedAtUtc = DateTime.UtcNow },
+                    new KamatekCrm.Shared.Models.WorkOrders.WorkCategory { Name = "Keşif / Danışmanlık", ColorHex = "#D97706", DisplayOrder = 5, IsActive = true, CreatedAtUtc = DateTime.UtcNow }
+                };
+                context.WorkCategories.AddRange(defaults);
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            var query = context.WorkCategories.AsNoTracking();
+            if (!includeArchived)
+            {
+                query = query.Where(c => c.IsActive);
+            }
+
+            var list = await query
+                .OrderBy(c => c.DisplayOrder)
+                .ThenBy(c => c.Name)
+                .Select(c => new WorkCategoryDto(c.Id, c.Name, c.ColorHex, c.DefaultChecklistJson, c.IsActive, c.DisplayOrder))
+                .ToListAsync(cancellationToken);
+
+            return Result.Success<IReadOnlyList<WorkCategoryDto>>(list);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "İş kategorileri yüklenemedi.");
+            return Result.Failure<IReadOnlyList<WorkCategoryDto>>("İş kategorileri alınamadı.");
+        }
+    }
+
+    public async Task<Result<WorkCategoryDto>> SaveWorkCategoryAsync(
+        SaveWorkCategoryRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return Result.Failure<WorkCategoryDto>("Kategori adı boş bırakılamaz.");
+
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var trimmedName = request.Name.Trim();
+            var colorHex = string.IsNullOrWhiteSpace(request.ColorHex) ? "#2563EB" : request.ColorHex.Trim();
+            var checklistJson = string.IsNullOrWhiteSpace(request.DefaultChecklistJson) ? "[]" : request.DefaultChecklistJson;
+
+            KamatekCrm.Shared.Models.WorkOrders.WorkCategory entity;
+            if (request.Id.HasValue && request.Id.Value > 0)
+            {
+                var existing = await context.WorkCategories.FirstOrDefaultAsync(c => c.Id == request.Id.Value, cancellationToken);
+                if (existing is null)
+                    return Result.Failure<WorkCategoryDto>("Kategori bulunamadı.");
+
+                existing.Name = trimmedName;
+                existing.ColorHex = colorHex;
+                existing.DefaultChecklistJson = checklistJson;
+                existing.IsActive = request.IsActive;
+                existing.DisplayOrder = request.DisplayOrder;
+                entity = existing;
+            }
+            else
+            {
+                bool duplicate = await context.WorkCategories
+                    .AnyAsync(c => c.Name.ToLower() == trimmedName.ToLower(), cancellationToken);
+                if (duplicate)
+                    return Result.Failure<WorkCategoryDto>("Bu isimde bir kategori zaten mevcut.");
+
+                int nextOrder = request.DisplayOrder > 0
+                    ? request.DisplayOrder
+                    : (await context.WorkCategories.Select(c => (int?)c.DisplayOrder).MaxAsync(cancellationToken) ?? 0) + 1;
+
+                entity = new KamatekCrm.Shared.Models.WorkOrders.WorkCategory
+                {
+                    Name = trimmedName,
+                    ColorHex = colorHex,
+                    DefaultChecklistJson = checklistJson,
+                    IsActive = request.IsActive,
+                    DisplayOrder = nextOrder,
+                    CreatedAtUtc = DateTime.UtcNow
+                };
+                context.WorkCategories.Add(entity);
+            }
+
+            await context.SaveChangesAsync(cancellationToken);
+            return Result.Success(new WorkCategoryDto(
+                entity.Id, entity.Name, entity.ColorHex, entity.DefaultChecklistJson, entity.IsActive, entity.DisplayOrder));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "İş kategorisi kaydedilemedi. Name={Name}", request.Name);
+            return Result.Failure<WorkCategoryDto>("Kategori kaydedilirken bir hata oluştu.");
+        }
+    }
+
+    public async Task<Result> ToggleArchiveWorkCategoryAsync(
+        int categoryId,
+        bool isActive,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var existing = await context.WorkCategories.FirstOrDefaultAsync(c => c.Id == categoryId, cancellationToken);
+            if (existing is null) return Result.Failure("Kategori bulunamadı.");
+
+            existing.IsActive = isActive;
+            await context.SaveChangesAsync(cancellationToken);
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "İş kategorisi arşiv durumu güncellenemedi. Id={CategoryId}", categoryId);
+            return Result.Failure("Kategori durumu güncellenemedi.");
+        }
+    }
+
+    public async Task<Result<QuickMaterialKitDto>> SaveMaterialKitAsync(
+        SaveMaterialKitRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return Result.Failure<QuickMaterialKitDto>("Paket adı boş bırakılamaz.");
+        if (request.Items is null || request.Items.Count == 0)
+            return Result.Failure<QuickMaterialKitDto>("Pakette en az bir stok ürünü bulunmalıdır.");
+
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            int savedKitId = await context.ExecuteInTransactionAsync(async _ =>
+            {
+                KamatekCrm.Shared.Models.WorkOrders.MaterialKit kit;
+                if (request.Id.HasValue && request.Id.Value > 0)
+                {
+                    var existing = await context.MaterialKits
+                        .Include(k => k.Items)
+                        .FirstOrDefaultAsync(k => k.Id == request.Id.Value, cancellationToken);
+                    if (existing is null)
+                        throw new InvalidOperationException("Malzeme paketi bulunamadı.");
+
+                    existing.Name = request.Name.Trim();
+                    existing.Description = (request.Description ?? string.Empty).Trim();
+                    existing.CategoryId = request.CategoryId;
+                    existing.IsActive = request.IsActive;
+
+                    context.MaterialKitItems.RemoveRange(existing.Items);
+                    existing.Items.Clear();
+                    kit = existing;
+                }
+                else
+                {
+                    kit = new KamatekCrm.Shared.Models.WorkOrders.MaterialKit
+                    {
+                        Name = request.Name.Trim(),
+                        Description = (request.Description ?? string.Empty).Trim(),
+                        CategoryId = request.CategoryId,
+                        IsActive = request.IsActive,
+                        CreatedAtUtc = DateTime.UtcNow
+                    };
+                    context.MaterialKits.Add(kit);
+                }
+
+                int order = 0;
+                foreach (var item in request.Items.Where(i => i.ProductId > 0 && i.Quantity > 0))
+                {
+                    kit.Items.Add(new KamatekCrm.Shared.Models.WorkOrders.MaterialKitItem
+                    {
+                        ProductId = item.ProductId,
+                        Quantity = item.Quantity,
+                        SortOrder = item.SortOrder > 0 ? item.SortOrder : ++order
+                    });
+                }
+
+                await context.SaveChangesAsync(cancellationToken);
+                return kit.Id;
+            }, cancellationToken: cancellationToken);
+
+            var all = await GetQuickMaterialKitsAsync(cancellationToken);
+            if (all.IsSuccess && all.Value is not null)
+            {
+                var found = all.Value.FirstOrDefault(k => k.Key == savedKitId.ToString(CultureInfo.InvariantCulture));
+                if (found is not null) return Result.Success(found);
+            }
+
+            return Result.Success(new QuickMaterialKitDto(
+                savedKitId.ToString(CultureInfo.InvariantCulture),
+                request.Name.Trim(),
+                "Genel",
+                request.Description ?? string.Empty,
+                Array.Empty<QuickMaterialKitItemDto>()));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Malzeme paketi kaydedilemedi. Name={Name}", request.Name);
+            return Result.Failure<QuickMaterialKitDto>($"Malzeme paketi kaydedilemedi: {ex.GetBaseException().Message}");
+        }
+    }
+
+    public async Task<Result> DeleteMaterialKitAsync(
+        int kitId,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var existing = await context.MaterialKits.FirstOrDefaultAsync(k => k.Id == kitId, cancellationToken);
+            if (existing is null) return Result.Failure("Malzeme paketi bulunamadı.");
+
+            context.MaterialKits.Remove(existing);
+            await context.SaveChangesAsync(cancellationToken);
+            return Result.Success();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Malzeme paketi silinemedi. KitId={KitId}", kitId);
+            return Result.Failure("Malzeme paketi silinemedi.");
+        }
+    }
+
+    public PrioritySlaSuggestionDto SuggestPrioritySchedule(JobPriority priority, DateTime? baseUtc = null)
+    {
+        var nowUtc = baseUtc ?? DateTime.UtcNow;
+        int hours = priority switch
+        {
+            JobPriority.Urgent => 4,
+            JobPriority.High => 24,
+            JobPriority.Normal => 72,
+            JobPriority.Low => 168,
+            _ => 72
+        };
+
+        var targetUtc = nowUtc.AddHours(hours);
+        string summary = priority switch
+        {
+            JobPriority.Urgent => "Acil (4 saat SLA)",
+            JobPriority.High => "Yüksek (24 saat SLA)",
+            JobPriority.Normal => "Normal (3 gün / 72 saat SLA)",
+            JobPriority.Low => "Düşük (7 gün / 168 saat SLA)",
+            _ => "Standart (72 saat SLA)"
+        };
+
+        return new PrioritySlaSuggestionDto(priority, hours, targetUtc, summary);
     }
 
     public string BuildWhatsAppSummaryText(ServiceJob job)

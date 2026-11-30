@@ -5,6 +5,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Services;
@@ -86,6 +87,9 @@ namespace KamatekCrm.ViewModels
         private readonly IAuditTrailService _auditTrail;
         private readonly PdfService? _pdfService;
         private readonly IDialogService? _dialogService;
+        private readonly IServiceJobReadService? _serviceJobReadService;
+        private readonly IServiceJobCommandService? _serviceJobCommandService;
+        private readonly IWorkOrderIntelligenceService? _intelligenceService;
 
         private int _customerId;
 
@@ -97,7 +101,10 @@ namespace KamatekCrm.ViewModels
             IPersonalDataProtectionService personalDataProtection,
             IAuditTrailService auditTrail,
             PdfService? pdfService = null,
-            IDialogService? dialogService = null)
+            IDialogService? dialogService = null,
+            IServiceJobReadService? serviceJobReadService = null,
+            IServiceJobCommandService? serviceJobCommandService = null,
+            IWorkOrderIntelligenceService? intelligenceService = null)
         {
             _navigationService = navigationService;
             _toastService = toastService;
@@ -107,6 +114,9 @@ namespace KamatekCrm.ViewModels
             _auditTrail = auditTrail;
             _pdfService = pdfService;
             _dialogService = dialogService;
+            _serviceJobReadService = serviceJobReadService;
+            _serviceJobCommandService = serviceJobCommandService;
+            _intelligenceService = intelligenceService;
             
             Cities = new ObservableCollection<City>(AddressService.GetCities());
             Districts = new ObservableCollection<District>();
@@ -120,6 +130,18 @@ namespace KamatekCrm.ViewModels
             Activities = new ObservableCollection<CustomerActivity>();
 
             EventAggregator.Instance.Subscribe<CustomerInteractionChangedEvent>(OnInteractionChanged);
+            EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
+        }
+
+        private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
+        {
+            if (_customerId > 0 && evt.Scope is "ServiceJob" or "CustomerLedger")
+            {
+                Application.Current?.Dispatcher.InvokeAsync(async () =>
+                {
+                    await LoadCustomerDataAsync();
+                });
+            }
         }
 
         private void OnInteractionChanged(CustomerInteractionChangedEvent evt)
@@ -592,6 +614,7 @@ namespace KamatekCrm.ViewModels
                     customer = await context.Customers.AsNoTracking()
                         .Include(c => c.ServiceJobs)
                         .Include(c => c.Transactions)
+                            .ThenInclude(t => t.ServiceJob)
                         .AsSplitQuery()
                         .FirstOrDefaultAsync(c => c.Id == _customerId).ConfigureAwait(false);
 
@@ -821,6 +844,205 @@ namespace KamatekCrm.ViewModels
             TotalCredit = Transactions.Where(t => t.Type == TransactionType.Payment || t.Type == TransactionType.CreditNote).Sum(t => t.Amount);
             NetBalance = TotalDebt - TotalCredit;
             TotalBalance = NetBalance;
+
+            var nowUtc = DateTime.UtcNow;
+            decimal upcoming = 0m, overdue1To30 = 0m, overdue30Plus = 0m;
+            foreach (var t in Transactions.Where(x => x.Type == TransactionType.Debt))
+            {
+                decimal openAmt = t.RemainingAmount > 0m ? t.RemainingAmount : t.Amount;
+                if (openAmt <= 0m) continue;
+                var due = t.DueDateUtc ?? t.Date.AddDays(15);
+                var overdueDays = (nowUtc - due).TotalDays;
+                if (overdueDays > 30) overdue30Plus += openAmt;
+                else if (overdueDays > 0) overdue1To30 += openAmt;
+                else if ((due - nowUtc).TotalDays <= 7) upcoming += openAmt;
+            }
+
+            UpcomingDueAmount = FinancialCalculator.RoundMoney(upcoming);
+            Overdue1To30Amount = FinancialCalculator.RoundMoney(overdue1To30);
+            Overdue30PlusAmount = FinancialCalculator.RoundMoney(overdue30Plus);
+
+            var lastPayment = Transactions
+                .Where(t => t.Type == TransactionType.Payment)
+                .OrderByDescending(t => t.Date)
+                .FirstOrDefault();
+            LastPaymentDateDisplay = lastPayment is not null
+                ? lastPayment.Date.ToLocalTime().ToString("dd.MM.yyyy")
+                : "Henüz yok";
+        }
+
+        [ObservableProperty]
+        private decimal _upcomingDueAmount;
+
+        [ObservableProperty]
+        private decimal _overdue1To30Amount;
+
+        [ObservableProperty]
+        private decimal _overdue30PlusAmount;
+
+        [ObservableProperty]
+        private string _lastPaymentDateDisplay = "Henüz yok";
+
+        [RelayCommand]
+        private async Task OpenTransactionWorkOrderAsync(Transaction? tx)
+        {
+            if (tx is null) return;
+            int? jobId = tx.ServiceJobId;
+            if (!jobId.HasValue && !string.IsNullOrWhiteSpace(tx.Description))
+            {
+                var match = System.Text.RegularExpressions.Regex.Match(tx.Description, @"#(\d+)");
+                if (match.Success && int.TryParse(match.Groups[1].Value, out var parsed))
+                {
+                    jobId = parsed;
+                }
+            }
+
+            if (!jobId.HasValue)
+            {
+                _toastService.ShowInfo("Bu cari hareket doğrudan bir iş emrine bağlı değil.");
+                return;
+            }
+
+            if (_serviceJobReadService is null || _serviceJobCommandService is null || _pdfService is null || _dialogService is null)
+            {
+                _toastService.ShowWarning("İş emri çalışma alanı servisi hazır değil.");
+                return;
+            }
+
+            var windowKey = $"WorkOrder:{jobId.Value}";
+            if (WorkstationWindowRegistry.TryActivate(windowKey)) return;
+
+            try
+            {
+                var rowRes = await _serviceJobReadService.GetRowByIdAsync(jobId.Value);
+                if (rowRes.IsFailure || rowRes.Value is null)
+                {
+                    _toastService.ShowError(rowRes.IsFailure ? rowRes.Error : $"İş emri #{jobId.Value} bulunamadı.");
+                    return;
+                }
+
+                var workspaceVm = new WorkOrderWorkspaceViewModel(
+                    rowRes.Value,
+                    _serviceJobReadService,
+                    _serviceJobCommandService,
+                    _pdfService,
+                    _dialogService,
+                    _toastService,
+                    null,
+                    _intelligenceService);
+
+                if (!await workspaceVm.InitializeAsync())
+                {
+                    _toastService.ShowError("İş emri çalışma alanı yüklenemedi.");
+                    return;
+                }
+
+                var win = new Views.WorkOrderWorkspaceWindow(workspaceVm);
+                WorkstationWindowRegistry.Register(windowKey, win);
+                win.Closed += (_, _) => LoadCustomerDataAsync().SafeFireAndForget("CustomerDetailViewModel.RefreshAfterWorkspaceClose");
+                win.Show();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Cari hareketten iş emri çalışma alanı açılamadı. JobId={JobId}", jobId.Value);
+                _toastService.ShowError($"İş emri açılamadı: {ex.GetBaseException().Message}");
+            }
+        }
+
+        [RelayCommand]
+        private async Task RecordPartialPaymentAsync(Transaction? debtTx)
+        {
+            if (debtTx is null || debtTx.Type != TransactionType.Debt || _dialogService is null) return;
+            decimal suggested = debtTx.RemainingAmount > 0m ? debtTx.RemainingAmount : debtTx.Amount;
+            var input = await _dialogService.ShowInputAsync(
+                $"'{debtTx.Description}' kaydı için tahsil edilecek tutarı girin (Kalan: {suggested:N2} ₺):",
+                "Kısmi / Tam Tahsilat",
+                suggested.ToString("N2"));
+            if (string.IsNullOrWhiteSpace(input)) return;
+
+            if (!decimal.TryParse(input.Replace("₺", "").Trim(), out var amount) || amount <= 0)
+            {
+                _toastService.ShowWarning("Geçerli bir pozitif tutar giriniz.");
+                return;
+            }
+
+            amount = FinancialCalculator.RoundMoney(amount);
+            try
+            {
+                await using var context = await _dbContextFactory.CreateDbContextAsync();
+                await context.ExecuteInTransactionAsync(async _ =>
+                {
+                    var trackedDebt = await context.Transactions.FirstOrDefaultAsync(t => t.Id == debtTx.Id);
+                    if (trackedDebt is not null)
+                    {
+                        decimal currentRemaining = trackedDebt.RemainingAmount > 0m ? trackedDebt.RemainingAmount : trackedDebt.Amount;
+                        trackedDebt.RemainingAmount = FinancialCalculator.RoundMoney(Math.Max(0m, currentRemaining - amount));
+                    }
+
+                    var payment = new Transaction
+                    {
+                        CustomerId = _customerId,
+                        ServiceJobId = debtTx.ServiceJobId,
+                        QuoteId = debtTx.QuoteId,
+                        InvoiceNo = debtTx.InvoiceNo,
+                        Amount = amount,
+                        RemainingAmount = 0m,
+                        Date = DateTime.UtcNow,
+                        PaymentMethod = PaymentMethod.Cash,
+                        Type = TransactionType.Payment,
+                        Description = debtTx.ServiceJobId.HasValue
+                            ? $"İş Emri #{debtTx.ServiceJobId} Kısmi Tahsilat"
+                            : $"Kısmi Tahsilat — {debtTx.Description}",
+                        RecordedByUser = App.CurrentUser?.Username ?? "Sistem"
+                    };
+                    context.Transactions.Add(payment);
+                    await context.SaveChangesAsync();
+                    return true;
+                });
+
+                _toastService.ShowSuccess($"{amount:N2} ₺ tahsilat kaydedildi.");
+                await LoadCustomerDataAsync();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Kısmi tahsilat kaydedilemedi. DebtId={DebtId}", debtTx.Id);
+                _toastService.ShowError($"Tahsilat kaydedilemedi: {ex.GetBaseException().Message}");
+            }
+        }
+
+        [RelayCommand]
+        private void SendWhatsAppStatement()
+        {
+            if (_customer is null) return;
+            try
+            {
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine($"Sayın {_customer.FullName},");
+                sb.AppendLine($"Güncel cari hesap özetiniz ({DateTime.Now:dd.MM.yyyy}):");
+                sb.AppendLine($"• Toplam Borç: {TotalDebt:N2} ₺");
+                sb.AppendLine($"• Toplam Tahsilat: {TotalCredit:N2} ₺");
+                sb.AppendLine($"• Güncel Bakiye: {NetBalance:N2} ₺");
+                if (Overdue30PlusAmount > 0) sb.AppendLine($"• 30+ Gün Gecikmiş: {Overdue30PlusAmount:N2} ₺");
+                if (Overdue1To30Amount > 0) sb.AppendLine($"• 1-30 Gün Gecikmiş: {Overdue1To30Amount:N2} ₺");
+                if (UpcomingDueAmount > 0) sb.AppendLine($"• Vadesi Yaklaşan: {UpcomingDueAmount:N2} ₺");
+                sb.AppendLine($"• Son Tahsilat: {LastPaymentDateDisplay}");
+                sb.Append("Bilginize sunar, iyi çalışmalar dileriz.");
+
+                var message = sb.ToString();
+                Clipboard.SetText(message);
+
+                string url = _intelligenceService is not null
+                    ? _intelligenceService.BuildWhatsAppUrl(_customer.PhoneNumber, message)
+                    : $"https://wa.me/{new string((_customer.PhoneNumber ?? string.Empty).Where(char.IsDigit).ToArray())}?text={Uri.EscapeDataString(message)}";
+
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                _toastService.ShowSuccess("WhatsApp ekstre metni panoya kopyalandı ve WhatsApp açıldı.");
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "WhatsApp ekstre gönderilemedi. CustomerId={CustomerId}", _customerId);
+                _toastService.ShowError($"WhatsApp açılamadı: {ex.GetBaseException().Message}");
+            }
         }
 
         [RelayCommand]

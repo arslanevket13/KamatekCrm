@@ -268,4 +268,5 @@ public sealed record ServiceJobDocumentDto(
     string CustomerName,
     string CustomerCompanyName,
     string CustomerPhone,
-    string CustomerAddress);
+    string CustomerAddress,
+    string? DiscoveryChecklistJson = null);

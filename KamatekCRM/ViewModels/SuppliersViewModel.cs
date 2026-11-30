@@ -46,12 +46,50 @@ namespace KamatekCrm.ViewModels
         }
 
         public ObservableCollection<Supplier> FilteredSuppliers => Suppliers;
+        public ObservableCollection<Product> LinkedProducts { get; } = new();
+        public string LinkedProductsCountDisplay => $"Bağlı Ürünler ({LinkedProducts.Count})";
 
         private Supplier? _selectedSupplier;
         public Supplier? SelectedSupplier
         {
             get => _selectedSupplier;
-            set => SetProperty(ref _selectedSupplier, value);
+            set
+            {
+                if (SetProperty(ref _selectedSupplier, value))
+                {
+                    SaveSupplierCommand.NotifyCanExecuteChanged();
+                    DeleteSupplierCommand.NotifyCanExecuteChanged();
+                    LoadLinkedProductsAsync(value).SafeFireAndForget("SuppliersViewModel.LoadLinkedProductsAsync");
+                }
+            }
+        }
+
+        private async Task LoadLinkedProductsAsync(Supplier? supplier)
+        {
+            LinkedProducts.Clear();
+            OnPropertyChanged(nameof(LinkedProductsCountDisplay));
+            if (supplier is null || supplier.Id <= 0) return;
+
+            try
+            {
+                var company = (supplier.CompanyName ?? string.Empty).Trim();
+                var name = (supplier.Name ?? string.Empty).Trim();
+                var products = await _unitOfWork.Repository<Product>().FindAsync(p =>
+                    !p.IsDeleted &&
+                    (p.SupplierId == supplier.Id ||
+                     (!string.IsNullOrEmpty(company) && p.SupplierName == company) ||
+                     (!string.IsNullOrEmpty(name) && p.SupplierName == name)));
+
+                foreach (var p in products.OrderBy(x => x.ProductName))
+                {
+                    LinkedProducts.Add(p);
+                }
+                OnPropertyChanged(nameof(LinkedProductsCountDisplay));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Tedarikçiye bağlı ürünler yüklenemedi. SupplierId={SupplierId}", supplier.Id);
+            }
         }
 
         private string _searchText = string.Empty;

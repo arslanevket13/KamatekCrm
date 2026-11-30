@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="KamatekCrm.Views.CustomerDetailView"
+<UserControl x:Class="KamatekCrm.Views.CustomerDetailView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
@@ -123,28 +123,68 @@
         <TabControl Grid.Row="2" Style="{StaticResource {x:Type TabControl}}">
 
             <!-- TAB 1: FINANCIALS (Cari Hesap) -->
-            <TabItem Header="💰 Finans (Cari)">
+            <TabItem Header="Finans (Cari)">
                 <Grid Margin="14,10">
                     <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
+                    <!-- Smart Debt Tracking & Aging Summary -->
+                    <UniformGrid Grid.Row="0" Columns="4" Margin="0,0,0,10">
+                        <Border Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                            <StackPanel>
+                                <TextBlock Text="Vadesi Yaklaşan (7 Gün)" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBlock Text="{Binding UpcomingDueAmount, StringFormat='{}{0:N2} ₺'}" FontSize="15" FontWeight="Bold"
+                                           Foreground="{DynamicResource AccentPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource WarningBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                            <StackPanel>
+                                <TextBlock Text="1–30 Gün Gecikmiş" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBlock Text="{Binding Overdue1To30Amount, StringFormat='{}{0:N2} ₺'}" FontSize="15" FontWeight="Bold"
+                                           Foreground="{DynamicResource WarningBrush}" Typography.NumeralAlignment="Tabular"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource ThemeError}"
+                                BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,8,0">
+                            <StackPanel>
+                                <TextBlock Text="30+ Gün Kritik" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBlock Text="{Binding Overdue30PlusAmount, StringFormat='{}{0:N2} ₺'}" FontSize="15" FontWeight="Bold"
+                                           Foreground="{DynamicResource ThemeError}" Typography.NumeralAlignment="Tabular"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="10,8">
+                            <StackPanel>
+                                <TextBlock Text="Son Tahsilat Tarihi" FontSize="10.5" Foreground="{DynamicResource TextMutedBrush}"/>
+                                <TextBlock Text="{Binding LastPaymentDateDisplay}" FontSize="15" FontWeight="Bold"
+                                           Foreground="{DynamicResource ThemeSuccess}"/>
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+
                     <!-- Actions Toolbar -->
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,12" HorizontalAlignment="Right">
-                        <Button Content="📄 Cari Ekstre (PDF)" Command="{Binding ExportAccountStatementPdfCommand}"
+                    <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,10" HorizontalAlignment="Right">
+                        <Button Content="WhatsApp Ekstre Gönder" Command="{Binding SendWhatsAppStatementCommand}"
                                 Style="{DynamicResource BtnSecondary}"
-                                Height="38" Padding="14,0" Margin="0,0,10,0"/>
-                        <Button Content="➕ Tahsilat Al" Command="{Binding AddPaymentCommand}"
+                                Height="36" Padding="14,0" Margin="0,0,8,0"/>
+                        <Button Content="Cari Ekstre (PDF)" Command="{Binding ExportAccountStatementPdfCommand}"
+                                Style="{DynamicResource BtnSecondary}"
+                                Height="36" Padding="14,0" Margin="0,0,8,0"/>
+                        <Button Content="Tahsilat Al" Command="{Binding AddPaymentCommand}"
                                 Style="{DynamicResource SuccessButton}"
-                                Height="38" Padding="14,0" Margin="0,0,10,0"/>
-                        <Button Content="➖ Borç Ekle" Command="{Binding AddDebtCommand}"
+                                Height="36" Padding="14,0" Margin="0,0,8,0"/>
+                        <Button Content="Borç Ekle" Command="{Binding AddDebtCommand}"
                                 Style="{DynamicResource DangerButton}"
-                                Height="38" Padding="14,0"/>
+                                Height="36" Padding="14,0"/>
                     </StackPanel>
 
                     <!-- Transactions Grid -->
-                    <DataGrid Grid.Row="1"
+                    <DataGrid Grid.Row="2"
                               AutoGenerateColumns="False"
                               ItemsSource="{Binding Transactions}"
                               Style="{StaticResource ModernDataGrid}"
@@ -213,6 +253,31 @@
                                     </Style>
                                 </DataGridTextColumn.ElementStyle>
                             </DataGridTextColumn>
+
+                            <DataGridTextColumn Header="Vade" Binding="{Binding DueDateUtc, StringFormat=dd.MM.yyyy}" Width="92"
+                                                Foreground="{DynamicResource ThemeTextSecondary}"/>
+
+                            <DataGridTextColumn Header="Kalan" Binding="{Binding RemainingAmount, StringFormat='{}{0:N2} ₺'}" Width="96"
+                                                Foreground="{DynamicResource ThemeTextSecondary}"/>
+
+                            <DataGridTemplateColumn Header="Kaynak / İşlem" Width="195">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="İşe Git" Padding="8,2" Height="26" FontSize="11" Margin="0,0,6,0"
+                                                    Style="{DynamicResource BtnSecondary}"
+                                                    ToolTip="Bağlı iş emrinin çalışma alanını aç"
+                                                    Command="{Binding DataContext.OpenTransactionWorkOrderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Content="Tahsilat" Padding="8,2" Height="26" FontSize="11"
+                                                    Style="{DynamicResource SuccessButton}"
+                                                    ToolTip="Bu borç kaydına kısmi veya tam tahsilat gir"
+                                                    Command="{Binding DataContext.RecordPartialPaymentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
                 </Grid>

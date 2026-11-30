@@ -1,0 +1,101 @@
+<Window x:Class="KamatekCrm.Views.WorkCategoryManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        Title="İş Kategorileri Yönetimi"
+        Width="720" Height="500"
+        MinWidth="600" MinHeight="420"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        Style="{DynamicResource PremiumWindowStyle}"
+        Background="{DynamicResource SurfacePageBrush}">
+
+    <Window.InputBindings>
+        <KeyBinding Key="Esc" Command="{Binding CloseCommand}"/>
+    </Window.InputBindings>
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Global İş Kategorileri" FontSize="17" FontWeight="Bold"
+                       Foreground="{DynamicResource TextHeadingBrush}"/>
+            <TextBlock Text="Sektörünüze uygun iş kategorilerini ekleyin, düzenleyin veya arşivleyin. İş emri formu ve filtreler anında güncellenir."
+                       FontSize="12" Margin="0,2,0,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+        </StackPanel>
+
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.3*"/>
+                <ColumnDefinition Width="14"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Category List -->
+            <Border Grid.Column="0" Background="{DynamicResource SurfaceCardBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="10">
+                <DataGrid ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"
+                          AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          BorderThickness="0" Background="Transparent">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Sıra" Binding="{Binding DisplayOrder}" Width="50"/>
+                        <DataGridTextColumn Header="Kategori Adı" Binding="{Binding Name}" Width="*" MinWidth="130"/>
+                        <DataGridCheckBoxColumn Header="Aktif" Binding="{Binding IsActive}" Width="56"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Border>
+
+            <!-- Editor Panel -->
+            <Border Grid.Column="2" Background="{DynamicResource SurfaceCardBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,10">
+                            <TextBlock Text="Kategori Düzenle / Yeni" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                            <ui:Button DockPanel.Dock="Right" Content="+ Yeni" Appearance="Secondary" Height="28" Padding="10,0"
+                                       Command="{Binding NewCategoryCommand}"/>
+                        </DockPanel>
+
+                        <TextBlock Text="Kategori Adı" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4"/>
+                        <TextBox Text="{Binding CategoryName, UpdateSourceTrigger=PropertyChanged}"
+                                 Height="34" Margin="0,0,0,10"/>
+
+                        <TextBlock Text="Renk Kodu" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4"/>
+                        <ComboBox ItemsSource="{Binding ColorPresets}"
+                                  Text="{Binding SelectedColorHex, UpdateSourceTrigger=PropertyChanged}"
+                                  IsEditable="True" Height="34" Margin="0,0,0,10"/>
+
+                        <TextBlock Text="Görüntüleme Sırası" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4"/>
+                        <TextBox Text="{Binding DisplayOrder, UpdateSourceTrigger=PropertyChanged}"
+                                 Height="34" Margin="0,0,0,10"/>
+
+                        <CheckBox Content="Aktif (formlarda ve filtrelerde göster)"
+                                  IsChecked="{Binding IsActive}" Margin="0,0,0,14"/>
+
+                        <ui:Button Content="Kaydet" Icon="{ui:SymbolIcon Save24}" Appearance="Primary"
+                                   HorizontalAlignment="Stretch" Height="36" Margin="0,0,0,8"
+                                   Command="{Binding SaveCategoryCommand}"/>
+
+                        <ui:Button Content="Arşivle / Aktifleştir" Appearance="Secondary"
+                                   HorizontalAlignment="Stretch" Height="32"
+                                   Command="{Binding ToggleArchiveCommand}"/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <DockPanel Grid.Row="2" Margin="0,12,0,0">
+            <ui:Button DockPanel.Dock="Right" Content="Kapat" Appearance="Secondary" Height="34" Padding="18,0"
+                       Command="{Binding CloseCommand}"/>
+        </DockPanel>
+    </Grid>
+</Window>

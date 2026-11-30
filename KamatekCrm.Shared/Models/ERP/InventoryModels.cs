@@ -11,6 +11,9 @@ namespace KamatekCrm.Shared.Models
         public decimal SalePrice { get; set; }
         public string SKU { get; set; } = string.Empty;
         public string Barcode { get; set; } = string.Empty;
+        public int? SupplierId { get; set; }
+        [ForeignKey(nameof(SupplierId))]
+        public virtual Supplier? Supplier { get; set; }
         public string SupplierName { get; set; } = string.Empty;
         public string Currency { get; set; } = "TL";
         public int VatRate { get; set; }

@@ -19,6 +19,14 @@ namespace KamatekCrm.Views
             PreviewKeyDown += OnPreviewKeyDown;
         }
 
+        private void PopOutButton_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            Services.WorkstationWindowRegistry.PopOutModule(
+                "CustomerInteractions",
+                "İletişim & Talepler",
+                () => new CustomerInteractionsView { DataContext = DataContext });
+        }
+
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (DataContext is CustomerInteractionsViewModel vm)

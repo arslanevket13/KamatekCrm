@@ -269,4 +269,20 @@ namespace KamatekCrm.Services
     /// SettingsViewModel → MainContentViewModel iletişimi için kullanılır.
     /// </summary>
     public class NavigateToNetworkSettingsEvent { }
+
+    /// <summary>
+    /// Çoklu monitör / non-modal pencereler arası canlı veri senkronizasyon olayı.
+    /// Scope: "ServiceJob", "Quote", "Interaction", "CustomerLedger"
+    /// </summary>
+    public sealed class WorkstationDataChangedEvent
+    {
+        public string Scope { get; }
+        public int? EntityId { get; }
+
+        public WorkstationDataChangedEvent(string scope, int? entityId = null)
+        {
+            Scope = scope;
+            EntityId = entityId;
+        }
+    }
 }

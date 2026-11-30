@@ -125,6 +125,11 @@
                     <ui:Button Content="Yenile" Icon="{ui:SymbolIcon ArrowClockwise24}" Appearance="Secondary"
                                Height="32" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
                                Command="{Binding RefreshCommand}"/>
+                    <ui:Button x:Name="SendToScreenButton" Content="Diğer Ekrana Gönder"
+                               Icon="{ui:SymbolIcon DesktopArrowRight24}" Appearance="Secondary"
+                               Height="32" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                               ToolTip="Çalışma alanını diğer monitöre taşı ve tam ekran yap"
+                               Click="SendToScreenButton_Click"/>
                     <ui:Button Content="Kapat (Esc)" Icon="{ui:SymbolIcon Dismiss24}" Appearance="Secondary"
                                Height="32" Padding="12,0" Cursor="Hand"
                                Command="{Binding CloseCommand}"/>
@@ -536,7 +541,23 @@
                                     </StackPanel>
                                 </UniformGrid>
 
-                                <!-- Allowed Quotation Actions -->
+                                <!-- Direct Quotation Toolbar + Allowed Quotation Actions -->
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,8">
+                                    <ui:Button Content="Teklif Oluştur" Icon="{ui:SymbolIcon Add24}" Appearance="Primary"
+                                               Height="32" Padding="12,0" Margin="0,0,8,6"
+                                               Visibility="{Binding QuotationTab.HasQuotation, Converter={StaticResource InverseBoolToVis}}"
+                                               Command="{Binding QuotationTab.CreateQuotationCommand}"/>
+                                    <ui:Button Content="Düzenle" Icon="{ui:SymbolIcon Edit24}" Appearance="Secondary"
+                                               Height="32" Padding="12,0" Margin="0,0,8,6"
+                                               Command="{Binding QuotationTab.EditQuotationCommand}"/>
+                                    <ui:Button Content="Teklif PDF" Icon="{ui:SymbolIcon DocumentPdf24}" Appearance="Secondary"
+                                               Height="32" Padding="12,0" Margin="0,0,8,6"
+                                               Command="{Binding QuotationTab.ExportPdfCommand}"/>
+                                    <ui:Button Content="Onayla → Montaja Geç" Icon="{ui:SymbolIcon CheckmarkCircle24}" Appearance="Success"
+                                               Height="32" Padding="12,0" Margin="0,0,8,6"
+                                               Command="{Binding QuotationTab.AcceptAndPlanInstallationCommand}"/>
+                                </WrapPanel>
+
                                 <ItemsControl ItemsSource="{Binding QuotationTab.Actions}">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>

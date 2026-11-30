@@ -1,4 +1,4 @@
-﻿<Window x:Class="KamatekCrm.Views.ProjectQuoteEditorWindow"
+<Window x:Class="KamatekCrm.Views.ProjectQuoteEditorWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -415,6 +415,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 
                 <!-- Finansal Özet Kartları -->
@@ -501,8 +502,33 @@
                     </Border>
                 </Grid>
 
+                <!-- Ticari Şartname Şablonları (1-Tıkla UI + PDF) -->
+                <Expander Grid.Row="1" Header="Ticari Şartname Şablonları (Apartman / Fabrika / Kurumsal Bakım)"
+                          IsExpanded="False" Margin="0,0,0,8"
+                          Foreground="{DynamicResource TextHeadingBrush}">
+                    <Border Background="{DynamicResource ApplicationBackgroundBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,4,0,0">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <ComboBox ItemsSource="{Binding CommercialTermTemplates}"
+                                          SelectedItem="{Binding SelectedCommercialTemplate}"
+                                          DisplayMemberPath="Name"
+                                          Width="230" Height="30" Margin="0,0,8,0"/>
+                                <Button Content="Şablonu Uygula (UI + PDF)"
+                                        Command="{Binding ApplyCommercialTemplateCommand}"
+                                        Style="{DynamicResource SecondaryButton}" Height="30" Padding="12,0"
+                                        HorizontalAlignment="Left"/>
+                            </DockPanel>
+                            <TextBox Text="{Binding CommercialTermsText, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" MinHeight="64" MaxHeight="110"
+                                     VerticalScrollBarVisibility="Auto" FontSize="11.5" Padding="8,6"/>
+                        </StackPanel>
+                    </Border>
+                </Expander>
+
                 <!-- Negatif Marj Uyarısı -->
-                <Border Grid.Row="1" Background="{DynamicResource ThemeErrorLight}" BorderBrush="{DynamicResource ThemeError}" BorderThickness="1" CornerRadius="4" Padding="10,5" Margin="0,0,0,8"
+                <Border Grid.Row="2" Background="{DynamicResource ThemeErrorLight}" BorderBrush="{DynamicResource ThemeError}" BorderThickness="1" CornerRadius="4" Padding="10,5" Margin="0,0,0,8"
                         Visibility="{Binding HasNegativeMarginItems, Converter={StaticResource BoolToVis}}">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="Warning24" Foreground="{DynamicResource StatusErrorFg}" FontSize="16" Margin="0,0,8,0"/>
@@ -511,7 +537,7 @@
                 </Border>
 
                 <!-- Durum ve Butonlar -->
-                <Grid Grid.Row="2">
+                <Grid Grid.Row="3">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>

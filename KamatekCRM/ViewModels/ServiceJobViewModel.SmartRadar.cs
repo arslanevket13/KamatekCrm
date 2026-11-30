@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 using KamatekCrm.ApplicationCore.Interfaces;
@@ -212,6 +213,160 @@ namespace KamatekCrm.ViewModels
 
         public ObservableCollection<DiscoveryChecklistItem> DiscoveryChecklistItems { get; } = new();
         public ObservableCollection<QuickMaterialKitDto> QuickMaterialKits { get; } = new();
+        public bool HasNoQuickMaterialKits => QuickMaterialKits.Count == 0;
+
+        public sealed partial class WorkCategoryChipItem : ObservableObject
+        {
+            public int Id { get; init; }
+            public string Name { get; init; } = string.Empty;
+            public string ColorHex { get; init; } = "#2563EB";
+            [ObservableProperty]
+            private bool _isSelected;
+        }
+
+        public ObservableCollection<WorkCategoryChipItem> GlobalWorkCategories { get; } = new();
+        public ObservableCollection<WorkCategoryChipItem> FilteredWorkCategories { get; } = new();
+        public ObservableCollection<string> WorkCategoryFilterOptions { get; } = new() { "Tüm Kategoriler" };
+
+        private string _workCategorySearchText = string.Empty;
+        public string WorkCategorySearchText
+        {
+            get => _workCategorySearchText;
+            set
+            {
+                if (SetProperty(ref _workCategorySearchText, value))
+                {
+                    ApplyWorkCategorySearchFilter();
+                }
+            }
+        }
+
+        private string _selectedWorkCategoryFilter = "Tüm Kategoriler";
+        public string SelectedWorkCategoryFilter
+        {
+            get => _selectedWorkCategoryFilter;
+            set
+            {
+                if (SetProperty(ref _selectedWorkCategoryFilter, value ?? "Tüm Kategoriler"))
+                {
+                    RebuildSmartRadarCollections();
+                }
+            }
+        }
+
+        private void ApplyWorkCategorySearchFilter()
+        {
+            FilteredWorkCategories.Clear();
+            var q = (WorkCategorySearchText ?? string.Empty).Trim();
+            foreach (var item in GlobalWorkCategories)
+            {
+                if (string.IsNullOrWhiteSpace(q) || item.Name.Contains(q, StringComparison.CurrentCultureIgnoreCase))
+                {
+                    FilteredWorkCategories.Add(item);
+                }
+            }
+        }
+
+        public async Task LoadGlobalWorkCategoriesAsync()
+        {
+            if (_intelligenceService is null) return;
+            try
+            {
+                var selectedNames = GlobalWorkCategories.Where(c => c.IsSelected)
+                    .Select(c => c.Name)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                var res = await _intelligenceService.GetWorkCategoriesAsync(includeArchived: false);
+                if (res.IsFailure || res.Value is null) return;
+
+                GlobalWorkCategories.Clear();
+                WorkCategoryFilterOptions.Clear();
+                WorkCategoryFilterOptions.Add("Tüm Kategoriler");
+
+                foreach (var cat in res.Value)
+                {
+                    GlobalWorkCategories.Add(new WorkCategoryChipItem
+                    {
+                        Id = cat.Id,
+                        Name = cat.Name,
+                        ColorHex = cat.ColorHex,
+                        IsSelected = selectedNames.Contains(cat.Name)
+                    });
+                    WorkCategoryFilterOptions.Add(cat.Name);
+                }
+
+                if (!WorkCategoryFilterOptions.Contains(SelectedWorkCategoryFilter))
+                {
+                    SelectedWorkCategoryFilter = "Tüm Kategoriler";
+                }
+
+                ApplyWorkCategorySearchFilter();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Global iş kategorileri yüklenemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private async Task OpenCategoryManagerAsync()
+        {
+            if (_intelligenceService is null || _toastService is null) return;
+            try
+            {
+                var vm = new WorkCategoryManagerViewModel(_intelligenceService, _toastService);
+                await vm.InitializeAsync();
+                var win = new Views.WorkCategoryManagerWindow(vm)
+                {
+                    Owner = System.Windows.Application.Current.MainWindow
+                };
+                win.ShowDialog();
+                await LoadGlobalWorkCategoriesAsync();
+                RebuildSmartRadarCollections();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Kategori yöneticisi açılamadı.");
+                _toastService.ShowError($"Kategori yöneticisi açılamadı: {ex.GetBaseException().Message}");
+            }
+        }
+
+        [RelayCommand]
+        private async Task OpenMaterialKitManagerAsync()
+        {
+            if (_intelligenceService is null || _dialogService is null || _toastService is null) return;
+            try
+            {
+                var vm = new MaterialKitManagerViewModel(_intelligenceService, _serviceJobReadService, _dialogService, _toastService);
+                await vm.InitializeAsync();
+                var win = new Views.MaterialKitManagerWindow(vm)
+                {
+                    Owner = System.Windows.Application.Current.MainWindow
+                };
+                win.ShowDialog();
+                await ReloadQuickMaterialKitsAsync();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Malzeme paketi yöneticisi açılamadı.");
+                _toastService.ShowError($"Paket yöneticisi açılamadı: {ex.GetBaseException().Message}");
+            }
+        }
+
+        private async Task ReloadQuickMaterialKitsAsync()
+        {
+            if (_intelligenceService is null) return;
+            var kitsResult = await _intelligenceService.GetQuickMaterialKitsAsync();
+            if (kitsResult.IsSuccess && kitsResult.Value is not null)
+            {
+                QuickMaterialKits.Clear();
+                foreach (var kit in kitsResult.Value)
+                {
+                    QuickMaterialKits.Add(kit);
+                }
+                OnPropertyChanged(nameof(HasNoQuickMaterialKits));
+            }
+        }
 
         private string _newChecklistItemText = string.Empty;
         public string NewChecklistItemText
@@ -340,15 +495,8 @@ namespace KamatekCrm.ViewModels
 
             try
             {
-                var kitsResult = await _intelligenceService.GetQuickMaterialKitsAsync();
-                if (kitsResult.IsSuccess && kitsResult.Value is not null)
-                {
-                    QuickMaterialKits.Clear();
-                    foreach (var kit in kitsResult.Value)
-                    {
-                        QuickMaterialKits.Add(kit);
-                    }
-                }
+                await LoadGlobalWorkCategoriesAsync();
+                await ReloadQuickMaterialKitsAsync();
 
                 var productIds = Products.Select(p => p.Id).ToList();
                 if (productIds.Count > 0)
@@ -438,6 +586,16 @@ namespace KamatekCrm.ViewModels
 
         private bool MatchesActiveRadarFilter(ServiceJobRowDto row)
         {
+            if (!string.IsNullOrWhiteSpace(SelectedWorkCategoryFilter) &&
+                !string.Equals(SelectedWorkCategoryFilter, "Tüm Kategoriler", StringComparison.OrdinalIgnoreCase))
+            {
+                var rowCats = ParseRowCategoryNames(row);
+                if (!rowCats.Any(c => string.Equals(c, SelectedWorkCategoryFilter, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return false;
+                }
+            }
+
             var now = DateTime.UtcNow;
             var todayLocal = DateTime.Today;
             bool isClosed = row.Status is JobStatus.Completed or JobStatus.Delivered or JobStatus.Cancelled or JobStatus.Rejected;
@@ -527,7 +685,7 @@ namespace KamatekCrm.ViewModels
                 var card = new WorkOrderKanbanCard
                 {
                     Row = row,
-                    CategoryDisplay = FormatJobCategoryTurkish(row.JobCategory),
+                    CategoryDisplay = ResolveRowCategoryBadge(row),
                     PrimaryAlertText = topAlert?.Text,
                     PrimaryAlertSeverity = topAlert?.Severity
                 };
@@ -623,6 +781,51 @@ namespace KamatekCrm.ViewModels
         {
             int diff = (7 + (dt.DayOfWeek - DayOfWeek.Monday)) % 7;
             return dt.AddDays(-diff).Date;
+        }
+
+        private static List<string> ParseRowCategoryNames(ServiceJobRowDto row)
+        {
+            var names = new List<string>();
+            if (!string.IsNullOrWhiteSpace(row.CategoriesJson) && row.CategoriesJson.TrimStart().StartsWith('['))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(row.CategoriesJson);
+                    foreach (var el in doc.RootElement.EnumerateArray())
+                    {
+                        if (el.ValueKind == JsonValueKind.String)
+                        {
+                            var s = el.GetString();
+                            if (!string.IsNullOrWhiteSpace(s)) names.Add(s.Trim());
+                        }
+                        else if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var enumInt))
+                        {
+                            names.Add(FormatJobCategoryTurkish((JobCategory)enumInt));
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "CategoriesJson ayrıştırılamadı. JobId={JobId}", row.Id);
+                }
+            }
+
+            if (names.Count == 0)
+            {
+                names.Add(FormatJobCategoryTurkish(row.JobCategory));
+            }
+            return names;
+        }
+
+        private static string ResolveRowCategoryBadge(ServiceJobRowDto row)
+        {
+            var names = ParseRowCategoryNames(row);
+            return names.Count switch
+            {
+                0 => "Genel",
+                1 => names[0],
+                _ => $"{names[0]} +{names.Count - 1}"
+            };
         }
 
         private static string FormatJobCategoryTurkish(JobCategory category) => category switch

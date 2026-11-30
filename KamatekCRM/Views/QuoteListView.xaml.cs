@@ -8,5 +8,13 @@ namespace KamatekCrm.Views
         {
             InitializeComponent();
         }
+
+        private void PopOutButton_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            Services.WorkstationWindowRegistry.PopOutModule(
+                "Quotes",
+                "Proje & Fiyat Teklifi",
+                () => new QuoteListView { DataContext = DataContext });
+        }
     }
 }

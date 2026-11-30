@@ -31,7 +31,7 @@ namespace KamatekCrm.ViewModels
         public WorkspaceActionItem(WorkOrderActionInfo info, Func<WorkOrderAction, Task> execute)
         {
             Info = info ?? throw new ArgumentNullException(nameof(info));
-            Command = new AsyncRelayCommand(() => execute(info.Action));
+            Command = new AsyncRelayCommand(() => execute(info.Action), () => info.IsEnabled);
         }
     }
 

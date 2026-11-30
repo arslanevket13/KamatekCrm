@@ -1,5 +1,6 @@
 using KamatekCrm.ApplicationCore.Common;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
+using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 
 namespace KamatekCrm.ApplicationCore.Interfaces;
@@ -60,4 +61,33 @@ public interface IWorkOrderIntelligenceService
     /// Telefon numarası ve mesajdan tek tıkla açılabilir wa.me bağlantısı üretir.
     /// </summary>
     string BuildWhatsAppUrl(string? phoneNumber, string message);
+
+    /// <summary>
+    /// Global düzenlenebilir iş kategorilerini döndürür (tablo boşsa minimal genel varsayılanları tohumlar).
+    /// </summary>
+    Task<Result<IReadOnlyList<WorkCategoryDto>>> GetWorkCategoriesAsync(
+        bool includeArchived = false,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<WorkCategoryDto>> SaveWorkCategoryAsync(
+        SaveWorkCategoryRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> ToggleArchiveWorkCategoryAsync(
+        int categoryId,
+        bool isActive,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<QuickMaterialKitDto>> SaveMaterialKitAsync(
+        SaveMaterialKitRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> DeleteMaterialKitAsync(
+        int kitId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Önceliğe göre önerilen SLA saatini ve hedef tarihini hesaplar (kullanıcı tarafından düzenlenebilir).
+    /// </summary>
+    PrioritySlaSuggestionDto SuggestPrioritySchedule(JobPriority priority, DateTime? baseUtc = null);
 }

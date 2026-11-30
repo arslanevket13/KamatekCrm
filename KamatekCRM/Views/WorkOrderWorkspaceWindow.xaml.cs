@@ -3,21 +3,25 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using Microsoft.Win32;
+using KamatekCrm.Helpers;
+using KamatekCrm.Services;
 using KamatekCrm.ViewModels;
 
 namespace KamatekCrm.Views
 {
     /// <summary>
     /// İş Emri Çalışma Alanı: 3 kolonlu satır içi kokpit (Sol Süreç Adımları | Orta Satır İçi Editör | Sağ Akıllı Asistan).
+    /// Non-modal bağımsız iş istasyonu penceresi olarak çoklu monitörde çalışır.
     /// </summary>
     public partial class WorkOrderWorkspaceWindow : Window
     {
         private readonly WorkOrderWorkspaceViewModel _viewModel;
+        private readonly Action<WorkstationDataChangedEvent> _onDataChanged;
 
         public WorkOrderWorkspaceWindow(WorkOrderWorkspaceViewModel viewModel)
         {
             InitializeComponent();
-            KamatekCrm.Helpers.WindowControlHelper.SetupWindowControls(this);
+            WindowControlHelper.SetupWindowControls(this);
 
             _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             _viewModel.OwnerWindow = this;
@@ -26,6 +30,29 @@ namespace KamatekCrm.Views
             _viewModel.RequestClose += OnCloseRequested;
             _viewModel.RequestBrowsePhotos += OnRequestBrowsePhotos;
             Closed += OnWindowClosed;
+
+            SendToScreenButton.Visibility = MonitorHelper.HasMultipleMonitors
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+            WindowPlacementService.Attach(this, "WorkOrderWorkspace");
+
+            _onDataChanged = evt =>
+            {
+                if (evt.Scope is "ServiceJob" or "Quote" or "CustomerLedger")
+                {
+                    Dispatcher.InvokeAsync(async () =>
+                    {
+                        try { await _viewModel.InitializeAsync(); }
+                        catch (Exception ex) { Serilog.Log.Debug(ex, "Çalışma alanı canlı senkron yenilemesi atlandı."); }
+                    });
+                }
+            };
+            EventAggregator.Instance.Subscribe(_onDataChanged);
+        }
+
+        private void SendToScreenButton_Click(object sender, RoutedEventArgs e)
+        {
+            MonitorHelper.SendToNextMonitor(this, maximize: true);
         }
 
         private IReadOnlyList<string>? OnRequestBrowsePhotos()
@@ -59,6 +86,8 @@ namespace KamatekCrm.Views
 
         private void OnWindowClosed(object? sender, EventArgs e)
         {
+            EventAggregator.Instance.Unsubscribe(_onDataChanged);
+            EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob"));
             _viewModel.RequestClose -= OnCloseRequested;
             _viewModel.RequestBrowsePhotos -= OnRequestBrowsePhotos;
             Closed -= OnWindowClosed;

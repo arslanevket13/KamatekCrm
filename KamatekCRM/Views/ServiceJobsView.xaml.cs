@@ -21,5 +21,13 @@ namespace KamatekCrm.Views
                 row.Focus();
             }
         }
+
+        private void PopOutButton_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            Services.WorkstationWindowRegistry.PopOutModule(
+                "ServiceJobs",
+                "İş Emirleri",
+                () => new ServiceJobsView { DataContext = DataContext });
+        }
     }
 }

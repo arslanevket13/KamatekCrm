@@ -301,9 +301,24 @@
                                     </StackPanel>
 
                                     <StackPanel Grid.Column="2" Grid.Row="2">
-                                        <Label Content="Tedarikçi Adı" Style="{StaticResource ModernLabel}"/>
-                                        <TextBox Text="{Binding NewProduct.SupplierName, UpdateSourceTrigger=PropertyChanged}" 
-                                                 Style="{DynamicResource ModernTextBox}"/>
+                                        <Label Content="Tedarikçi" Style="{StaticResource ModernLabel}"/>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="6"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0"
+                                                      ItemsSource="{Binding Suppliers}"
+                                                      SelectedItem="{Binding SelectedSupplier}"
+                                                      DisplayMemberPath="CompanyName"
+                                                      IsEditable="True" IsTextSearchEnabled="True"
+                                                      Style="{StaticResource ModernComboBox}"/>
+                                            <ui:Button Grid.Column="2" Content="+ Ekle" Appearance="Secondary"
+                                                       Height="36" Padding="10,0" FontSize="11"
+                                                       ToolTip="Hızlı yeni tedarikçi ekle"
+                                                       Command="{Binding QuickAddSupplierCommand}"/>
+                                        </Grid>
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>

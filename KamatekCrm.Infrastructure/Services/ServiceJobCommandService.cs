@@ -2250,13 +2250,20 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
 
             if (totalAmount > 0)
             {
+                decimal initialPaid = paidAmount.HasValue && paidAmount.Value > 0m ? Math.Min(paidAmount.Value, totalAmount) : 0m;
+                decimal remaining = FinancialCalculator.RoundMoney(Math.Max(0m, totalAmount - initialPaid));
                 context.Transactions.Add(new Transaction
                 {
                     CustomerId = job.CustomerId,
+                    ServiceJobId = job.Id,
                     Amount = totalAmount,
+                    RemainingAmount = remaining,
                     Date = DateTime.UtcNow,
+                    DueDateUtc = DateTime.UtcNow.AddDays(15),
                     Type = TransactionType.Debt,
                     Description = $"İş Emri #{job.Id} Hizmet ve Malzeme Bedeli",
+                    DetailedNote = string.IsNullOrWhiteSpace(job.Title) ? job.Description : job.Title,
+                    RecordedByUser = changedBy,
                     ReconciliationKey = debitKey
                 });
             }
@@ -2303,10 +2310,14 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                 context.Transactions.Add(new Transaction
                 {
                     CustomerId = job.CustomerId,
+                    ServiceJobId = job.Id,
                     Amount = paidAmount.Value,
+                    RemainingAmount = 0m,
                     Date = DateTime.UtcNow,
+                    PaymentMethod = method,
                     Type = TransactionType.Payment,
                     Description = $"İş Emri #{job.Id} Teslimat Tahsilatı ({PaymentMethodLabels.Map(method)})",
+                    RecordedByUser = changedBy,
                     ReconciliationKey = paymentKey
                 });
 

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text.Json;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Shared.Models.WorkOrders;
@@ -281,7 +282,7 @@ namespace KamatekCrm.Services
                 col.Item().Element(c => ComposeFinancialSummary(c, items, project));
 
                 // 8. Ticari Şartlar
-                col.Item().Element(c => ComposeCommercialTerms(c));
+                col.Item().Element(c => ComposeCommercialTerms(c, project));
 
                 // 9. İmza Bloğu
                 col.Item().Element(c => ComposeSignatures(c));
@@ -633,9 +634,13 @@ namespace KamatekCrm.Services
             });
         }
 
-        private void ComposeCommercialTerms(IContainer container)
+        private void ComposeCommercialTerms(IContainer container, ServiceProject? project = null)
         {
             var brand = AppSettings.GetBrandProfile();
+            var effectiveTerms = !string.IsNullOrWhiteSpace(project?.PaymentTerms)
+                ? project!.PaymentTerms
+                : brand.QuoteTermsText;
+
             container.Column(col =>
             {
                 // 1. Banka Hesapları (varsa)
@@ -648,9 +653,9 @@ namespace KamatekCrm.Services
 
                 col.Item().PaddingTop(6).Background("#FFF8E1").Border(1).BorderColor("#FFECB3").Padding(10).Column(c =>
                 {
-                    if (!string.IsNullOrWhiteSpace(brand.QuoteTermsText))
+                    if (!string.IsNullOrWhiteSpace(effectiveTerms))
                     {
-                        var lines = brand.QuoteTermsText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+                        var lines = effectiveTerms.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                         foreach (var line in lines)
                         {
                             c.Item().PaddingBottom(2).Row(row =>
@@ -1398,12 +1403,40 @@ namespace KamatekCrm.Services
         #region İş Emri İş Akışı PDF Şablonları (Keşif / Teklif / Montaj)
 
         /// <summary>
-        /// Keşif Raporu — fiyat içermez. Keşif verileri DiscoveryReport altından gelir.
+        /// Keşif Raporu — fiyat içermez. Keşif verileri DiscoveryReport, DiscoveryChecklistJson ve saha ziyaretlerinden gelir.
         /// </summary>
         public void GenerateDiscoveryReportPdf(DiscoveryReportDto report, ServiceJobDocumentDto job, string filePath)
+            => GenerateDiscoveryReportPdf(report, job, filePath, null);
+
+        public void GenerateDiscoveryReportPdf(
+            DiscoveryReportDto report,
+            ServiceJobDocumentDto job,
+            string filePath,
+            IReadOnlyList<DiscoveryVisitDto>? visits)
         {
             AuditSensitiveDocumentAccess("Keşif raporu", job.CustomerId);
             var logoBytes = GetLogoBytes();
+            var checklistItems = ParseDiscoveryChecklist(job.DiscoveryChecklistJson);
+            var safeVisits = visits ?? Array.Empty<DiscoveryVisitDto>();
+            var safeMaterials = report.Materials ?? Array.Empty<DiscoveryMaterialDto>();
+            var allPhotos = (report.PhotoPaths ?? Array.Empty<string>())
+                .Concat(safeVisits.SelectMany(v => v.PhotoPaths ?? Array.Empty<string>()))
+                .Where(p => !string.IsNullOrWhiteSpace(p))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            var techDisplay = !string.IsNullOrWhiteSpace(report.TechnicianName)
+                ? report.TechnicianName
+                : (!string.IsNullOrWhiteSpace(job.AssignedTechnician) ? job.AssignedTechnician : "Atanmadı");
+            var laborDisplay = report.EstimatedLaborHours > 0
+                ? $"{report.EstimatedLaborHours:N1} saat"
+                : "Belirtilmedi";
+            var scheduledDisplay = job.ScheduledDate.HasValue
+                ? job.ScheduledDate.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm")
+                : "Planlanmadı";
+            var findingsText = !string.IsNullOrWhiteSpace(report.TechnicalNotes)
+                ? report.TechnicalNotes
+                : (!string.IsNullOrWhiteSpace(job.DiscoveryTechnicalNotes) ? job.DiscoveryTechnicalNotes : "Saha tespit notu eklenmedi.");
 
             Document.Create(container =>
             {
@@ -1417,11 +1450,36 @@ namespace KamatekCrm.Services
 
                     page.Content().Element(c =>
                     {
-                        c.PaddingTop(15).Column(col =>
+                        c.PaddingTop(14).Column(col =>
                         {
-                            col.Spacing(15);
+                            col.Spacing(12);
 
-                            col.Item().Element(c1 => BuildWorkOrderCustomerBox(c1, job, report.TechnicianName ?? job.AssignedTechnician));
+                            col.Item().Element(c1 => BuildWorkOrderCustomerBox(c1, job, techDisplay));
+
+                            // Keşif Özeti Şeridi (Teknisyen, Tahmini İşçilik, Ziyaret, Planlanan Tarih)
+                            col.Item().Background(BrandColors.TableHeader).Border(1).BorderColor("#E0E0E0").Padding(10).Row(row =>
+                            {
+                                row.RelativeItem().Column(k =>
+                                {
+                                    k.Item().Text("KEŞİF TEKNİSYENİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                    k.Item().Text(techDisplay).FontSize(9).Bold().FontColor(BrandColors.Primary);
+                                });
+                                row.RelativeItem().Column(k =>
+                                {
+                                    k.Item().Text("TAHMİNİ İŞÇİLİK").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                    k.Item().Text(laborDisplay).FontSize(9).Bold().FontColor(BrandColors.Primary);
+                                });
+                                row.RelativeItem().Column(k =>
+                                {
+                                    k.Item().Text("SAHA ZİYARETİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                    k.Item().Text($"{safeVisits.Count} ziyaret").FontSize(9).Bold().FontColor(BrandColors.Primary);
+                                });
+                                row.RelativeItem().Column(k =>
+                                {
+                                    k.Item().Text("PLANLANAN TARİH").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                    k.Item().Text(scheduledDisplay).FontSize(9).Bold().FontColor(BrandColors.Primary);
+                                });
+                            });
 
                             col.Item().Border(1).BorderColor("#E0E0E0").Padding(12).Column(c1 =>
                             {
@@ -1429,10 +1487,49 @@ namespace KamatekCrm.Services
                                 c1.Item().PaddingTop(6).Text(string.IsNullOrWhiteSpace(job.Description) ? "Özel bir açıklama belirtilmedi." : job.Description).FontSize(9);
                             });
 
+                            // Keşif Kontrol Listesi (DiscoveryChecklistJson)
+                            if (checklistItems.Count > 0)
+                            {
+                                int doneCount = checklistItems.Count(x => x.IsChecked);
+                                col.Item().Border(1).BorderColor("#E0E0E0").Padding(12).Column(c1 =>
+                                {
+                                    c1.Item().Row(r =>
+                                    {
+                                        r.RelativeItem().Text("SAHA KEŞİF KONTROL LİSTESİ").FontSize(11).Bold().FontColor(BrandColors.Primary);
+                                        r.AutoItem().Text($"Tamamlanan: {doneCount}/{checklistItems.Count}").FontSize(9).Bold().FontColor(BrandColors.Secondary);
+                                    });
+                                    c1.Item().PaddingTop(6).Table(table =>
+                                    {
+                                        table.ColumnsDefinition(cols =>
+                                        {
+                                            cols.ConstantColumn(52);
+                                            cols.RelativeColumn(4);
+                                            cols.RelativeColumn(2);
+                                        });
+                                        table.Header(header =>
+                                        {
+                                            header.Cell().Background(BrandColors.TableHeader).Padding(5).Text("Durum").Bold().FontSize(8).FontColor(BrandColors.Primary);
+                                            header.Cell().Background(BrandColors.TableHeader).Padding(5).Text("Kontrol Maddesi").Bold().FontSize(8).FontColor(BrandColors.Primary);
+                                            header.Cell().Background(BrandColors.TableHeader).Padding(5).Text("Not").Bold().FontSize(8).FontColor(BrandColors.Primary);
+                                        });
+                                        foreach (var item in checklistItems)
+                                        {
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(5)
+                                                .Text(item.IsChecked ? "[✓] Evet" : "[ ] Hayır")
+                                                .FontSize(8).Bold().FontColor(item.IsChecked ? "#15803D" : BrandColors.TextSecondary);
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(5)
+                                                .Text(item.Title).FontSize(9);
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(5)
+                                                .Text(item.Notes ?? "").FontSize(8).FontColor(BrandColors.TextSecondary);
+                                        }
+                                    });
+                                });
+                            }
+
                             col.Item().Border(1).BorderColor("#E0E0E0").Padding(12).Column(c1 =>
                             {
                                 c1.Item().Text("TEKNİSYENİN SAHADAKİ TEKNİK TESPİTLERİ").FontSize(11).Bold().FontColor(BrandColors.Secondary);
-                                c1.Item().PaddingTop(6).Text(string.IsNullOrWhiteSpace(report.TechnicalNotes) ? "Saha tespit notu eklenmedi." : report.TechnicalNotes).FontSize(9);
+                                c1.Item().PaddingTop(6).Text(findingsText).FontSize(9);
                             });
 
                             col.Item().Border(1).BorderColor("#E0E0E0").Padding(12).Column(c1 =>
@@ -1440,6 +1537,39 @@ namespace KamatekCrm.Services
                                 c1.Item().Text("ÖNERİLEN ÇÖZÜM").FontSize(11).Bold().FontColor(BrandColors.Primary);
                                 c1.Item().PaddingTop(6).Text(string.IsNullOrWhiteSpace(report.RecommendedSolution) ? "Öneri belirtilmedi." : report.RecommendedSolution).FontSize(9);
                             });
+
+                            // Saha Ziyaretleri
+                            if (safeVisits.Count > 0)
+                            {
+                                col.Item().Border(1).BorderColor("#E0E0E0").Padding(12).Column(c1 =>
+                                {
+                                    c1.Item().Text("SAHA ZİYARET GEÇMİŞİ").FontSize(11).Bold().FontColor(BrandColors.Primary);
+                                    c1.Item().PaddingTop(6).Table(table =>
+                                    {
+                                        table.ColumnsDefinition(cols =>
+                                        {
+                                            cols.ConstantColumn(92);
+                                            cols.RelativeColumn(1.2f);
+                                            cols.RelativeColumn(3);
+                                            cols.ConstantColumn(55);
+                                        });
+                                        table.Header(header =>
+                                        {
+                                            header.Cell().Background(BrandColors.TableHeader).Padding(5).Text("Tarih").Bold().FontSize(8).FontColor(BrandColors.Primary);
+                                            header.Cell().Background(BrandColors.TableHeader).Padding(5).Text("Teknisyen").Bold().FontSize(8).FontColor(BrandColors.Primary);
+                                            header.Cell().Background(BrandColors.TableHeader).Padding(5).Text("Ziyaret Notu").Bold().FontSize(8).FontColor(BrandColors.Primary);
+                                            header.Cell().Background(BrandColors.TableHeader).Padding(5).AlignRight().Text("Foto").Bold().FontSize(8).FontColor(BrandColors.Primary);
+                                        });
+                                        foreach (var v in safeVisits.OrderBy(x => x.VisitDate))
+                                        {
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(5).Text(v.VisitDate.ToLocalTime().ToString("dd.MM.yyyy HH:mm")).FontSize(8);
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(5).Text(string.IsNullOrWhiteSpace(v.TechnicianName) ? techDisplay : v.TechnicianName).FontSize(8);
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(5).Text(string.IsNullOrWhiteSpace(v.Notes) ? "—" : v.Notes).FontSize(8);
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(5).AlignRight().Text($"{v.PhotoPaths?.Count ?? 0}").FontSize(8);
+                                        }
+                                    });
+                                });
+                            }
 
                             col.Item().Border(1).BorderColor("#E0E0E0").Padding(12).Column(c1 =>
                             {
@@ -1458,15 +1588,15 @@ namespace KamatekCrm.Services
                                         header.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Miktar").Bold().FontColor(BrandColors.Primary);
                                         header.Cell().Background(BrandColors.TableHeader).Padding(6).Text("Not").Bold().FontColor(BrandColors.Primary);
                                     });
-                                    if (report.Materials.Count == 0)
+                                    if (safeMaterials.Count == 0)
                                     {
                                         table.Cell().ColumnSpan(3).Padding(8).Text("Tahmini malzeme girilmedi.").FontSize(9).FontColor(BrandColors.TextSecondary);
                                     }
                                     else
                                     {
-                                        foreach (var material in report.Materials)
+                                        foreach (var material in safeMaterials)
                                         {
-                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(6).Text(material.ProductName).FontSize(9);
+                                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(6).Text(material.ProductName ?? "—").FontSize(9);
                                             table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(6).AlignRight().Text($"{material.Quantity:N0}").FontSize(9);
                                             table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(6).Text(material.Notes ?? "").FontSize(9);
                                         }
@@ -1474,16 +1604,75 @@ namespace KamatekCrm.Services
                                 });
                             });
 
-                            if (report.PhotoPaths.Count > 0)
+                            // Keşif Fotoğrafları (Gerçek görsel önizleme + bulunmayan dosya için güvenli metin yedeği)
+                            if (allPhotos.Count > 0)
                             {
                                 col.Item().Border(1).BorderColor("#E0E0E0").Padding(12).Column(c1 =>
                                 {
-                                    c1.Item().Text("KEŞİF FOTOĞRAFLARI").FontSize(11).Bold().FontColor(BrandColors.Primary);
-                                    c1.Item().PaddingTop(6).Text(string.Join("\n", report.PhotoPaths)).FontSize(8).FontColor("#78909C");
+                                    c1.Item().Text($"KEŞİF FOTOĞRAFLARI ({allPhotos.Count})").FontSize(11).Bold().FontColor(BrandColors.Primary);
+                                    c1.Item().PaddingTop(8).Column(photoCol =>
+                                    {
+                                        photoCol.Spacing(8);
+                                        var missingPaths = new List<string>();
+                                        var validImages = new List<(string Name, byte[] Bytes)>();
+
+                                        foreach (var p in allPhotos)
+                                        {
+                                            try
+                                            {
+                                                if (File.Exists(p))
+                                                {
+                                                    var bytes = File.ReadAllBytes(p);
+                                                    if (bytes.Length > 0)
+                                                    {
+                                                        validImages.Add((Path.GetFileName(p), bytes));
+                                                        continue;
+                                                    }
+                                                }
+                                                missingPaths.Add(p);
+                                            }
+                                            catch (Exception ex)
+                                            {
+                                                Serilog.Log.Warning(ex, "Keşif fotoğrafı PDF'e eklenemedi: {Path}", p);
+                                                missingPaths.Add(p);
+                                            }
+                                        }
+
+                                        for (int i = 0; i < validImages.Count; i += 3)
+                                        {
+                                            int start = i;
+                                            photoCol.Item().Row(row =>
+                                            {
+                                                row.Spacing(8);
+                                                for (int j = 0; j < 3; j++)
+                                                {
+                                                    if (start + j < validImages.Count)
+                                                    {
+                                                        var img = validImages[start + j];
+                                                        row.RelativeItem().Border(1).BorderColor("#E5E7EB").Padding(4).Column(ic =>
+                                                        {
+                                                            ic.Item().Height(95).AlignCenter().AlignMiddle().Image(img.Bytes).FitArea();
+                                                            ic.Item().PaddingTop(3).AlignCenter().Text(img.Name).FontSize(7).FontColor(BrandColors.TextSecondary);
+                                                        });
+                                                    }
+                                                    else
+                                                    {
+                                                        row.RelativeItem();
+                                                    }
+                                                }
+                                            });
+                                        }
+
+                                        if (missingPaths.Count > 0)
+                                        {
+                                            photoCol.Item().PaddingTop(4).Text("Ekli / harici fotoğraf referansları:\n" + string.Join("\n", missingPaths.Select(Path.GetFileName)))
+                                                .FontSize(8).FontColor("#78909C");
+                                        }
+                                    });
                                 });
                             }
 
-                            col.Item().PaddingTop(10).Row(r => BuildSignatureBlock(r, "TEKNİSYEN İMZA", report.TechnicianName ?? "Teknisyen", "MÜŞTERİ ONAY / İMZA", job.CustomerName));
+                            col.Item().PaddingTop(10).Row(r => BuildSignatureBlock(r, "TEKNİSYEN İMZA", techDisplay, "MÜŞTERİ ONAY / İMZA", job.CustomerName));
                         });
                     });
 
@@ -1491,6 +1680,58 @@ namespace KamatekCrm.Services
                 });
             })
             .GeneratePdf(filePath);
+        }
+
+        private sealed record DiscoveryPdfChecklistEntry(string Title, bool IsChecked, string? Notes);
+
+        private static List<DiscoveryPdfChecklistEntry> ParseDiscoveryChecklist(string? json)
+        {
+            var result = new List<DiscoveryPdfChecklistEntry>();
+            if (string.IsNullOrWhiteSpace(json)) return result;
+
+            try
+            {
+                using var doc = JsonDocument.Parse(json);
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) return result;
+
+                foreach (var el in doc.RootElement.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.Object) continue;
+                    string? title = null;
+                    bool isChecked = false;
+                    string? notes = null;
+
+                    foreach (var prop in el.EnumerateObject())
+                    {
+                        if (prop.Name.Equals("Title", StringComparison.OrdinalIgnoreCase) ||
+                            prop.Name.Equals("Text", StringComparison.OrdinalIgnoreCase))
+                        {
+                            title = prop.Value.GetString();
+                        }
+                        else if (prop.Name.Equals("IsChecked", StringComparison.OrdinalIgnoreCase) ||
+                                 prop.Name.Equals("IsCompleted", StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (prop.Value.ValueKind == JsonValueKind.True) isChecked = true;
+                        }
+                        else if (prop.Name.Equals("Notes", StringComparison.OrdinalIgnoreCase) ||
+                                 prop.Name.Equals("Note", StringComparison.OrdinalIgnoreCase))
+                        {
+                            notes = prop.Value.GetString();
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(title))
+                    {
+                        result.Add(new DiscoveryPdfChecklistEntry(title.Trim(), isChecked, notes));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "DiscoveryChecklistJson PDF için ayrıştırılamadı.");
+            }
+
+            return result;
         }
 
         /// <summary>

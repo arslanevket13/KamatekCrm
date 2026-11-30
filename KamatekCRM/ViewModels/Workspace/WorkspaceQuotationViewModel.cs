@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using System.Windows;
+using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.Helpers;
+using KamatekCrm.Services;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Services;
-using KamatekCrm.Services;
 using KamatekCrm.Views;
 
 namespace KamatekCrm.ViewModels
@@ -50,6 +54,7 @@ namespace KamatekCrm.ViewModels
         }
 
         private int _quotationId;
+        private QuotationStatus? _quotationStatus;
 
         public bool HasQuotation { get; private set; }
         public string NumberDisplay { get; private set; } = "—";
@@ -69,6 +74,8 @@ namespace KamatekCrm.ViewModels
 
         public bool CanEdit { get; private set; }
         public bool IsReadOnly => !CanEdit;
+        public bool CanCreateQuotation => !HasQuotation && IsActionEnabled(WorkOrderAction.CreateQuotation, out _);
+        public bool CanAcceptQuotation => HasQuotation && _quotationStatus != QuotationStatus.Accepted && IsActionEnabled(WorkOrderAction.AcceptQuotation, out _);
 
         public override void ApplyActions(IReadOnlyList<WorkOrderActionInfo>? allowedActions)
         {
@@ -76,6 +83,17 @@ namespace KamatekCrm.ViewModels
             CanEdit = IsActionEnabled(WorkOrderAction.EditQuotation, out _);
             OnPropertyChanged(nameof(CanEdit));
             OnPropertyChanged(nameof(IsReadOnly));
+            NotifyCommandStates();
+        }
+
+        private void NotifyCommandStates()
+        {
+            OnPropertyChanged(nameof(CanCreateQuotation));
+            OnPropertyChanged(nameof(CanAcceptQuotation));
+            CreateQuotationCommand.NotifyCanExecuteChanged();
+            EditQuotationCommand.NotifyCanExecuteChanged();
+            ExportPdfCommand.NotifyCanExecuteChanged();
+            AcceptAndPlanInstallationCommand.NotifyCanExecuteChanged();
         }
 
         public ObservableCollection<QuotationItemDto> Items { get; } = new();
@@ -96,11 +114,26 @@ namespace KamatekCrm.ViewModels
             if (quote is null)
             {
                 _quotationId = 0;
+                _quotationStatus = null;
+                NumberDisplay = "Teklif oluşturulmadı";
+                StatusDisplay = "Bekliyor";
+                LaborDisplay = "0,00 ₺";
+                DiscountDisplay = "0,00 ₺";
+                TaxDisplay = "0,00 ₺";
+                TotalDisplay = "0,00 ₺";
                 OnPropertyChanged(nameof(HasQuotation));
+                OnPropertyChanged(nameof(NumberDisplay));
+                OnPropertyChanged(nameof(StatusDisplay));
+                OnPropertyChanged(nameof(LaborDisplay));
+                OnPropertyChanged(nameof(DiscountDisplay));
+                OnPropertyChanged(nameof(TaxDisplay));
+                OnPropertyChanged(nameof(TotalDisplay));
+                NotifyCommandStates();
                 return;
             }
 
             _quotationId = quote.Id;
+            _quotationStatus = quote.Status;
             NumberDisplay = quote.QuotationNumber;
             RevisionDisplay = $"Revizyon {quote.RevisionNumber}";
             StatusDisplay = QuotationStatusLabels.Map(quote.Status);
@@ -132,6 +165,113 @@ namespace KamatekCrm.ViewModels
             OnPropertyChanged(nameof(DiscountDisplay));
             OnPropertyChanged(nameof(TaxDisplay));
             OnPropertyChanged(nameof(TotalDisplay));
+            NotifyCommandStates();
+        }
+
+        [RelayCommand(CanExecute = nameof(CanCreateQuotation))]
+        private async Task CreateQuotationAsync()
+        {
+            if (ExecuteAction is not null)
+            {
+                await ExecuteAction(WorkOrderAction.CreateQuotation);
+            }
+        }
+
+        [RelayCommand(CanExecute = nameof(HasQuotation))]
+        private async Task EditQuotationAsync()
+        {
+            await OpenEditorAsync();
+        }
+
+        [RelayCommand(CanExecute = nameof(HasQuotation))]
+        private async Task ExportPdfAsync()
+        {
+            if (!HasQuotation || _quotationId <= 0)
+            {
+                _toastService.ShowWarning("Bu iş emri için teklif oluşturulmamış.");
+                return;
+            }
+
+            try
+            {
+                var workflowRes = await _readService.GetWorkOrderWorkflowAsync(_jobId);
+                var document = await _readService.GetDocumentAsync(_jobId);
+                if (workflowRes.IsFailure || workflowRes.Value?.Quotation is null || document.IsFailure || document.Value is null)
+                {
+                    _toastService.ShowError(document.IsFailure ? document.Error : (workflowRes.IsFailure ? workflowRes.Error : "Teklif belgesi hazırlanamadı."));
+                    return;
+                }
+
+                var defaultFileName = WorkOrderPdfFileNameBuilder.Build(document.Value, "Fiyat Teklifi");
+                var filePath = await _dialogService.ShowSaveFileDialogAsync(
+                    "Fiyat Teklifi — Kaydet",
+                    "PDF Dosyası (*.pdf)|*.pdf",
+                    defaultFileName);
+                if (string.IsNullOrWhiteSpace(filePath)) return;
+
+                await Task.Run(() => _pdfService.GenerateWorkOrderQuotationPdf(workflowRes.Value.Quotation, document.Value, filePath));
+
+                _toastService.ShowSuccess("Fiyat Teklifi PDF oluşturuldu.");
+                if (await _dialogService.ShowConfirmationAsync("Teklif PDF dosyası oluşturuldu. Şimdi açmak ister misiniz?", "PDF Hazır"))
+                {
+                    Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Teklif PDF oluşturulurken hata oluştu. JobId={JobId}, QuotationId={QuotationId}", _jobId, _quotationId);
+                _toastService.ShowError($"Teklif PDF oluşturulamadı: {ex.GetBaseException().Message}");
+            }
+        }
+
+        [RelayCommand(CanExecute = nameof(CanAcceptQuotation))]
+        private async Task AcceptAndPlanInstallationAsync()
+        {
+            await AcceptAndProceedToInstallationAsync();
+        }
+
+        /// <summary>
+        /// Teklifi onaylar ve kullanıcı onaylarsa doğrudan Montaj Planlama adımına geçirir.
+        /// </summary>
+        public async Task AcceptAndProceedToInstallationAsync()
+        {
+            if (!HasQuotation || _quotationId <= 0)
+            {
+                _toastService.ShowWarning("Bu iş emri için teklif oluşturulmamış.");
+                return;
+            }
+
+            bool confirmed = await _dialogService.ShowConfirmationAsync(
+                "Teklif müşteri tarafından onaylandı olarak işaretlenecek. Devam edilsin mi?",
+                "Teklifi Onayla");
+            if (!confirmed) return;
+
+            try
+            {
+                var result = await _commandService.AcceptQuotationAsync(
+                    _quotationId, App.CurrentUser?.Username ?? "Sistem");
+                if (result.IsFailure)
+                {
+                    _toastService.ShowError(result.Error);
+                    return;
+                }
+
+                _toastService.ShowSuccess("Teklif onaylandı — montaj aşaması aktif.");
+                await _refresh();
+
+                if (ExecuteAction is not null &&
+                    await _dialogService.ShowConfirmationAsync(
+                        "Teklif onaylandı. Şimdi montaj tarihini ve teknisyenini planlamak ister misiniz?",
+                        "Montaja Geç"))
+                {
+                    await ExecuteAction(WorkOrderAction.PlanInstallation);
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Teklif onaylanırken hata oluştu. JobId={JobId}, QuotationId={QuotationId}", _jobId, _quotationId);
+                _toastService.ShowError($"Teklif onaylanamadı: {ex.GetBaseException().Message}");
+            }
         }
 
         /// <summary>
@@ -150,21 +290,29 @@ namespace KamatekCrm.ViewModels
                 "Teklif müşteriye gönderilmiş olarak işaretlenecek. Devam edilsin mi?", "Teklifi Gönder");
             if (!confirmed) return;
 
-            var result = await _commandService.SendQuotationAsync(
-                _quotationId, App.CurrentUser?.Username ?? "Sistem");
-            if (result.IsFailure)
+            try
             {
-                _toastService.ShowError(result.Error);
-                return;
-            }
+                var result = await _commandService.SendQuotationAsync(
+                    _quotationId, App.CurrentUser?.Username ?? "Sistem");
+                if (result.IsFailure)
+                {
+                    _toastService.ShowError(result.Error);
+                    return;
+                }
 
-            _toastService.ShowSuccess("Teklif gönderildi — müşteri cevabı (kabul/ret) artık kaydedilebilir.");
-            await _refresh();
+                _toastService.ShowSuccess("Teklif gönderildi — müşteri cevabı (kabul/ret) artık kaydedilebilir.");
+                await _refresh();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Teklif gönderilirken hata oluştu. JobId={JobId}, QuotationId={QuotationId}", _jobId, _quotationId);
+                _toastService.ShowError($"Teklif gönderilemedi: {ex.GetBaseException().Message}");
+            }
         }
 
         /// <summary>
-        /// Teklif editörünü açar. EditQuotation / Accept / Reject / Revise işlemlerinin
-        /// tam akışı (kabul, ret, revizyon, PDF) editör içinde yürütülür.
+        /// Teklif editörünü açar. EditQuotation / Reject / Revise işlemlerinin
+        /// tam akışı editör içinde yürütülür ve pencere kapanınca çalışma alanı daima tazelenir.
         /// </summary>
         public async Task OpenEditorAsync()
         {
@@ -185,11 +333,13 @@ namespace KamatekCrm.ViewModels
                 }
 
                 var window = new WorkOrderQuotationWindow(vm) { Owner = _ownerProvider() };
-                if (window.ShowDialog() == true) await _refresh();
+                window.ShowDialog();
+                await _refresh();
             }
             catch (Exception ex)
             {
-                _toastService.ShowError($"Teklif ekranı açılamadı: {ex.Message}");
+                Serilog.Log.Error(ex, "Teklif ekranı açılırken hata oluştu. JobId={JobId}", _jobId);
+                _toastService.ShowError($"Teklif ekranı açılamadı: {ex.GetBaseException().Message}");
             }
         }
     }

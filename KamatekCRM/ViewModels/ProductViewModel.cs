@@ -12,6 +12,7 @@ using System.Windows.Data;
 using System.Windows.Input;
 using ClosedXML.Excel;
 using CommunityToolkit.Mvvm.Input;
+using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
@@ -33,6 +34,8 @@ namespace KamatekCrm.ViewModels
         private readonly IProductImageService _imageService;
         private readonly KamatekCrm.Shared.Services.IDialogService? _dialogService;
         private readonly IToastService? _toastService;
+        private readonly IWorkOrderIntelligenceService? _intelligenceService;
+        private readonly IServiceJobReadService? _serviceJobReadService;
         private Product? _selectedProduct;
         private string _searchText = string.Empty;
         private System.Threading.CancellationTokenSource? _stockUpdateDebounceCts;
@@ -208,12 +211,16 @@ namespace KamatekCrm.ViewModels
             IInventoryDomainService inventoryDomainService,
             IDbContextFactory<AppDbContext> dbContextFactory,
             KamatekCrm.Shared.Services.IDialogService? dialogService = null,
-            IToastService? toastService = null)
+            IToastService? toastService = null,
+            IWorkOrderIntelligenceService? intelligenceService = null,
+            IServiceJobReadService? serviceJobReadService = null)
         {
             _inventoryDomainService = inventoryDomainService;
             _dbContextFactory = dbContextFactory;
             _dialogService = dialogService;
             _toastService = toastService;
+            _intelligenceService = intelligenceService;
+            _serviceJobReadService = serviceJobReadService;
             _imageService = new ProductImageService();
             Products = new ObservableCollection<Product>();
 
@@ -353,6 +360,32 @@ namespace KamatekCrm.ViewModels
         /// <summary>
         /// Yeni ürün ekleme penceresini aç
         /// </summary>
+        [RelayCommand]
+        private async Task OpenMaterialKitManagerAsync()
+        {
+            if (_intelligenceService is null || _serviceJobReadService is null || _dialogService is null || _toastService is null)
+            {
+                _toastService?.ShowWarning("Paket / Reçete yöneticisi servisi hazır değil.");
+                return;
+            }
+
+            try
+            {
+                var vm = new MaterialKitManagerViewModel(_intelligenceService, _serviceJobReadService, _dialogService, _toastService);
+                await vm.InitializeAsync();
+                var win = new Views.MaterialKitManagerWindow(vm)
+                {
+                    Owner = System.Windows.Application.Current?.MainWindow
+                };
+                win.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Stok modülünden Paket / Reçete yöneticisi açılamadı.");
+                _toastService.ShowError($"Paket yöneticisi açılamadı: {ex.GetBaseException().Message}");
+            }
+        }
+
         [RelayCommand]
         private void AddNewProduct()
         {

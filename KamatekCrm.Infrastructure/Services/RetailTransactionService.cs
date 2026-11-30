@@ -7,6 +7,7 @@ using KamatekCrm.ApplicationCore.Services;
 using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
+using KamatekCrm.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 
@@ -158,14 +159,19 @@ public sealed class RetailTransactionService : IRetailTransactionService
                     customer.TotalPurchaseCount += 1;
                     customer.LastPurchaseDate = DateTime.UtcNow;
                     customer.LoyaltyPoints += (int)(total / 100m);
+                    decimal posRemaining = FinancialCalculator.RoundMoney(Math.Max(0m, total - externalPaid));
                     context.Transactions.Add(new Transaction
                     {
                         CustomerId = customer.Id,
                         SalesOrderId = order.Id,
+                        InvoiceNo = order.OrderNumber,
                         Amount = total,
+                        RemainingAmount = posRemaining,
                         Date = DateTime.UtcNow,
+                        DueDateUtc = DateTime.UtcNow.AddDays(15),
                         Type = TransactionType.Debt,
-                        Description = $"POS Satış {order.OrderNumber}"
+                        Description = $"POS Satış {order.OrderNumber}",
+                        RecordedByUser = command.CreatedBy
                     });
                     if (externalPaid > 0)
                     {
@@ -173,10 +179,13 @@ public sealed class RetailTransactionService : IRetailTransactionService
                         {
                             CustomerId = customer.Id,
                             SalesOrderId = order.Id,
+                            InvoiceNo = order.OrderNumber,
                             Amount = externalPaid,
+                            RemainingAmount = 0m,
                             Date = DateTime.UtcNow,
                             Type = TransactionType.Payment,
-                            Description = $"POS Satış Tahsilatı {order.OrderNumber}"
+                            Description = $"POS Satış Tahsilatı {order.OrderNumber}",
+                            RecordedByUser = command.CreatedBy
                         });
                     }
                 }

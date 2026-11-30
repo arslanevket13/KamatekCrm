@@ -42,11 +42,34 @@ public partial class QuoteListViewModel : ViewModelBase
         set
         {
             if (SetProperty(ref _selectedQuote, value))
-                OnPropertyChanged(nameof(HasSelectedQuote));
+                NotifySelectionCommandsChanged();
         }
     }
 
     public bool HasSelectedQuote => SelectedQuote is not null;
+    public bool CanDeleteSelectedQuote => SelectedQuote is { QuoteStatus: QuoteStatus.Draft };
+    public bool CanMarkAsSent => SelectedQuote is { QuoteStatus: QuoteStatus.Draft or QuoteStatus.Revised };
+    public bool CanMarkAsApproved => SelectedQuote is { QuoteStatus: QuoteStatus.Sent };
+    public bool CanMarkAsRejected => SelectedQuote is { QuoteStatus: QuoteStatus.Sent };
+    public bool CanConvertToWorkOrder => SelectedQuote is { QuoteStatus: QuoteStatus.Approved };
+
+    private void NotifySelectionCommandsChanged()
+    {
+        OnPropertyChanged(nameof(HasSelectedQuote));
+        OnPropertyChanged(nameof(CanDeleteSelectedQuote));
+        OnPropertyChanged(nameof(CanMarkAsSent));
+        OnPropertyChanged(nameof(CanMarkAsApproved));
+        OnPropertyChanged(nameof(CanMarkAsRejected));
+        OnPropertyChanged(nameof(CanConvertToWorkOrder));
+        EditQuoteCommand.NotifyCanExecuteChanged();
+        DuplicateQuoteCommand.NotifyCanExecuteChanged();
+        DeleteQuoteCommand.NotifyCanExecuteChanged();
+        ExportPdfCommand.NotifyCanExecuteChanged();
+        MarkAsSentCommand.NotifyCanExecuteChanged();
+        MarkAsApprovedCommand.NotifyCanExecuteChanged();
+        MarkAsRejectedCommand.NotifyCanExecuteChanged();
+        ConvertToWorkOrderCommand.NotifyCanExecuteChanged();
+    }
 
     private string _searchText = string.Empty;
     public string SearchText
@@ -116,7 +139,19 @@ public partial class QuoteListViewModel : ViewModelBase
         _dialogService = dialogService;
         _toastService = toastService;
         _pdfService = pdfService;
+        EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
         RefreshAsync().SafeFireAndForget("QuoteListViewModel.RefreshAsync");
+    }
+
+    private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
+    {
+        if (evt.Scope is "Quote" or "ServiceJob")
+        {
+            System.Windows.Application.Current?.Dispatcher.InvokeAsync(async () =>
+            {
+                await RefreshAsync();
+            });
+        }
     }
 
     [RelayCommand]
@@ -161,6 +196,7 @@ public partial class QuoteListViewModel : ViewModelBase
             SelectedQuote = selectedId.HasValue
                 ? Quotes.FirstOrDefault(quote => quote.Id == selectedId.Value)
                 : null;
+            NotifySelectionCommandsChanged();
             NotifyKpiChanged();
             StatusMessage = expiry.Value!.ExpiredCount > 0
                 ? $"{Quotes.Count} teklif yüklendi; {expiry.Value.ExpiredCount} teklifin süresi doldu."
@@ -169,7 +205,8 @@ public partial class QuoteListViewModel : ViewModelBase
         }
         catch (Exception exception)
         {
-            SetFailure($"Teklifler yüklenemedi: {exception.Message}");
+            Serilog.Log.Error(exception, "Teklif listesi yüklenirken hata oluştu.");
+            SetFailure($"Teklifler yüklenemedi: {exception.GetBaseException().Message}");
         }
     }
 
@@ -196,11 +233,12 @@ public partial class QuoteListViewModel : ViewModelBase
         }
         catch (Exception exception)
         {
-            SetFailure($"Yeni teklif açılamadı: {exception.Message}");
+            Serilog.Log.Error(exception, "Yeni teklif penceresi açılırken hata oluştu.");
+            SetFailure($"Yeni teklif açılamadı: {exception.GetBaseException().Message}");
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelectedQuote))]
     private async Task EditQuote()
     {
         if (SelectedQuote is null) return;
@@ -211,11 +249,12 @@ public partial class QuoteListViewModel : ViewModelBase
         }
         catch (Exception exception)
         {
-            SetFailure($"Teklif düzenlenemedi: {exception.Message}");
+            Serilog.Log.Error(exception, "Teklif düzenleme penceresi açılırken hata oluştu. QuoteId={QuoteId}", SelectedQuote.Id);
+            SetFailure($"Teklif düzenlenemedi: {exception.GetBaseException().Message}");
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelectedQuote))]
     private async Task DuplicateQuote()
     {
         if (SelectedQuote is null) return;
@@ -237,7 +276,7 @@ public partial class QuoteListViewModel : ViewModelBase
         await RefreshAsync();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanDeleteSelectedQuote))]
     private async Task DeleteQuote()
     {
         if (SelectedQuote is null) return;
@@ -261,7 +300,7 @@ public partial class QuoteListViewModel : ViewModelBase
         await RefreshAsync();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasSelectedQuote))]
     private async Task ExportPdf()
     {
         if (SelectedQuote is null) return;
@@ -293,23 +332,24 @@ public partial class QuoteListViewModel : ViewModelBase
         }
         catch (Exception exception)
         {
-            SetFailure($"PDF oluşturulamadı: {exception.Message}");
+            Serilog.Log.Error(exception, "Proje teklifi PDF oluşturulurken hata oluştu. QuoteId={QuoteId}", SelectedQuote.Id);
+            SetFailure($"PDF oluşturulamadı: {exception.GetBaseException().Message}");
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMarkAsSent))]
     private async Task MarkAsSent() => await ChangeStatusAsync(
         QuoteStatus.Sent,
         null,
         "Teklif müşteriye gönderildi olarak işaretlenecek ve 30 gün geçerli olacak. Devam edilsin mi?");
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMarkAsApproved))]
     private async Task MarkAsApproved() => await ChangeStatusAsync(
         QuoteStatus.Approved,
         null,
         "Müşteri onayı kaydedilecek. Bu işlem teklifi iş emrine dönüştürülebilir hâle getirir. Devam edilsin mi?");
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanMarkAsRejected))]
     private async Task MarkAsRejected()
     {
         if (SelectedQuote is null) return;
@@ -341,7 +381,7 @@ public partial class QuoteListViewModel : ViewModelBase
         await RefreshAsync();
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanConvertToWorkOrder))]
     private async Task ConvertToWorkOrder()
     {
         if (SelectedQuote is null) return;

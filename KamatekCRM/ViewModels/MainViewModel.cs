@@ -152,6 +152,33 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void NavigateToManagerAgenda() => _navigationService.NavigateTo<ManagerAgendaViewModel>();
 
+        [RelayCommand]
+        private void QuickNewInteraction()
+        {
+            var vm = _navigationService.NavigateTo<CustomerInteractionsViewModel>();
+            vm.OpenNewDrawer();
+        }
+
+        [RelayCommand]
+        private void QuickNewServiceJob()
+        {
+            var vm = _navigationService.NavigateTo<ServiceJobViewModel>();
+            if (vm.OpenNewJobFormCommand?.CanExecute(null) == true)
+            {
+                vm.OpenNewJobFormCommand.Execute(null);
+            }
+        }
+
+        [RelayCommand]
+        private void QuickNewProjectQuote()
+        {
+            var vm = _navigationService.NavigateTo<QuoteListViewModel>();
+            if (vm.NewQuoteCommand?.CanExecute(null) == true)
+            {
+                vm.NewQuoteCommand.Execute(null);
+            }
+        }
+
         /// <summary>
         /// Müşteri detay sayfasına geçiş
         /// </summary>

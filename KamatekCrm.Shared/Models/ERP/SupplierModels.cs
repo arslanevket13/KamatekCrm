@@ -15,6 +15,7 @@ namespace KamatekCrm.Shared.Models
         public string TaxNumber { get; set; } = string.Empty;
         public decimal Balance { get; set; }
         public bool IsActive { get; set; } = true;
+        public virtual System.Collections.Generic.ICollection<Product> Products { get; set; } = new System.Collections.Generic.List<Product>();
         public virtual System.Collections.Generic.ICollection<PurchaseOrder> PurchaseOrders { get; set; } = new System.Collections.Generic.List<PurchaseOrder>();
     }
 

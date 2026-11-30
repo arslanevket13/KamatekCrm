@@ -29,7 +29,14 @@
                      ButtonsForeground="{DynamicResource TitleBarFgBrush}">
             <ui:TitleBar.Header>
                 <StackPanel Orientation="Horizontal" Margin="12,0,0,0" VerticalAlignment="Center">
-                    <TextBlock Text="Kamatek CRM" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource TitleBarFgBrush}"/>
+                    <TextBlock Text="Kamatek CRM" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource TitleBarFgBrush}" VerticalAlignment="Center"/>
+                    <ui:Button x:Name="SendToScreenButton"
+                               Content="Diğer Ekrana Gönder"
+                               Icon="{ui:SymbolIcon DesktopArrowRight24}"
+                               Appearance="Secondary" Height="26" Padding="8,0" FontSize="11"
+                               Margin="14,0,0,0"
+                               ToolTip="Ana pencereyi diğer monitöre taşı ve tam ekran yap"
+                               Click="SendToScreenButton_Click"/>
                 </StackPanel>
             </ui:TitleBar.Header>
         </ui:TitleBar>
