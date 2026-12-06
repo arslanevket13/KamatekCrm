@@ -36,6 +36,7 @@ namespace KamatekCrm.ViewModels
         private readonly IToastService? _toastService;
         private readonly IWorkOrderIntelligenceService? _intelligenceService;
         private readonly IServiceJobReadService? _serviceJobReadService;
+        private readonly IWorkspaceTabLauncher? _tabLauncher;
         private Product? _selectedProduct;
         private string _searchText = string.Empty;
         private System.Threading.CancellationTokenSource? _stockUpdateDebounceCts;
@@ -213,7 +214,8 @@ namespace KamatekCrm.ViewModels
             KamatekCrm.Shared.Services.IDialogService? dialogService = null,
             IToastService? toastService = null,
             IWorkOrderIntelligenceService? intelligenceService = null,
-            IServiceJobReadService? serviceJobReadService = null)
+            IServiceJobReadService? serviceJobReadService = null,
+            IWorkspaceTabLauncher? tabLauncher = null)
         {
             _inventoryDomainService = inventoryDomainService;
             _dbContextFactory = dbContextFactory;
@@ -221,6 +223,7 @@ namespace KamatekCrm.ViewModels
             _toastService = toastService;
             _intelligenceService = intelligenceService;
             _serviceJobReadService = serviceJobReadService;
+            _tabLauncher = tabLauncher;
             _imageService = new ProductImageService();
             Products = new ObservableCollection<Product>();
 
@@ -389,21 +392,7 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void AddNewProduct()
         {
-            var editVm = App.ServiceProvider.GetRequiredService<AddProductViewModel>();
-            editVm.Initialize(null);
-
-            var window = new Views.AddProductWindow
-            {
-                DataContext = editVm,
-                Owner = System.Windows.Application.Current?.MainWindow
-            };
-            var result = window.ShowDialog();
-
-            if (result == true)
-            {
-                // Liste yeniden yükle
-                RefreshProductList();
-            }
+            _tabLauncher?.OpenAddProductTab(null, onSaved: RefreshProductList);
         }
 
         /// <summary>
@@ -439,23 +428,12 @@ namespace KamatekCrm.ViewModels
         {
             if (SelectedProduct == null) return;
 
-            var editVm = App.ServiceProvider.GetRequiredService<AddProductViewModel>();
-            editVm.Initialize(SelectedProduct);
-
-            var window = new Views.AddProductWindow
+            _tabLauncher?.OpenAddProductTab(SelectedProduct, onSaved: () =>
             {
-                DataContext = editVm,
-                Owner = System.Windows.Application.Current?.MainWindow
-            };
-            var result = window.ShowDialog();
-
-            if (result == true)
-            {
-                // Liste yeniden yükle
                 RefreshProductList();
                 StatusMessage = "Ürün güncellendi.";
                 IsActionSuccessful = true;
-            }
+            });
         }
 
         /// <summary>
@@ -819,19 +797,7 @@ namespace KamatekCrm.ViewModels
             var target = product ?? SelectedProduct;
             if (target == null) return;
 
-            var editVm = App.ServiceProvider.GetRequiredService<AddProductViewModel>();
-            editVm.Initialize(target);
-
-            var window = new Views.AddProductWindow
-            {
-                DataContext = editVm,
-                Owner = System.Windows.Application.Current?.MainWindow
-            };
-            var result = window.ShowDialog();
-            if (result == true)
-            {
-                RefreshProductList();
-            }
+            _tabLauncher?.OpenAddProductTab(target, onSaved: RefreshProductList);
         }
 
         #endregion

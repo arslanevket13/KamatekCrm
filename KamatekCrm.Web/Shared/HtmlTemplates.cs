@@ -77,7 +77,7 @@ public static class HtmlTemplates
             <script>
             function toggleSidebar(){var s=document.querySelector('.sidebar');var o=document.getElementById('sidebarOverlay');if(s)s.classList.toggle('open');if(o)o.classList.toggle('show');}
             (function(){var p=location.pathname;document.querySelectorAll('.sidebar-link,.bottom-nav-item').forEach(function(a){if(p===a.getAttribute('href')||p.startsWith(a.getAttribute('href')+'/'))a.classList.add('active');});})();
-            if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(){});
+            if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(function(e){console.warn('SW register failed',e);});
             </script>
         </body>
         </html>

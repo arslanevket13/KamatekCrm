@@ -98,9 +98,11 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _activeRadarFilter, value))
                 {
+                    OnPropertyChanged(nameof(IsRadarAllActive));
                     OnPropertyChanged(nameof(IsRadarTodayActive));
                     OnPropertyChanged(nameof(IsRadarUnassignedActive));
                     OnPropertyChanged(nameof(IsRadarWaitingQuoteActive));
+                    OnPropertyChanged(nameof(IsRadarBlockedActive));
                     OnPropertyChanged(nameof(IsRadarOverdueActive));
                     OnPropertyChanged(nameof(IsRadarWaitingPaymentActive));
                     ServiceJobsView?.Refresh();
@@ -109,11 +111,16 @@ namespace KamatekCrm.ViewModels
             }
         }
 
+        public bool IsRadarAllActive => string.Equals(ActiveRadarFilter, "All", StringComparison.OrdinalIgnoreCase);
         public bool IsRadarTodayActive => ActiveRadarFilter == "Today";
         public bool IsRadarUnassignedActive => ActiveRadarFilter == "Unassigned";
         public bool IsRadarWaitingQuoteActive => ActiveRadarFilter == "WaitingQuote";
+        public bool IsRadarBlockedActive => ActiveRadarFilter == "Blocked";
         public bool IsRadarOverdueActive => ActiveRadarFilter == "Overdue";
         public bool IsRadarWaitingPaymentActive => ActiveRadarFilter == "WaitingPayment";
+
+        private int _radarBlockedCount;
+        public int RadarBlockedCount { get => _radarBlockedCount; set => SetProperty(ref _radarBlockedCount, value); }
 
         private int _radarTodayCount;
         public int RadarTodayCount { get => _radarTodayCount; set => SetProperty(ref _radarTodayCount, value); }
@@ -318,11 +325,17 @@ namespace KamatekCrm.ViewModels
                 await vm.InitializeAsync();
                 var win = new Views.WorkCategoryManagerWindow(vm)
                 {
-                    Owner = System.Windows.Application.Current.MainWindow
+                    Owner = null,
+                    Topmost = false,
+                    ShowInTaskbar = true
                 };
-                win.ShowDialog();
-                await LoadGlobalWorkCategoriesAsync();
-                RebuildSmartRadarCollections();
+                KamatekCrm.Services.WorkstationWindowRegistry.Register($"WorkCategoryManager:{Guid.NewGuid():N}", win);
+                win.Closed += (_, _) =>
+                {
+                    LoadGlobalWorkCategoriesAsync().SafeFireAndForget("ServiceJobViewModel.ReloadCategories");
+                    RebuildSmartRadarCollections();
+                };
+                win.Show();
             }
             catch (Exception ex)
             {
@@ -341,10 +354,16 @@ namespace KamatekCrm.ViewModels
                 await vm.InitializeAsync();
                 var win = new Views.MaterialKitManagerWindow(vm)
                 {
-                    Owner = System.Windows.Application.Current.MainWindow
+                    Owner = null,
+                    Topmost = false,
+                    ShowInTaskbar = true
                 };
-                win.ShowDialog();
-                await ReloadQuickMaterialKitsAsync();
+                KamatekCrm.Services.WorkstationWindowRegistry.Register($"MaterialKitManager:{Guid.NewGuid():N}", win);
+                win.Closed += (_, _) =>
+                {
+                    ReloadQuickMaterialKitsAsync().SafeFireAndForget("ServiceJobViewModel.ReloadKits");
+                };
+                win.Show();
             }
             catch (Exception ex)
             {
@@ -608,6 +627,7 @@ namespace KamatekCrm.ViewModels
                     (row.NextFollowUpUtc.HasValue && row.NextFollowUpUtc.Value.ToLocalTime().Date == todayLocal)),
                 "Unassigned" => !isClosed && !row.AssignedTechnicianId.HasValue && string.IsNullOrWhiteSpace(row.AssignedTechnician),
                 "WaitingQuote" => row.Status is JobStatus.DiscoveryCompleted or JobStatus.Quoting or JobStatus.ConvertedToQuote or JobStatus.WaitingForApproval,
+                "Blocked" => row.IsBlocked,
                 "Overdue" => !isClosed && (
                     (row.SlaDeadline.HasValue && row.SlaDeadline.Value < now) ||
                     (row.NextFollowUpUtc.HasValue && row.NextFollowUpUtc.Value <= now) ||
@@ -625,12 +645,18 @@ namespace KamatekCrm.ViewModels
             int todayCount = 0;
             int unassignedCount = 0;
             int waitingQuoteCount = 0;
+            int blockedCount = 0;
             int overdueCount = 0;
             int waitingPaymentCount = 0;
 
             foreach (var row in ServiceJobs)
             {
                 bool isClosed = row.Status is JobStatus.Completed or JobStatus.Delivered or JobStatus.Cancelled or JobStatus.Rejected;
+                if (row.IsBlocked)
+                {
+                    blockedCount++;
+                }
+
                 if (!isClosed && (
                     (row.ScheduledDate.HasValue && row.ScheduledDate.Value.ToLocalTime().Date == todayLocal) ||
                     (row.SlaDeadline.HasValue && row.SlaDeadline.Value.ToLocalTime().Date == todayLocal) ||
@@ -647,6 +673,11 @@ namespace KamatekCrm.ViewModels
                 if (row.Status is JobStatus.DiscoveryCompleted or JobStatus.Quoting or JobStatus.ConvertedToQuote or JobStatus.WaitingForApproval)
                 {
                     waitingQuoteCount++;
+                }
+
+                if (row.IsBlocked)
+                {
+                    blockedCount++;
                 }
 
                 if (!isClosed && (
@@ -666,8 +697,10 @@ namespace KamatekCrm.ViewModels
             RadarTodayCount = todayCount;
             RadarUnassignedCount = unassignedCount;
             RadarWaitingQuoteCount = waitingQuoteCount;
+            RadarBlockedCount = blockedCount;
             RadarOverdueCount = overdueCount;
             RadarWaitingPaymentCount = waitingPaymentCount;
+            RefreshPagedServiceJobs();
 
             KanbanRequestCards.Clear();
             KanbanDiscoveryCards.Clear();

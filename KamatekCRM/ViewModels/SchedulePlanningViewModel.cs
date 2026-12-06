@@ -9,6 +9,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.Services;
 
 namespace KamatekCrm.ViewModels
 {
@@ -20,8 +21,23 @@ namespace KamatekCrm.ViewModels
     public partial class SchedulePlanningViewModel : ViewModelBase
     {
         private readonly IServiceJobReadService _readService;
+        private readonly IFieldChaosService? _chaosService;
+        private readonly ISmartAlertEngine? _alertEngine;
+        private readonly IToastService? _toastService;
         private readonly int _jobId;
         private CancellationTokenSource? _conflictCts;
+
+        public ObservableCollection<PlanningQueueItemDto> ApprovedPlanningQueue { get; } = new();
+        public bool HasPlanningQueue => ApprovedPlanningQueue.Count > 0;
+
+        [ObservableProperty]
+        private bool _hasStockShortage;
+
+        [ObservableProperty]
+        private string _stockShortageWarning = string.Empty;
+
+        [ObservableProperty]
+        private string _chaosActionFeedback = string.Empty;
 
         public string DialogTitle { get; }
         public string Subtitle { get; }
@@ -111,9 +127,15 @@ namespace KamatekCrm.ViewModels
             string subtitle = "Tarih, saat aralığı ve teknisyen seçin.",
             string confirmButtonText = "Planla ve Kaydet",
             DateTime? initialDateLocal = null,
-            string? initialNotes = null)
+            string? initialNotes = null,
+            IFieldChaosService? chaosService = null,
+            ISmartAlertEngine? alertEngine = null,
+            IToastService? toastService = null)
         {
             _readService = readService ?? throw new ArgumentNullException(nameof(readService));
+            _chaosService = chaosService;
+            _alertEngine = alertEngine;
+            _toastService = toastService;
             _jobId = jobId;
             DialogTitle = dialogTitle;
             Subtitle = subtitle;
@@ -123,6 +145,8 @@ namespace KamatekCrm.ViewModels
             _selectedDate = baseDate.Date;
             _selectedTimeText = baseDate.TimeOfDay == TimeSpan.Zero ? "09:30" : baseDate.ToString("HH:mm", CultureInfo.InvariantCulture);
             _notes = initialNotes ?? string.Empty;
+
+            ApprovedPlanningQueue.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasPlanningQueue));
         }
 
         public async Task InitializeAsync(string? preferredTechnicianName = null)
@@ -150,7 +174,120 @@ namespace KamatekCrm.ViewModels
                 Serilog.Log.Error(ex, "Planlama penceresi teknisyen listesi yüklenemedi. JobId={JobId}", _jobId);
             }
 
+            await LoadPlanningQueueAndStockAlertAsync();
             await CheckConflictAsync();
+        }
+
+        private async Task LoadPlanningQueueAndStockAlertAsync()
+        {
+            if (_chaosService == null) return;
+            try
+            {
+                var qRes = await _chaosService.GetApprovedPlanningQueueAsync();
+                ApprovedPlanningQueue.Clear();
+                if (qRes.IsSuccess && qRes.Value != null)
+                {
+                    foreach (var item in qRes.Value)
+                    {
+                        ApprovedPlanningQueue.Add(item);
+                    }
+
+                    var currentJobItem = qRes.Value.FirstOrDefault(x => x.ServiceJobId == _jobId);
+                    if (currentJobItem != null && currentJobItem.HasStockShortage)
+                    {
+                        HasStockShortage = true;
+                        StockShortageWarning = $"Stok Eksiği: {currentJobItem.StockShortageSummary}";
+                    }
+                    else
+                    {
+                        HasStockShortage = false;
+                        StockShortageWarning = string.Empty;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Planlama kuyruğu ve stok uyarısı yüklenemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private async Task ReportCustomerAbsentAsync()
+        {
+            if (_chaosService == null || _jobId <= 0) return;
+            var targetUtc = ScheduledDateUtc ?? DateTime.UtcNow.AddDays(1);
+            var res = await _chaosService.ReportCustomerAbsentAndRescheduleAsync(
+                _jobId, targetUtc, App.CurrentUser?.Username ?? "Sistem", Notes);
+            if (res.IsSuccess && res.Value != null)
+            {
+                ChaosActionFeedback = res.Value.Summary;
+                _toastService?.ShowWarning(res.Value.Summary);
+                RequestClose?.Invoke(true);
+            }
+            else
+            {
+                _toastService?.ShowError(res.Error ?? "Erteleme kaydedilemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private async Task ReportMissingMaterialAsync()
+        {
+            if (_chaosService == null || _jobId <= 0) return;
+            var detail = string.IsNullOrWhiteSpace(Notes) ? "Sahada eksik/yanlış malzeme tespit edildi" : Notes;
+            var res = await _chaosService.ReportMissingOrWrongMaterialAsync(
+                _jobId, detail, App.CurrentUser?.Username ?? "Sistem");
+            if (res.IsSuccess && res.Value != null)
+            {
+                ChaosActionFeedback = res.Value.Summary;
+                _toastService?.ShowWarning(res.Value.Summary);
+                RequestClose?.Invoke(true);
+            }
+            else
+            {
+                _toastService?.ShowError(res.Error ?? "Malzeme bildirimi kaydedilemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private async Task ReportCustomerCancelledAsync()
+        {
+            if (_chaosService == null || _jobId <= 0) return;
+            var reason = string.IsNullOrWhiteSpace(Notes) ? "Müşteri montajdan caydı" : Notes;
+            var res = await _chaosService.ReportCustomerCancelledAsync(
+                _jobId, reason, App.CurrentUser?.Username ?? "Sistem");
+            if (res.IsSuccess && res.Value != null)
+            {
+                ChaosActionFeedback = res.Value.Summary;
+                _toastService?.ShowWarning(res.Value.Summary);
+                RequestClose?.Invoke(true);
+            }
+            else
+            {
+                _toastService?.ShowError(res.Error ?? "İptal kaydedilemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private async Task ReassignToTeamAsync()
+        {
+            if (_chaosService == null || _jobId <= 0 || SelectedTechnician == null)
+            {
+                _toastService?.ShowWarning("Devretmek için önce hedef teknisyeni seçin.");
+                return;
+            }
+            var res = await _chaosService.ReassignToTeamAsync(
+                _jobId, SelectedTechnician.Id, App.CurrentUser?.Username ?? "Sistem", Notes);
+            if (res.IsSuccess && res.Value != null)
+            {
+                ChaosActionFeedback = res.Value.Summary;
+                _toastService?.ShowSuccess(res.Value.Summary);
+                RequestClose?.Invoke(true);
+            }
+            else
+            {
+                _toastService?.ShowError(res.Error ?? "Ekibe devir yapılamadı.");
+            }
         }
 
         private bool CanConfirm() => SelectedDate.HasValue && IsTimeValid;

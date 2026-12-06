@@ -248,6 +248,16 @@ namespace KamatekCrm.Shared.Models
                 ? new System.Collections.Generic.List<string>()
                 : System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.List<string>>(PhotoPathsJson) ?? new System.Collections.Generic.List<string>();
 
+        [MaxLength(500)]
+        public string? BlockReason { get; set; }
+
+        [MaxLength(80)]
+        public string? BlockedStateCode { get; set; }
+
+        public int? BlockedSupplierId { get; set; }
+
+        public int? BlockedProductId { get; set; }
+
         [NotMapped]
         public bool HasPhotos => !string.IsNullOrEmpty(PhotoPathsJson);
 

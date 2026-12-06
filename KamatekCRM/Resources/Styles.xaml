@@ -248,32 +248,43 @@
         <Setter Property="Effect" Value="{DynamicResource Elevation1}"/>
     </Style>
 
-    <!-- Category Toggle Button -->
+    <!-- Category Toggle Button (Phase 12B: Solid Boxy High-Contrast Rectangular Filter) -->
     <Style x:Key="CategoryToggleButton" TargetType="ToggleButton">
-        <Setter Property="Background" Value="{DynamicResource AppBackgroundBrush}"/>
-        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+        <Setter Property="Background" Value="{DynamicResource DsSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource DsFilterBorderStrongBrush}"/>
+        <Setter Property="BorderThickness" Value="1.5"/>
         <Setter Property="FontSize" Value="12"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
         <Setter Property="Height" Value="32"/>
-        <Setter Property="Padding" Value="16,8"/>
+        <Setter Property="Padding" Value="14,5"/>
         <Setter Property="Margin" Value="0,0,8,0"/>
-        <Setter Property="BorderThickness" Value="0"/>
         <Setter Property="Cursor" Value="Hand"/>
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
-                    <Border Background="{TemplateBinding Background}"
-                            CornerRadius="16"
+                    <Border x:Name="FilterBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="5"
                             Padding="{TemplateBinding Padding}">
                         <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource AccentBrush}"/>
-                            <Setter Property="Foreground" Value="{DynamicResource TextOnPrimaryBrush}"/>
+                            <Setter TargetName="FilterBorder" Property="Background" Value="{DynamicResource DsFilterActiveAccentBgBrush}"/>
+                            <Setter TargetName="FilterBorder" Property="BorderBrush" Value="{DynamicResource DsFilterActiveAccentBgBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource DsFilterActiveFgBrush}"/>
+                            <Setter Property="FontWeight" Value="Bold"/>
                         </Trigger>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource HoverOverlayBrush}"/>
-                        </Trigger>
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions>
+                                <Condition Property="IsMouseOver" Value="True"/>
+                                <Condition Property="IsChecked" Value="False"/>
+                            </MultiTrigger.Conditions>
+                            <Setter TargetName="FilterBorder" Property="Background" Value="{DynamicResource DsSurfaceHoverBrush}"/>
+                        </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

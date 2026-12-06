@@ -1,6 +1,8 @@
 using System.Runtime.CompilerServices;
+using System.Runtime.Versioning;
 using System.Windows;
 
+[assembly: SupportedOSPlatform("windows")]
 [assembly: InternalsVisibleTo("KamatekCrm.Tests")]
 
 [assembly: ThemeInfo(

@@ -23,7 +23,7 @@ namespace KamatekCrm.Shared.Enums
         ServiceStatus = 3,      // Servis durumu sorgulama
         Complaint = 4,          // Şikayet
         CallBack = 5,           // Geri aranma talebi
-        ManagerAgenda = 6,      // Patron / Yönetici ile görüşme
+        ManagerAgenda = 6,      // Yönetici ile görüşme / onay
         TechnicalSupport = 7,   // Teknik destek
         Payment = 8,            // Fatura / Ödeme / Tahsilat
         Appointment = 9,        // Randevu
@@ -69,13 +69,13 @@ namespace KamatekCrm.Shared.Enums
     }
 
     /// <summary>
-    /// Vaka sorumluluk durumu (Top kimde)
+    /// Vaka sorumluluk durumu
     /// </summary>
     public enum BallInCourtStatus
     {
-        Us = 1,         // Top Bizde
-        Customer = 2,   // Müşteride
-        Manager = 3     // Patronda
+        Us = 1,         // Ekip İşleminde
+        Customer = 2,   // Müşteri Yanıtında
+        Manager = 3     // Yönetici Onayında
     }
 
     /// <summary>

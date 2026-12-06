@@ -1011,32 +1011,200 @@ namespace KamatekCrm.ViewModels
         }
 
         [RelayCommand]
-        private void SendWhatsAppStatement()
+        private async Task SendWhatsAppStatement()
         {
             if (_customer is null) return;
             try
             {
-                var sb = new System.Text.StringBuilder();
-                sb.AppendLine($"Sayın {_customer.FullName},");
-                sb.AppendLine($"Güncel cari hesap özetiniz ({DateTime.Now:dd.MM.yyyy}):");
-                sb.AppendLine($"• Toplam Borç: {TotalDebt:N2} ₺");
-                sb.AppendLine($"• Toplam Tahsilat: {TotalCredit:N2} ₺");
-                sb.AppendLine($"• Güncel Bakiye: {NetBalance:N2} ₺");
-                if (Overdue30PlusAmount > 0) sb.AppendLine($"• 30+ Gün Gecikmiş: {Overdue30PlusAmount:N2} ₺");
-                if (Overdue1To30Amount > 0) sb.AppendLine($"• 1-30 Gün Gecikmiş: {Overdue1To30Amount:N2} ₺");
-                if (UpcomingDueAmount > 0) sb.AppendLine($"• Vadesi Yaklaşan: {UpcomingDueAmount:N2} ₺");
-                sb.AppendLine($"• Son Tahsilat: {LastPaymentDateDisplay}");
-                sb.Append("Bilginize sunar, iyi çalışmalar dileriz.");
+                // İlişkili iş emri malzeme/hizmet ve satış kalemlerini tek sorguda yükle
+                var orderedTx = Transactions.OrderBy(t => t.Date).ThenBy(t => t.Id).ToList();
+                var jobIds = orderedTx.Where(t => t.ServiceJobId.HasValue).Select(t => t.ServiceJobId!.Value).Distinct().ToList();
+                var saleIds = orderedTx.Where(t => t.SalesOrderId.HasValue).Select(t => t.SalesOrderId!.Value).Distinct().ToList();
 
-                var message = sb.ToString();
-                Clipboard.SetText(message);
+                var jobLinesMap = new Dictionary<int, List<string>>();
+                var saleLinesMap = new Dictionary<int, List<string>>();
 
-                string url = _intelligenceService is not null
-                    ? _intelligenceService.BuildWhatsAppUrl(_customer.PhoneNumber, message)
-                    : $"https://wa.me/{new string((_customer.PhoneNumber ?? string.Empty).Where(char.IsDigit).ToArray())}?text={Uri.EscapeDataString(message)}";
+                if (jobIds.Count > 0 || saleIds.Count > 0)
+                {
+                    await using var ctx = await _dbContextFactory.CreateDbContextAsync();
+                    if (jobIds.Count > 0)
+                    {
+                        var jobItems = await ctx.ServiceJobItems
+                            .AsNoTracking()
+                            .Include(i => i.Product)
+                            .Where(i => i.ServiceJobId.HasValue && jobIds.Contains(i.ServiceJobId.Value))
+                            .ToListAsync();
+
+                        foreach (var grp in jobItems.GroupBy(i => i.ServiceJobId!.Value))
+                        {
+                            jobLinesMap[grp.Key] = grp.Select(i =>
+                            {
+                                var name = i.Product?.ProductName ?? "Malzeme/Hizmet";
+                                var lineTotal = FinancialCalculator.RoundMoney(i.QuantityUsed * i.UnitPrice);
+                                return $"   - {name} x{i.QuantityUsed:N0} = {lineTotal:N2} ₺";
+                            }).ToList();
+                        }
+                    }
+
+                    if (saleIds.Count > 0)
+                    {
+                        var saleOrders = await ctx.SalesOrders
+                            .AsNoTracking()
+                            .Include(s => s.Items)
+                            .Where(s => saleIds.Contains(s.Id))
+                            .ToListAsync();
+
+                        foreach (var so in saleOrders)
+                        {
+                            saleLinesMap[so.Id] = so.Items.Select(i =>
+                                $"   - {i.ProductName} x{i.Quantity:N0} = {i.LineTotal:N2} ₺").ToList();
+                        }
+                    }
+                }
+
+                var companyName = string.IsNullOrWhiteSpace(Settings.AppSettings.CompanyName)
+                    ? "KAMATEK GÜVENLİK & TEKNOLOJİ"
+                    : Settings.AppSettings.CompanyName.Trim();
+
+                var headerSb = new System.Text.StringBuilder();
+                headerSb.AppendLine($"*{companyName} — CARİ HESAP EKSTRESİ*");
+                headerSb.AppendLine($"Müşteri: {_customer.FullName}");
+                headerSb.AppendLine($"Ekstre Tarihi: {DateTime.Now:dd.MM.yyyy}");
+                headerSb.AppendLine("────────────────────────");
+                headerSb.AppendLine($"Toplam Borç: {TotalDebt:N2} ₺");
+                headerSb.AppendLine($"Toplam Tahsilat: {TotalCredit:N2} ₺");
+                headerSb.AppendLine($"*KALAN GÜNCEL BAKİYE: {NetBalance:N2} ₺*");
+                var totalOverdue = FinancialCalculator.RoundMoney(Overdue30PlusAmount + Overdue1To30Amount);
+                if (totalOverdue > 0)
+                {
+                    headerSb.AppendLine($"Vadesi Geçen: {totalOverdue:N2} ₺");
+                }
+                headerSb.AppendLine("────────────────────────");
+
+                // Kronolojik hareketler (eskiden yeniye) + yürüyen bakiye
+                var txBlocks = new List<string>(orderedTx.Count);
+                decimal runningBalance = 0m;
+                foreach (var tx in orderedTx)
+                {
+                    bool isDebt = tx.Type == TransactionType.Debt || tx.Type == TransactionType.Refund;
+                    runningBalance = FinancialCalculator.RoundMoney(runningBalance + (isDebt ? tx.Amount : -tx.Amount));
+
+                    var block = new System.Text.StringBuilder();
+                    var typeLabel = isDebt ? $"BORÇ (+{tx.Amount:N2} ₺)" : $"TAHSİLAT (-{tx.Amount:N2} ₺)";
+                    var refText = tx.ServiceJobId.HasValue
+                        ? $"İş Emri #{tx.ServiceJobId.Value}"
+                        : tx.SalesOrderId.HasValue
+                            ? $"Satış #{tx.SalesOrderId.Value}"
+                            : !string.IsNullOrWhiteSpace(tx.InvoiceNo)
+                                ? $"Belge {tx.InvoiceNo}"
+                                : tx.Description;
+
+                    block.AppendLine($"• {tx.Date.ToLocalTime():dd.MM.yyyy} | {typeLabel} | {refText}");
+
+                    if (isDebt)
+                    {
+                        if (tx.ServiceJobId.HasValue && jobLinesMap.TryGetValue(tx.ServiceJobId.Value, out var jLines))
+                        {
+                            foreach (var l in jLines) block.AppendLine(l);
+                        }
+                        else if (tx.SalesOrderId.HasValue && saleLinesMap.TryGetValue(tx.SalesOrderId.Value, out var sLines))
+                        {
+                            foreach (var l in sLines) block.AppendLine(l);
+                        }
+                        else if (!string.IsNullOrWhiteSpace(tx.Description) && tx.Description != refText)
+                        {
+                            block.AppendLine($"   - {tx.Description}");
+                        }
+
+                        if (tx.DueDateUtc.HasValue)
+                        {
+                            block.AppendLine($"   Vade: {tx.DueDateUtc.Value.ToLocalTime():dd.MM.yyyy}");
+                        }
+                    }
+                    else
+                    {
+                        var methodLabel = tx.PaymentMethod switch
+                        {
+                            PaymentMethod.Cash => "Nakit",
+                            PaymentMethod.CreditCard => "Kredi Kartı",
+                            PaymentMethod.BankTransfer => "Havale / EFT",
+                            PaymentMethod.Check => "Çek",
+                            _ => tx.PaymentMethod?.ToString() ?? "Tahsilat"
+                        };
+                        var notePart = !string.IsNullOrWhiteSpace(tx.DetailedNote) ? $" — {tx.DetailedNote.Trim()}" : string.Empty;
+                        block.AppendLine($"   Ödeme: {methodLabel}{notePart}");
+                    }
+
+                    block.AppendLine($"   Bakiye: {runningBalance:N2} ₺");
+                    txBlocks.Add(block.ToString().TrimEnd());
+                }
+
+                var fullSb = new System.Text.StringBuilder();
+                fullSb.Append(headerSb);
+                if (txBlocks.Count > 0)
+                {
+                    fullSb.AppendLine("*HESAP HAREKETLERİ*");
+                    foreach (var b in txBlocks) fullSb.AppendLine(b);
+                }
+                else
+                {
+                    fullSb.AppendLine("Hesap hareketi bulunmamaktadır.");
+                }
+                fullSb.Append("Bilginize sunar, iyi çalışmalar dileriz.");
+
+                var fullMessage = fullSb.ToString();
+                Clipboard.SetText(fullMessage);
+
+                var cleanPhone = new string((_customer.PhoneNumber ?? string.Empty).Where(char.IsDigit).ToArray());
+                if (cleanPhone.StartsWith("0") && cleanPhone.Length == 11)
+                    cleanPhone = "90" + cleanPhone[1..];
+                else if (cleanPhone.Length == 10 && cleanPhone.StartsWith("5"))
+                    cleanPhone = "90" + cleanPhone;
+
+                const int MaxEncodedUrlLength = 1800;
+                bool wasTruncatedForUrl = false;
+                string urlMessage = fullMessage;
+
+                if (Uri.EscapeDataString(fullMessage).Length > MaxEncodedUrlLength)
+                {
+                    wasTruncatedForUrl = true;
+                    const string clipNotice = "\n…\nTam döküm panoya kopyalandı, WhatsApp'ta Ctrl+V ile yapıştırabilirsiniz.";
+                    var recentSelected = new List<string>();
+                    for (int i = txBlocks.Count - 1; i >= 0; i--)
+                    {
+                        var candidateList = new List<string>(recentSelected.Count + 1) { txBlocks[i] };
+                        candidateList.AddRange(recentSelected);
+                        var candidate = headerSb + "*SON HAREKETLER*\n" + string.Join("\n", candidateList) + clipNotice;
+                        if (Uri.EscapeDataString(candidate).Length <= MaxEncodedUrlLength)
+                        {
+                            recentSelected = candidateList;
+                        }
+                        else
+                        {
+                            break;
+                        }
+                    }
+
+                    urlMessage = recentSelected.Count > 0
+                        ? headerSb + "*SON HAREKETLER*\n" + string.Join("\n", recentSelected) + clipNotice
+                        : headerSb + clipNotice.TrimStart();
+                }
+
+                var encoded = Uri.EscapeDataString(urlMessage);
+                var url = string.IsNullOrEmpty(cleanPhone)
+                    ? $"https://wa.me/?text={encoded}"
+                    : $"https://wa.me/{cleanPhone}?text={encoded}";
 
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
-                _toastService.ShowSuccess("WhatsApp ekstre metni panoya kopyalandı ve WhatsApp açıldı.");
+
+                if (wasTruncatedForUrl)
+                {
+                    _toastService.ShowInfo("Tam döküm panoya kopyalandı, WhatsApp'ta Ctrl+V ile yapıştırabilirsiniz.");
+                }
+                else
+                {
+                    _toastService.ShowSuccess("Detaylı cari ekstre WhatsApp'a aktarıldı ve panoya kopyalandı.");
+                }
             }
             catch (Exception ex)
             {
@@ -1263,19 +1431,27 @@ namespace KamatekCrm.ViewModels
             var serviceJobVm = App.ServiceProvider.GetService<ServiceJobViewModel>();
             if (serviceJobVm == null) return;
 
+            await serviceJobVm.InitializeForCreateAsync();
             serviceJobVm.SetInitialCustomer(_customer);
+
+            var tabLauncher = App.ServiceProvider.GetService<IWorkspaceTabLauncher>();
+            if (tabLauncher != null)
+            {
+                tabLauncher.OpenNewServiceJobTab(serviceJobVm, $"Yeni İş Emri — {_customer.FullName}", () =>
+                    LoadCustomerDataAsync().SafeFireAndForget("CustomerDetailViewModel.RefreshAfterNewJob"));
+                return;
+            }
 
             var window = new NewServiceJobWindow(serviceJobVm)
             {
-                Owner = Application.Current?.MainWindow,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
+                Owner = null,
+                Topmost = false,
+                ShowInTaskbar = true
             };
-
-            var result = window.ShowDialog();
-            if (result == true)
-            {
-                await LoadCustomerDataAsync();
-            }
+            WorkstationWindowRegistry.Register($"NewServiceJob:{_customer.Id}:{Guid.NewGuid():N}", window);
+            window.Closed += (_, _) =>
+                LoadCustomerDataAsync().SafeFireAndForget("CustomerDetailViewModel.RefreshAfterNewJobWindow");
+            window.Show();
         }
 
         [RelayCommand]

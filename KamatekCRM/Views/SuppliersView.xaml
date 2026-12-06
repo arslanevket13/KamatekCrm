@@ -4,8 +4,9 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:components="clr-namespace:KamatekCrm.Components"
              mc:Ignorable="d" d:DesignHeight="700" d:DesignWidth="1100"
-             Background="{DynamicResource SurfacePageBrush}">
+             Background="{DynamicResource DsCanvasBrush}">
 
     <Grid Margin="24">
         <Grid.ColumnDefinitions>
@@ -15,9 +16,8 @@
 
         <!-- ═══════════════ LEFT PANEL: SUPPLIER LIST ═══════════════ -->
         <Border Grid.Column="0" Margin="0,0,24,0" CornerRadius="12" 
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" 
-                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
-                Effect="{DynamicResource Elevation2}">
+                Background="{DynamicResource DsSurfaceBrush}" 
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -26,7 +26,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- Search Header -->
-                <Border Grid.Row="0" Background="{DynamicResource ThemeSidebarHover}" Padding="16" CornerRadius="12,12,0,0">
+                <Border Grid.Row="0" Background="{DynamicResource DsCanvasBrush}" Padding="16" CornerRadius="12,12,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
@@ -48,7 +48,7 @@
                          BorderThickness="0" Background="Transparent" Padding="8">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border Padding="12,10" Margin="0,0,0,4" CornerRadius="8" Background="{DynamicResource HoverOverlayBrush}">
+                            <Border Padding="12,10" Margin="0,0,0,4" CornerRadius="8" Background="{DynamicResource DsCanvasBrush}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="Auto"/>
@@ -58,8 +58,8 @@
                                         <ui:SymbolIcon Symbol="Building24" Foreground="{DynamicResource StatusInfoFg}" FontSize="20" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                     </Border>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding CompanyName}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource TextHeadingBrush}" TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding ContactPerson}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding CompanyName}" FontWeight="SemiBold" FontSize="14" Foreground="{DynamicResource DsTextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding ContactPerson}" FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -68,7 +68,7 @@
                 </ListBox>
 
                 <!-- Add Button -->
-                <Border Grid.Row="2" Padding="16" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource ThemeDivider}">
+                <Border Grid.Row="2" Padding="16" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource DsDividerBrush}">
                     <ui:Button Command="{Binding AddSupplierCommand}" Content="➕ Yeni Tedarikçi Ekle" Appearance="Primary" Height="40" HorizontalAlignment="Stretch"/>
                 </Border>
             </Grid>
@@ -76,9 +76,8 @@
 
         <!-- ═══════════════ RIGHT PANEL: DETAILS & FORM ═══════════════ -->
         <Border Grid.Column="1" CornerRadius="12" 
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" 
-                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
-                Effect="{DynamicResource Elevation2}">
+                Background="{DynamicResource DsSurfaceBrush}" 
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
             <Grid Margin="32">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
@@ -93,12 +92,12 @@
                         <ui:SymbolIcon Symbol="Building24" Foreground="{DynamicResource ThemePrimary}" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Tedarikçi Detayları" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                        <TextBlock Text="Firma ve yetkili iletişim bilgilerini güncelleyin" FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2,0,0"/>
+                        <TextBlock Text="Tedarikçi Detayları" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                        <TextBlock Text="Firma ve yetkili iletişim bilgilerini güncelleyin" FontSize="13" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,2,0,0"/>
                     </StackPanel>
                 </StackPanel>
 
-                <Separator Grid.Row="1" Margin="0,0,0,24" Background="{DynamicResource ThemeDivider}"/>
+                <Separator Grid.Row="1" Margin="0,0,0,24" Background="{DynamicResource DsDividerBrush}"/>
 
                 <!-- Form Fields -->
                 <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
@@ -118,47 +117,49 @@
 
                         <!-- Şirket Adı -->
                         <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,20">
-                            <TextBlock Text="Şirket / Firma Adı" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="Şirket / Firma Adı" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
                             <ui:TextBox Text="{Binding SelectedSupplier.CompanyName, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Örn: ABC Elektronik A.Ş." Height="40" FontSize="14"/>
                         </StackPanel>
 
                         <!-- Yetkili Kişi -->
                         <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,20">
-                            <TextBlock Text="Yetkili Kişi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="Yetkili Kişi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
                             <ui:TextBox Text="{Binding SelectedSupplier.ContactPerson, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Örn: Ahmet Yılmaz" Height="40" FontSize="14"/>
                         </StackPanel>
 
                         <!-- Telefon -->
                         <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,0,20">
-                            <TextBlock Text="Telefon Numarası" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="Telefon Numarası" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
                             <ui:TextBox Text="{Binding SelectedSupplier.Phone, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Örn: 0212 555 0000" Height="40" FontSize="14"/>
                         </StackPanel>
 
                         <!-- E-posta -->
                         <StackPanel Grid.Row="1" Grid.Column="2" Margin="0,0,0,20">
-                            <TextBlock Text="E-posta Adresi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="E-posta Adresi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
                             <ui:TextBox Text="{Binding SelectedSupplier.Email, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Örn: bilgi@abcelektronik.com" Height="40" FontSize="14"/>
                         </StackPanel>
 
                         <!-- Vergi Numarası -->
                         <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,0,20">
-                            <TextBlock Text="Vergi Numarası / Vergi Dairesi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6"/>
+                            <TextBlock Text="Vergi Numarası / Vergi Dairesi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
                             <ui:TextBox Text="{Binding SelectedSupplier.TaxNumber, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Örn: 1234567890" Height="40" FontSize="14"/>
                         </StackPanel>
 
                         <!-- Adres -->
                         <StackPanel Grid.Row="3" Grid.ColumnSpan="3" Margin="0,0,0,20">
-                            <TextBlock Text="Firma Adresi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,6"/>
-                            <ui:TextBox Text="{Binding SelectedSupplier.Address, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Tam adres giriniz..." TextWrapping="Wrap" AcceptsReturn="True" Height="90" FontSize="14"/>
+                            <TextBlock Text="Firma Adresi" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
+                            <components:SmartNoteEditor Text="{Binding SelectedSupplier.Address, UpdateSourceTrigger=PropertyChanged}"
+                                                       Placeholder="Tam adres giriniz..."
+                                                       MaxAutoHeight="180" FontSize="14"/>
                         </StackPanel>
 
                         <!-- Bağlı Ürünler -->
                         <StackPanel Grid.Row="4" Grid.ColumnSpan="3" Margin="0,0,0,12">
                             <TextBlock Text="{Binding LinkedProductsCountDisplay}" FontSize="13" FontWeight="Bold"
-                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                                       Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,8"/>
                             <DataGrid ItemsSource="{Binding LinkedProducts}" AutoGenerateColumns="False" IsReadOnly="True"
                                       CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                      MaxHeight="220" BorderThickness="1" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                      MaxHeight="220" BorderThickness="1" BorderBrush="{DynamicResource DsDividerBrush}"
                                       Background="Transparent">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="SKU" Binding="{Binding SKU}" Width="100"/>

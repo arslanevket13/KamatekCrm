@@ -1,0 +1,85 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:components="clr-namespace:KamatekCrm.Components">
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         KAMATEK CRM — TIMELINE FEED CONTROL (IMMUTABLE AUDIT + SMART NOTE EDITOR)
+    ═══════════════════════════════════════════════════════════════════ -->
+
+    <Style TargetType="{x:Type components:TimelineFeedControl}">
+        <Setter Property="Background" Value="{DynamicResource DsSurfaceBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource DsDividerBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type components:TimelineFeedControl}">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="8" Padding="14">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Header -->
+                            <TextBlock Grid.Row="0" Text="{TemplateBinding HeaderTitle}"
+                                       Style="{StaticResource DsSectionHeading}" Margin="0,0,0,8"/>
+
+                            <!-- Quick Note Composer (SmartNoteEditor) -->
+                            <StackPanel Grid.Row="1" Margin="0,0,0,12">
+                                <components:SmartNoteEditor Text="{Binding QuickNoteText, RelativeSource={RelativeSource TemplatedParent}, UpdateSourceTrigger=PropertyChanged}"
+                                                            Placeholder="{TemplateBinding NotePlaceholder}"
+                                                            MinHeight="52" MaxAutoHeight="150"
+                                                            Margin="0,0,0,6"/>
+                                <Button Content="Kalıcı Not Ekle"
+                                        Style="{StaticResource DsButtonPrimary}"
+                                        Height="30" Padding="12,0" FontSize="11.5"
+                                        HorizontalAlignment="Right"
+                                        Command="{TemplateBinding AddNoteCommand}"/>
+                            </StackPanel>
+
+                            <!-- Immutable Timeline Entries -->
+                            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{TemplateBinding ItemsSource}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{DynamicResource DsDividerBrush}"
+                                                    BorderThickness="2,0,0,1"
+                                                    Padding="10,6,4,8" Margin="0,0,0,6">
+                                                <StackPanel>
+                                                    <DockPanel Margin="0,0,0,2">
+                                                        <TextBlock DockPanel.Dock="Right"
+                                                                   Text="{Binding OccurredAtUtc, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}"
+                                                                   FontSize="10.5" Foreground="{DynamicResource DsTextLabelBrush}"/>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <TextBlock Text="{Binding ActorUsername}" FontSize="11.5" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,6,0"/>
+                                                            <Border Background="{DynamicResource DsNeutralBgBrush}" CornerRadius="4" Padding="5,1">
+                                                                <TextBlock Text="{Binding ActionType}" FontSize="10" FontWeight="SemiBold"
+                                                                           Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding Summary}" FontSize="12" TextWrapping="Wrap"
+                                                               Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                                                    <TextBlock Text="{Binding Reason, StringFormat='Gerekçe: {0}'}" FontSize="11"
+                                                               TextWrapping="Wrap" Foreground="{DynamicResource DsTextLabelBrush}"
+                                                               Margin="0,2,0,0"
+                                                               Visibility="{Binding Reason, Converter={StaticResource NullToVis}}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

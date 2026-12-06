@@ -16,7 +16,7 @@ namespace KamatekCrm.ViewModels;
 /// Proje teklifleri için liste, yaşam döngüsü ve belge orkestrasyonu.
 /// Veri erişimi ve iş kuralları Application servislerindedir.
 /// </summary>
-public partial class QuoteListViewModel : ViewModelBase
+public partial class QuoteListViewModel : ViewModelBase, IDisposable
 {
     private readonly IProjectQuoteReadService _readService;
     private readonly IProjectQuoteCommandService _commandService;
@@ -77,7 +77,12 @@ public partial class QuoteListViewModel : ViewModelBase
         get => _searchText;
         set
         {
-            if (SetProperty(ref _searchText, value)) QuotesView?.Refresh();
+            if (SetProperty(ref _searchText, value))
+            {
+                QuotesView?.Refresh();
+                CurrentPage = 1;
+                RefreshPagedQuotes();
+            }
         }
     }
 
@@ -90,6 +95,13 @@ public partial class QuoteListViewModel : ViewModelBase
             if (!SetProperty(ref _statusFilter, value)) return;
             QuotesView?.Refresh();
             OnPropertyChanged(nameof(StatusFilterDisplay));
+            OnPropertyChanged(nameof(IsAllActive));
+            OnPropertyChanged(nameof(IsDraftActive));
+            OnPropertyChanged(nameof(IsSentActive));
+            OnPropertyChanged(nameof(IsApprovedActive));
+            OnPropertyChanged(nameof(IsRejectedActive));
+            CurrentPage = 1;
+            RefreshPagedQuotes();
         }
     }
 
@@ -154,6 +166,116 @@ public partial class QuoteListViewModel : ViewModelBase
         }
     }
 
+    public bool CanViewProfitMargins
+    {
+        get
+        {
+            var role = App.CurrentUser?.Role;
+            return string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(role, "Manager", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(role, "Yönetici", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public bool IsAllActive => !StatusFilter.HasValue;
+    public bool IsDraftActive => StatusFilter == QuoteStatus.Draft;
+    public bool IsSentActive => StatusFilter == QuoteStatus.Sent;
+    public bool IsApprovedActive => StatusFilter == QuoteStatus.Approved;
+    public bool IsRejectedActive => StatusFilter == QuoteStatus.Rejected;
+
+    public const int PageSize = 50;
+    private int _currentPage = 1;
+    public int CurrentPage
+    {
+        get => _currentPage;
+        set
+        {
+            if (SetProperty(ref _currentPage, Math.Max(1, value)))
+            {
+                RefreshPagedQuotes();
+            }
+        }
+    }
+
+    private int _totalFilteredCount;
+    public int TotalFilteredCount
+    {
+        get => _totalFilteredCount;
+        private set
+        {
+            if (SetProperty(ref _totalFilteredCount, value))
+            {
+                OnPropertyChanged(nameof(HasNoFilteredQuotes));
+                OnPropertyChanged(nameof(PageRangeDisplay));
+                OnPropertyChanged(nameof(HasPreviousPage));
+                OnPropertyChanged(nameof(HasNextPage));
+                PreviousPageCommand.NotifyCanExecuteChanged();
+                NextPageCommand.NotifyCanExecuteChanged();
+            }
+        }
+    }
+
+    public bool HasNoFilteredQuotes => TotalFilteredCount == 0;
+    public bool HasPreviousPage => CurrentPage > 1;
+    public bool HasNextPage => CurrentPage * PageSize < TotalFilteredCount;
+    public string PageRangeDisplay
+    {
+        get
+        {
+            if (TotalFilteredCount == 0) return "0 / 0";
+            int start = (CurrentPage - 1) * PageSize + 1;
+            int end = Math.Min(CurrentPage * PageSize, TotalFilteredCount);
+            return $"{start}–{end} / {TotalFilteredCount}";
+        }
+    }
+
+    public ObservableCollection<ProjectQuoteListItemDto> PagedQuotes { get; } = new();
+
+    private void RefreshPagedQuotes()
+    {
+        var filtered = Quotes.Where(FilterQuotes).ToList();
+        int total = filtered.Count;
+        int maxPage = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
+        if (_currentPage > maxPage) _currentPage = maxPage;
+
+        PagedQuotes.Clear();
+        foreach (var item in filtered.Skip((_currentPage - 1) * PageSize).Take(PageSize))
+        {
+            PagedQuotes.Add(item);
+        }
+
+        TotalFilteredCount = total;
+        OnPropertyChanged(nameof(CurrentPage));
+        OnPropertyChanged(nameof(PageRangeDisplay));
+        OnPropertyChanged(nameof(HasPreviousPage));
+        OnPropertyChanged(nameof(HasNextPage));
+        PreviousPageCommand.NotifyCanExecuteChanged();
+        NextPageCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(HasPreviousPage))]
+    private void PreviousPage() => CurrentPage--;
+
+    [RelayCommand(CanExecute = nameof(HasNextPage))]
+    private void NextPage() => CurrentPage++;
+
+    [RelayCommand]
+    private void ClearSearch() => SearchText = string.Empty;
+
+    [RelayCommand]
+    private void ClearFilters()
+    {
+        SearchText = string.Empty;
+        StatusFilter = null;
+        CurrentPage = 1;
+        RefreshPagedQuotes();
+    }
+
+    public void Dispose()
+    {
+        EventAggregator.Instance.Unsubscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
+    }
+
     [RelayCommand]
     private void FilterAll() => StatusFilter = null;
 
@@ -198,6 +320,7 @@ public partial class QuoteListViewModel : ViewModelBase
                 : null;
             NotifySelectionCommandsChanged();
             NotifyKpiChanged();
+            RefreshPagedQuotes();
             StatusMessage = expiry.Value!.ExpiredCount > 0
                 ? $"{Quotes.Count} teklif yüklendi; {expiry.Value.ExpiredCount} teklifin süresi doldu."
                 : $"{Quotes.Count} teklif yüklendi.";

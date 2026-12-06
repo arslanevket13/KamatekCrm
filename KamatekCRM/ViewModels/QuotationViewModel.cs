@@ -117,12 +117,10 @@ public partial class QuotationViewModel : ViewModelBase
     public decimal TotalCost => _pricing.TotalCost;
     public decimal TotalProfit => _pricing.TotalProfit;
     public decimal ProfitMarginPercent => _pricing.ProfitMarginPercent;
+    public bool IsProfitable => TotalProfit >= 0;
     public string ProfitDisplay => TotalProfit >= 0
-        ? $"📈 Kar: ₺{TotalProfit:N2} (%{ProfitMarginPercent:N1})"
-        : $"📉 Zarar: ₺{Math.Abs(TotalProfit):N2} (%{ProfitMarginPercent:N1})";
-    public System.Windows.Media.Brush ProfitColor => TotalProfit >= 0
-        ? (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#4CAF50")!
-        : (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString("#F44336")!;
+        ? $"Net Kâr: ₺{TotalProfit:N2} (%{ProfitMarginPercent:N1})"
+        : $"Zarar: ₺{Math.Abs(TotalProfit):N2} (%{ProfitMarginPercent:N1})";
 
     private string _quoteNumber = "Numara kayıtta oluşturulur";
     public string QuoteNumber
@@ -333,7 +331,7 @@ public partial class QuotationViewModel : ViewModelBase
         OnPropertyChanged(nameof(TotalProfit));
         OnPropertyChanged(nameof(ProfitMarginPercent));
         OnPropertyChanged(nameof(ProfitDisplay));
-        OnPropertyChanged(nameof(ProfitColor));
+        OnPropertyChanged(nameof(IsProfitable));
     }
 
     [RelayCommand]
@@ -413,7 +411,7 @@ public partial class QuotationViewModel : ViewModelBase
         if (IsBusy || QuoteLines.Count == 0) return;
         var filePath = await _dialogService.ShowSaveFileDialogAsync(
             "Standart Teklifi Kaydet", "PDF Dosyası (*.pdf)|*.pdf",
-            $"Teklif_{DateTime.Now:yyyyMMddHHmmss}.pdf");
+            $"Teklif_{DateTime.UtcNow:yyyyMMddHHmmss}.pdf");
         if (string.IsNullOrWhiteSpace(filePath)) return;
 
         IsBusy = true;
@@ -487,7 +485,7 @@ public partial class QuotationViewModel : ViewModelBase
         OnPropertyChanged(nameof(TotalProfit));
         OnPropertyChanged(nameof(ProfitMarginPercent));
         OnPropertyChanged(nameof(ProfitDisplay));
-        OnPropertyChanged(nameof(ProfitColor));
+        OnPropertyChanged(nameof(IsProfitable));
     }
 
     private static Product ToProduct(StandardQuoteProductDto source) => new()

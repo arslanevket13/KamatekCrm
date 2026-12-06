@@ -23,5 +23,10 @@ namespace KamatekCrm.Shared.Repositories
 
         void Rollback();
         Task RollbackAsync(CancellationToken cancellationToken = default);
+
+        void ExecuteInTransaction(Action action);
+        TResult ExecuteInTransaction<TResult>(Func<TResult> action);
+        Task ExecuteInTransactionAsync(Func<Task> action, CancellationToken cancellationToken = default);
+        Task<TResult> ExecuteInTransactionAsync<TResult>(Func<Task<TResult>> action, CancellationToken cancellationToken = default);
     }
 }

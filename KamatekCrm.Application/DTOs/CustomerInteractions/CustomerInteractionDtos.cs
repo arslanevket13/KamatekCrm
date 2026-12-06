@@ -80,11 +80,88 @@ namespace KamatekCrm.ApplicationCore.DTOs.CustomerInteractions
 
         public string BallInCourtText => BallInCourt switch
         {
-            BallInCourtStatus.Us => "Top Bizde",
-            BallInCourtStatus.Customer => "Müşteride",
-            BallInCourtStatus.Manager => "Patronda",
-            _ => "Top Bizde"
+            BallInCourtStatus.Us => "Ekip İşleminde",
+            BallInCourtStatus.Customer => "Müşteri Dönüşü",
+            BallInCourtStatus.Manager => "Yönetici Onayında",
+            _ => "Ekip İşleminde"
         };
+
+        public bool IsBlocked =>
+            Status != InteractionStatus.Completed &&
+            Status != InteractionStatus.Cancelled &&
+            ((Summary?.Contains("[BLOKAJ", StringComparison.OrdinalIgnoreCase) == true) ||
+             (DetailedNotes?.Contains("[BLOKAJ", StringComparison.OrdinalIgnoreCase) == true) ||
+             (ThreadEntries?.Any(e => e.Content?.Contains("[BLOKAJ", StringComparison.OrdinalIgnoreCase) == true) == true));
+
+        public int CallAttemptCount => ThreadEntries?.Count(e => e.EntryType == ThreadEntryType.CallAttempt) ?? 0;
+        public bool HasCallAttempts => CallAttemptCount > 0;
+        public string CallAttemptBadgeText => CallAttemptCount > 0 ? $"{CallAttemptCount}. Arama" : string.Empty;
+
+        /// <summary>Canlı SLA geri sayım etiketi ("2s 15dk kaldı" / "Gecikti").</summary>
+        public string SlaCountdownLabel
+        {
+            get
+            {
+                if (Status == InteractionStatus.Completed || Status == InteractionStatus.Cancelled)
+                    return string.Empty;
+                if (!FollowUpDate.HasValue)
+                    return string.Empty;
+
+                var targetUtc = FollowUpDate.Value.Kind == DateTimeKind.Utc
+                    ? FollowUpDate.Value
+                    : FollowUpDate.Value.ToUniversalTime();
+                var delta = targetUtc - DateTime.UtcNow;
+                if (delta.TotalMinutes < 0)
+                    return "Gecikti";
+                if (delta.TotalDays >= 1)
+                    return $"{(int)delta.TotalDays}g {delta.Hours}s kaldı";
+                if (delta.TotalHours >= 1)
+                    return $"{(int)delta.TotalHours}s {delta.Minutes}dk kaldı";
+                return $"{Math.Max(1, (int)delta.TotalMinutes)}dk kaldı";
+            }
+        }
+
+        public bool HasSlaCountdown => !string.IsNullOrEmpty(SlaCountdownLabel);
+
+        /// <summary>Kompakt 6 segmentli satır içi ilerleme çubuğu (███░░░).</summary>
+        public string ProgressSegments
+        {
+            get
+            {
+                if (Status == InteractionStatus.Completed) return "██████";
+                if (Status == InteractionStatus.Cancelled) return "░░░░░░";
+
+                int filled = Status switch
+                {
+                    InteractionStatus.New => 1,
+                    InteractionStatus.Seen or InteractionStatus.Assigned => 2,
+                    InteractionStatus.InProgress => 3,
+                    InteractionStatus.WaitingCustomer or InteractionStatus.WaitingManager or InteractionStatus.Scheduled => 4,
+                    _ => 2
+                };
+
+                if (ChecklistItems.Count > 0)
+                {
+                    var doneRatio = ChecklistItems.Count(c => c.IsCompleted) / (double)ChecklistItems.Count;
+                    filled = Math.Clamp((int)Math.Round(doneRatio * 6.0), 1, 5);
+                }
+
+                return new string('█', filled) + new string('░', 6 - filled);
+            }
+        }
+
+        public string LinkedEntityTag
+        {
+            get
+            {
+                if (!LinkedEntityId.HasValue || LinkedEntityId.Value <= 0)
+                    return string.Empty;
+                var prefix = string.IsNullOrWhiteSpace(LinkedEntityType) ? "Kayıt" : LinkedEntityType.Trim();
+                return $"{prefix} #{LinkedEntityId.Value}";
+            }
+        }
+
+        public bool HasLinkedEntityTag => !string.IsNullOrEmpty(LinkedEntityTag);
 
         public int CompletedChecklistCount => ChecklistItems?.Count(x => x.IsCompleted) ?? 0;
         public int TotalChecklistCount => ChecklistItems?.Count ?? 0;
@@ -216,6 +293,11 @@ namespace KamatekCrm.ApplicationCore.DTOs.CustomerInteractions
         public int OpenServiceJobsCount { get; set; }
         public int PendingQuotesCount { get; set; }
         public int PendingInteractionsCount { get; set; }
+        public bool HasPendingInteractions => PendingInteractionsCount > 0;
+        public bool HasOpenBalance => CurrentBalance != 0;
+        public int? LatestOpenInteractionId => RecentInteractions?.FirstOrDefault(r =>
+            r.Status != InteractionStatus.Completed && r.Status != InteractionStatus.Cancelled)?.Id
+            ?? RecentInteractions?.FirstOrDefault()?.Id;
         public List<CallerRecentInteractionDto> RecentInteractions { get; set; } = new();
     }
 

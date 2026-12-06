@@ -16,13 +16,13 @@ namespace KamatekCrm.Converters
             {
                 return status switch
                 {
-                    BallInCourtStatus.Us => "Top Bizde",
-                    BallInCourtStatus.Customer => "Müşteride",
-                    BallInCourtStatus.Manager => "Patronda",
-                    _ => "Top Bizde"
+                    BallInCourtStatus.Us => "Ekip İşleminde",
+                    BallInCourtStatus.Customer => "Müşteri Dönüşü",
+                    BallInCourtStatus.Manager => "Yönetici Onayında",
+                    _ => "Ekip İşleminde"
                 };
             }
-            return "Top Bizde";
+            return "Ekip İşleminde";
         }
 
         public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) => Binding.DoNothing;
@@ -36,10 +36,10 @@ namespace KamatekCrm.Converters
             {
                 var key = status switch
                 {
-                    BallInCourtStatus.Us => "ThemePrimary",
-                    BallInCourtStatus.Customer => "StatusWarningFg",
-                    BallInCourtStatus.Manager => "AccentBrush",
-                    _ => "ThemePrimary"
+                    BallInCourtStatus.Us => "DsFilterActiveAccentBgBrush",
+                    BallInCourtStatus.Customer => "DsFilterActiveWarningBgBrush",
+                    BallInCourtStatus.Manager => "DsFilterActiveManagerBgBrush",
+                    _ => "DsFilterActiveAccentBgBrush"
                 };
                 return Application.Current.TryFindResource(key) ?? Brushes.DodgerBlue;
             }
@@ -82,7 +82,7 @@ namespace KamatekCrm.Converters
                     ThreadEntryType.CustomerReply => "Müşteri Yanıtı",
                     ThreadEntryType.Snooze => "Erteleme",
                     ThreadEntryType.Handoff => "Sorumlu Devri",
-                    ThreadEntryType.ManagerInstruction => "★ PATRON TALİMATI",
+                    ThreadEntryType.ManagerInstruction => "YÖNETİCİ TALİMATI",
                     ThreadEntryType.SystemConversion => "Sistem Dönüşümü",
                     _ => "Kayıt"
                 };

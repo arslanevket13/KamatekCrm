@@ -11,12 +11,29 @@ namespace KamatekCrm.Views
     /// </summary>
     public partial class ProjectQuoteEditorWindow : Window
     {
+        private readonly ProjectQuoteEditorViewModel _viewModel;
+
         public ProjectQuoteEditorWindow(ProjectQuoteEditorViewModel viewModel)
         {
             InitializeComponent();
-            DataContext = viewModel;
+            _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+            DataContext = _viewModel;
+            _viewModel.RequestCloseWindow += OnRequestCloseWindow;
             Closing += OnWindowClosing;
-            Closed += (_, _) => (DataContext as IDisposable)?.Dispose();
+            Closed += OnWindowClosed;
+        }
+
+        private void OnRequestCloseWindow()
+        {
+            Close();
+        }
+
+        private void OnWindowClosed(object? sender, EventArgs e)
+        {
+            _viewModel.RequestCloseWindow -= OnRequestCloseWindow;
+            Closing -= OnWindowClosing;
+            Closed -= OnWindowClosed;
+            (_viewModel as IDisposable)?.Dispose();
         }
 
         private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)

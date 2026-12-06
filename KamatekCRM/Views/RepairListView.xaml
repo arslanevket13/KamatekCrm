@@ -4,6 +4,7 @@
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:vm="clr-namespace:KamatekCrm.ViewModels"
+             xmlns:helpers="clr-namespace:KamatekCrm.Helpers"
              mc:Ignorable="d"
              d:DesignHeight="800" d:DesignWidth="1400"
              d:DataContext="{d:DesignInstance vm:RepairListViewModel}">
@@ -114,7 +115,8 @@
 
             <!-- GridSplitter -->
             <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center"
-                          Background="{DynamicResource ThemeBorder}" Cursor="SizeWE"/>
+                          Background="{DynamicResource ThemeBorder}" Cursor="SizeWE"
+                          helpers:PersistentGridSplitterBehavior.LayoutKey="RepairList.ListDetail"/>
 
             <!-- ===== SOL PANEL: FİLTRE + LİSTE ===== -->
             <Border Grid.Column="0" Background="{DynamicResource ThemeSurface}" 

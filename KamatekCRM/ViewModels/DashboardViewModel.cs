@@ -401,7 +401,7 @@ namespace KamatekCrm.ViewModels
         private async Task OpenQuotation()
         {
             if (_quotationLauncher is not null)
-                await _quotationLauncher.ShowAsync(modal: false);
+                await _quotationLauncher.ShowAsync();
         }
 
         [RelayCommand]

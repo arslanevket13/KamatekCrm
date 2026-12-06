@@ -47,14 +47,14 @@ public sealed class PdfBrandingAndSettingsTests : IDisposable
             if (File.Exists(_tempImagePath)) File.Delete(_tempImagePath);
             if (File.Exists(_tempFakeExePath)) File.Delete(_tempFakeExePath);
         }
-        catch { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Temp file cleanup warning: {ex.Message}"); }
 
         // Test bittiğinde orijinal profili geri yükle
         try
         {
             AppSettings.SaveBrandProfile(_originalProfile ?? CompanyBrandProfile.CreateDefaultKamatek());
         }
-        catch { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Brand profile restore warning: {ex.Message}"); }
     }
 
     private PdfService CreatePdfService()

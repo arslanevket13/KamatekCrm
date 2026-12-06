@@ -111,44 +111,93 @@ public sealed class ServiceJobRowDto
     /// <summary>JobStatus → Türkçe durum etiketi (liste satırı, sağ tık menüsü ve workspace rozeti ortak kullanır).</summary>
     public static string MapStatusDisplay(JobStatus status) => status switch
     {
-        JobStatus.DiscoveryRequest => "🔍 Keşif Talebi",
-        JobStatus.ConvertedToQuote => "📄 Teklife Dönüştürüldü",
-        JobStatus.InstallationPlanned => "🛠️ Montaj Yapılacak",
-        JobStatus.InstallationCompleted => "✅ Montaj Tamamlandı",
-        JobStatus.Delivered => "🚚 Teslim Edildi",
-        JobStatus.Pending => "⏳ Bekliyor",
-        JobStatus.InProgress => "🔵 Devam Ediyor",
-        JobStatus.WaitingForParts => "📦 Parça Bekleniyor",
-        JobStatus.WaitingForApproval => "✋ Onay Bekleniyor",
-        JobStatus.Completed => "✅ Tamamlandı",
-        JobStatus.Cancelled => "❌ İptal Edildi",
+        JobStatus.DiscoveryRequest => "Keşif Talebi",
+        JobStatus.PendingDiscovery => "Keşif Bekliyor",
+        JobStatus.DiscoveryCompleted => "Keşif Tamamlandı",
+        JobStatus.Quoting => "Teklif Aşamasında",
+        JobStatus.ConvertedToQuote => "Teklife Dönüştürüldü",
+        JobStatus.InstallationPlanned => "Montaj Planlandı",
+        JobStatus.InstallationCompleted => "Montaj Tamamlandı",
+        JobStatus.Delivered => "Teslim Edildi",
+        JobStatus.Pending => "Planlanacak",
+        JobStatus.InProgress => "Sahada",
+        JobStatus.WaitingForParts => "Blokeli · Parça Bekliyor",
+        JobStatus.WaitingForApproval => "Blokeli · Onay Bekliyor",
+        JobStatus.Completed => "Tamamlandı",
+        JobStatus.Cancelled => "İptal Edildi",
+        JobStatus.Rejected => "Reddedildi",
         _ => status.ToString()
     };
+
+    public bool IsBlocked => Status is JobStatus.WaitingForParts or JobStatus.WaitingForApproval;
+
+    public bool IsOverdue =>
+        Status is not (JobStatus.Completed or JobStatus.Cancelled or JobStatus.Delivered or JobStatus.Rejected) &&
+        ((SlaDeadline.HasValue && SlaDeadline.Value < DateTime.UtcNow) ||
+         (NextFollowUpUtc.HasValue && NextFollowUpUtc.Value <= DateTime.UtcNow));
+
+    public int StageStep => Status switch
+    {
+        JobStatus.Pending or JobStatus.DiscoveryRequest or JobStatus.PendingDiscovery => 1,
+        JobStatus.DiscoveryCompleted or JobStatus.Quoting => 2,
+        JobStatus.ConvertedToQuote or JobStatus.WaitingForApproval or JobStatus.WaitingForParts => 3,
+        JobStatus.InstallationPlanned or JobStatus.InProgress => 4,
+        JobStatus.InstallationCompleted => 5,
+        JobStatus.Delivered or JobStatus.Completed => 6,
+        _ => 1
+    };
+
+    public bool Stage1Done => StageStep >= 1;
+    public bool Stage2Done => StageStep >= 2;
+    public bool Stage3Done => StageStep >= 3;
+    public bool Stage4Done => StageStep >= 4;
+    public bool Stage5Done => StageStep >= 5;
+    public bool Stage6Done => StageStep >= 6;
+
+    public string RelativeDateDisplay
+    {
+        get
+        {
+            var target = ScheduledDate ?? SlaDeadline ?? CreatedDate;
+            var local = target.Kind == DateTimeKind.Utc ? target.ToLocalTime() : target;
+            var today = DateTime.Today;
+            if (local.Date == today) return $"Bugün {local:HH:mm}";
+            if (local.Date == today.AddDays(1)) return $"Yarın {local:HH:mm}";
+            if (local.Date == today.AddDays(-1)) return "Dün";
+            if (IsOverdue && SlaDeadline.HasValue)
+            {
+                var days = Math.Max(1, (int)(DateTime.UtcNow - SlaDeadline.Value).TotalDays);
+                return $"{days} gün gecikti";
+            }
+            return local.ToString("dd.MM.yyyy");
+        }
+    }
+
     public JobPriority Priority { get; init; }
     public string PriorityDisplay => Priority switch
     {
-        JobPriority.Low => "🟢 Düşük",
-        JobPriority.Normal => "🔵 Normal",
-        JobPriority.Urgent => "🟠 Acil",
-        JobPriority.Critical => "🔴 Kritik",
+        JobPriority.Low => "Düşük",
+        JobPriority.Normal => "Normal",
+        JobPriority.Urgent => "Acil",
+        JobPriority.Critical => "Kritik",
         _ => Priority.ToString()
     };
     public WorkOrderType WorkOrderType { get; init; }
     public string WorkOrderTypeDisplay => WorkOrderType switch
     {
-        WorkOrderType.Discovery => "🔍 Keşif",
-        WorkOrderType.Repair => "🔧 Tamir",
-        WorkOrderType.Installation => "🏗️ Kurulum",
-        WorkOrderType.Maintenance => "🛠️ Bakım",
-        WorkOrderType.Inspection => "📋 Kontrol",
-        WorkOrderType.Replacement => "🔄 Değişim",
+        WorkOrderType.Discovery => "Keşif",
+        WorkOrderType.Repair => "Tamir",
+        WorkOrderType.Installation => "Kurulum",
+        WorkOrderType.Maintenance => "Bakım",
+        WorkOrderType.Inspection => "Kontrol",
+        WorkOrderType.Replacement => "Değişim",
         _ => WorkOrderType.ToString()
     };
     public string SlaStatusDisplay
     {
         get
         {
-            if (Status == JobStatus.Completed) return "Completed";
+            if (Status == JobStatus.Completed) return "Tamamlandı";
             if (Status is JobStatus.Cancelled or JobStatus.Delivered) return "—";
             if (!SlaDeadline.HasValue) return "SLA Yok";
 
@@ -157,9 +206,9 @@ public sealed class ServiceJobRowDto
             {
                 var overdueHours = Math.Abs((int)remaining.TotalHours);
                 if (overdueHours < 24)
-                    return $"{overdueHours}s gecikti";
+                    return $"{overdueHours} sa gecikti";
                 var overdueDays = Math.Abs((int)remaining.TotalDays);
-                return $"{overdueDays}d gecikti";
+                return $"{overdueDays} gün gecikti";
             }
             if (remaining.TotalHours <= 2)
             {

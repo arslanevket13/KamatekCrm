@@ -5,40 +5,171 @@
         Title="Kamatek CRM"
         Width="1280" Height="780"
         MinWidth="960" MinHeight="600"
+        WindowStyle="None"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
-        Style="{DynamicResource PremiumWindowStyle}"
-        Background="{DynamicResource SurfacePageBrush}">
+        Background="{DynamicResource DsCanvasBrush}"
+        FontFamily="{StaticResource MainFont}"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="36"
+                      ResizeBorderThickness="6"
+                      CornerRadius="0"
+                      GlassFrameThickness="0"
+                      UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- Slim WorkspaceShell title bar buttons -->
+        <Style x:Key="TitleBarButtonBaseStyle" TargetType="Button">
+            <Setter Property="Width" Value="44"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Foreground" Value="{DynamicResource DsTextSecondaryBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ButtonSurface"
+                                Background="{TemplateBinding Background}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="SlimTitleBarButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource TitleBarButtonBaseStyle}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource DsSurfaceHoverBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource DsNeutralBgBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="CloseTitleBarButtonStyle"
+               TargetType="Button"
+               BasedOn="{StaticResource TitleBarButtonBaseStyle}">
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource DsCriticalBgBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DsCriticalFgBrush}"/>
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource DsCriticalBgBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DsCriticalFgBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="36"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
-        <!-- Compact Workstation Bar -->
-        <Border Grid.Row="0" Background="{DynamicResource SurfaceCardBrush}"
-                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1"
-                Padding="14,8">
+        <!-- 36px Slim WorkspaceShell Title Bar -->
+        <Border Grid.Row="0"
+                Height="36"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="12,0,0,0">
             <DockPanel>
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:Button x:Name="SendToScreenButton"
-                               Content="Diğer Ekrana Gönder"
-                               Icon="{ui:SymbolIcon DesktopArrowRight24}"
-                               Appearance="Secondary" Height="30" Padding="10,0" FontSize="11"
-                               ToolTip="Pencereyi diğer monitöre taşı ve tam ekran yap"
-                               Click="SendToScreenButton_Click"/>
+                <!-- Chrome actions -->
+                <StackPanel DockPanel.Dock="Right"
+                            Orientation="Horizontal"
+                            VerticalAlignment="Stretch"
+                            WindowChrome.IsHitTestVisibleInChrome="True">
+                    <Button x:Name="ReturnToMainButton"
+                            Content="Ana Pencereye Geri Al"
+                            Style="{StaticResource DsButtonGhost}"
+                            Height="26"
+                            Padding="10,0"
+                            FontSize="11"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Sekmeyi ana pencereye geri taşı"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="ReturnToMainButton_Click"/>
+
+                    <Button x:Name="SendToScreenButton"
+                            Content="Diğer Ekrana Gönder"
+                            Style="{StaticResource DsButtonGhost}"
+                            Height="26"
+                            Padding="10,0"
+                            FontSize="11"
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            ToolTip="Pencereyi diğer monitöre taşı ve tam ekran yap"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="SendToScreenButton_Click"/>
+
+                    <Border Width="1"
+                            Height="18"
+                            Margin="0,0,4,0"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource DsDividerBrush}"/>
+
+                    <Button x:Name="MinimizeButton"
+                            Style="{StaticResource SlimTitleBarButtonStyle}"
+                            ToolTip="Simge Durumuna Küçült"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="MinimizeButton_Click">
+                        <ui:SymbolIcon Symbol="Subtract12" FontSize="12"/>
+                    </Button>
+
+                    <Button x:Name="MaximizeRestoreButton"
+                            Style="{StaticResource SlimTitleBarButtonStyle}"
+                            ToolTip="Ekranı Kapla"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="MaximizeRestoreButton_Click">
+                        <ui:SymbolIcon x:Name="MaximizeRestoreIcon" Symbol="Square12" FontSize="12"/>
+                    </Button>
+
+                    <Button x:Name="CloseButton"
+                            Style="{StaticResource CloseTitleBarButtonStyle}"
+                            ToolTip="Kapat"
+                            WindowChrome.IsHitTestVisibleInChrome="True"
+                            Click="CloseButton_Click">
+                        <ui:SymbolIcon Symbol="Dismiss12" FontSize="12"/>
+                    </Button>
                 </StackPanel>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <ui:SymbolIcon Symbol="WindowNew24" FontSize="16" Foreground="{DynamicResource AccentPrimaryBrush}" Margin="0,0,8,0"/>
-                    <TextBlock x:Name="ModuleHeaderTitle" Text="Ayrılmış Çalışma Penceresi"
-                               FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                <!-- Module identity (caption drag area) -->
+                <StackPanel Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            IsHitTestVisible="False">
+                    <ui:SymbolIcon Symbol="WindowNew24"
+                                   FontSize="16"
+                                   Foreground="{DynamicResource DsAccentFgBrush}"
+                                   Margin="0,0,8,0"/>
+                    <TextBlock x:Name="ModuleHeaderTitle"
+                               Text="Ayrılmış Çalışma Sekmesi"
+                               FontSize="12.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource DsTextPrimaryBrush}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"/>
                 </StackPanel>
             </DockPanel>
         </Border>
 
-        <!-- Hosted Module Content -->
+        <!-- Hosted Live Module Content -->
         <ContentControl x:Name="ModuleContentHost" Grid.Row="1"/>
     </Grid>
 </Window>

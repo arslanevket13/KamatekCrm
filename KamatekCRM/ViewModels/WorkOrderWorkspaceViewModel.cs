@@ -158,6 +158,13 @@ namespace KamatekCrm.ViewModels
         /// <summary>Pencere açılışında code-behind tarafından atanır; içeriden açılan editörlerin sahibi olur.</summary>
         public Window? OwnerWindow { get; set; }
 
+        private bool _isDirty;
+        public bool IsDirty
+        {
+            get => _isDirty;
+            set => SetProperty(ref _isDirty, value);
+        }
+
         public WorkOrderWorkspaceViewModel(
             ServiceJobRowDto job,
             IServiceJobReadService readService,

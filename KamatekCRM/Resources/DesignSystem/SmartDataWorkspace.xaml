@@ -1,0 +1,376 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:components="clr-namespace:KamatekCrm.Components">
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         KAMATEK CRM — CENTRAL DESIGN SYSTEM: SMART DATA WORKSPACE
+         Yoğun veri sayfalarının ortak iskeleti:
+           • Üst şerit : arama + filtre yuvası + kayıtlı görünümler
+           • İnce şerit: mikro KPI göstergeleri
+           • Ana alan  : sanallaştırılmış veri yüzeyi + "Daha Fazla Yükle"
+           • Sağ panel : InspectorDrawer (detay incelemesi)
+         Gölge yok, yalnızca 1px hairline ayırıcılar; tüm renkler temadan gelir.
+    ═══════════════════════════════════════════════════════════════════ -->
+
+    <Style TargetType="{x:Type components:SmartDataWorkspace}">
+        <Setter Property="Background" Value="{DynamicResource DsCanvasBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeBody}"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type components:SmartDataWorkspace}">
+                    <Border Background="{TemplateBinding Background}"
+                            BorderBrush="{DynamicResource DsDividerBrush}"
+                            BorderThickness="0"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- ─────────── ÜST ŞERİT: ARAMA + FİLTRE + KAYITLI GÖRÜNÜMLER ─────────── -->
+                            <Border x:Name="TopBar"
+                                    Grid.Row="0"
+                                    Background="{DynamicResource DsSurfaceBrush}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}"
+                                    BorderThickness="0,0,0,1"
+                                    Padding="16,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Arama alanı (ipucu metni yerleşik) -->
+                                    <Grid Grid.Column="0"
+                                          Width="280"
+                                          VerticalAlignment="Center">
+                                        <TextBox x:Name="SearchBox"
+                                                 Style="{StaticResource DsCompactTextBox}"
+                                                 Padding="30,5,8,5"
+                                                 VerticalAlignment="Center"
+                                                 Text="{Binding SearchText,
+                                                                RelativeSource={RelativeSource TemplatedParent},
+                                                                Mode=TwoWay,
+                                                                UpdateSourceTrigger=PropertyChanged}"/>
+                                        <TextBlock Text="&#xE721;"
+                                                   FontFamily="{StaticResource DsIconFontFamily}"
+                                                   FontSize="12"
+                                                   Foreground="{DynamicResource DsTextLabelBrush}"
+                                                   HorizontalAlignment="Left"
+                                                   VerticalAlignment="Center"
+                                                   Margin="10,0,0,0"
+                                                   IsHitTestVisible="False"/>
+                                        <TextBlock x:Name="SearchPlaceholderText"
+                                                   Text="{TemplateBinding SearchPlaceholder}"
+                                                   FontSize="{StaticResource DsFontSizeBody}"
+                                                   Foreground="{DynamicResource DsTextLabelBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="30,0,8,0"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   IsHitTestVisible="False"
+                                                   Visibility="Collapsed"/>
+                                    </Grid>
+
+                                    <!-- Filtre yuvası -->
+                                    <ContentPresenter Grid.Column="1"
+                                                      Content="{TemplateBinding FilterSlot}"
+                                                      Margin="12,0,8,0"
+                                                      HorizontalAlignment="Left"
+                                                      VerticalAlignment="Center"/>
+
+                                    <!-- Kayıtlı görünümler yuvası -->
+                                    <ContentPresenter Grid.Column="2"
+                                                      Content="{TemplateBinding SavedViewsSlot}"
+                                                      HorizontalAlignment="Right"
+                                                      VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+
+                            <!-- ─────────── İNCE KPI ŞERİDİ ─────────── -->
+                            <Border x:Name="KpiBar"
+                                    Grid.Row="1"
+                                    Background="{DynamicResource DsSurfaceBrush}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}"
+                                    BorderThickness="0,0,0,1"
+                                    Padding="16,6">
+                                <ContentPresenter Content="{TemplateBinding KpiSlot}"
+                                                  HorizontalAlignment="Left"
+                                                  VerticalAlignment="Center"/>
+                            </Border>
+
+                            <!-- ─────────── ANA ALAN: VERİ + İNCELEME ÇEKMECESİ ─────────── -->
+                            <Grid Grid.Row="2">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <Grid Grid.Column="0">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="Auto"/>
+                                    </Grid.RowDefinitions>
+
+                                    <!-- Veri yüzeyi -->
+                                    <ContentPresenter x:Name="GridHost"
+                                                      Grid.Row="0"
+                                                      Content="{TemplateBinding GridContent}"
+                                                      Margin="16,12,16,8"
+                                                      HorizontalAlignment="Stretch"
+                                                      VerticalAlignment="Stretch"/>
+
+                                    <!-- Sayfalama: Daha Fazla Yükle -->
+                                    <Border x:Name="LoadMoreBar"
+                                            Grid.Row="1"
+                                            Background="Transparent"
+                                            Padding="16,8">
+                                        <Button x:Name="LoadMoreButton"
+                                                Style="{StaticResource DsButtonSecondary}"
+                                                Content="Daha Fazla Yükle"
+                                                Command="{TemplateBinding LoadMoreCommand}"
+                                                HorizontalAlignment="Center"
+                                                MinWidth="180"/>
+                                    </Border>
+                                </Grid>
+
+                                <!-- İnceleme çekmecesi (kendi sol kenarından genişletilebilir) -->
+                                <components:InspectorDrawer x:Name="PART_DrawerHost"
+                                                            Grid.Column="1"
+                                                            VerticalAlignment="Stretch"
+                                                            IsOpen="{Binding IsDrawerOpen,
+                                                                             RelativeSource={RelativeSource TemplatedParent},
+                                                                             Mode=TwoWay}"
+                                                            Content="{TemplateBinding DrawerContent}"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+
+                    <ControlTemplate.Triggers>
+                        <!-- Arama boşken ipucu görünür -->
+                        <Trigger SourceName="SearchBox" Property="Text" Value="">
+                            <Setter TargetName="SearchPlaceholderText" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                        <Trigger SourceName="SearchBox" Property="Text" Value="{x:Null}">
+                            <Setter TargetName="SearchPlaceholderText" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+
+                        <!-- KPI yuvası boşsa ince şerit tamamen gizlenir -->
+                        <Trigger Property="KpiSlot" Value="{x:Null}">
+                            <Setter TargetName="KpiBar" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+
+                        <!-- Yüklenecek sayfa yoksa alt eylem gizlenir -->
+                        <Trigger Property="HasMoreItems" Value="False">
+                            <Setter TargetName="LoadMoreBar" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+
+                        <!-- Yükleme sürerken düğme kilitlenir -->
+                        <Trigger Property="IsLoadingMore" Value="True">
+                            <Setter TargetName="LoadMoreButton" Property="IsEnabled" Value="False"/>
+                            <Setter TargetName="LoadMoreButton" Property="Content" Value="Yükleniyor..."/>
+                        </Trigger>
+
+                        <Trigger Property="LoadMoreCommand" Value="{x:Null}">
+                            <Setter TargetName="LoadMoreButton" Property="IsEnabled" Value="False"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         SANALLAŞTIRILMIŞ VERİ IZGARASI
+         40px satır yüksekliği, geri dönüşümlü (Recycling) sanallaştırma,
+         1px yatay hairline ayırıcılar. Risk şeridi satır stilinde tanımlıdır.
+    ═══════════════════════════════════════════════════════════════════ -->
+
+    <!-- Risk/öncelik şeritli satır: Tag = Critical | Warning | Success | Info | Accent | Neutral -->
+    <Style x:Key="DsRiskStripeDataGridRow" TargetType="{x:Type DataGridRow}">
+        <Setter Property="Background" Value="{DynamicResource DsSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="MinHeight" Value="40"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="{x:Type DataGridRow}">
+                    <Border x:Name="RowBorder"
+                            Background="{TemplateBinding Background}"
+                            BorderBrush="{DynamicResource DsDividerBrush}"
+                            BorderThickness="0,0,0,1"
+                            SnapsToDevicePixels="True">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="3"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- 3px sol risk/öncelik şeridi -->
+                            <Border x:Name="RiskStripe"
+                                    Grid.Column="0"
+                                    Background="{DynamicResource DsDividerBrush}"
+                                    SnapsToDevicePixels="True"/>
+
+                            <Grid Grid.Column="1">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+
+                                <DataGridCellsPresenter Grid.Row="0"
+                                                        ItemsPanel="{TemplateBinding ItemsPanel}"
+                                                        SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+
+                                <DataGridDetailsPresenter Grid.Row="1"
+                                                          Visibility="{TemplateBinding DetailsVisibility}"
+                                                          SelectiveScrollingGrid.SelectiveScrollingOrientation="Vertical"/>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource DsSurfaceHoverBrush}"/>
+                        </Trigger>
+
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="RowBorder" Property="Background" Value="{DynamicResource DsAccentBgBrush}"/>
+                            <Setter TargetName="RiskStripe" Property="Background" Value="{DynamicResource DsAccentFgBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+                        </Trigger>
+
+                        <!-- Semantik risk tonları (Tag üzerinden) -->
+                        <Trigger Property="Tag" Value="Critical">
+                            <Setter TargetName="RiskStripe" Property="Background" Value="{DynamicResource DsCriticalFgBrush}"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Warning">
+                            <Setter TargetName="RiskStripe" Property="Background" Value="{DynamicResource DsWarningFgBrush}"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Success">
+                            <Setter TargetName="RiskStripe" Property="Background" Value="{DynamicResource DsSuccessFgBrush}"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Info">
+                            <Setter TargetName="RiskStripe" Property="Background" Value="{DynamicResource DsAccentFgBrush}"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Accent">
+                            <Setter TargetName="RiskStripe" Property="Background" Value="{DynamicResource DsAccentFgBrush}"/>
+                        </Trigger>
+                        <Trigger Property="Tag" Value="Neutral">
+                            <Setter TargetName="RiskStripe" Property="Background" Value="{DynamicResource DsDividerBrush}"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="DsVirtualizedDataGrid" TargetType="{x:Type DataGrid}">
+        <Setter Property="Background" Value="{DynamicResource DsSurfaceBrush}"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource DsDividerBrush}"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="RowBackground" Value="{DynamicResource DsSurfaceBrush}"/>
+        <Setter Property="HorizontalGridLinesBrush" Value="{DynamicResource DsDividerBrush}"/>
+        <Setter Property="VerticalGridLinesBrush" Value="{DynamicResource DsDividerBrush}"/>
+        <Setter Property="GridLinesVisibility" Value="Horizontal"/>
+        <Setter Property="HeadersVisibility" Value="Column"/>
+        <Setter Property="RowHeight" Value="40"/>
+        <Setter Property="ColumnHeaderHeight" Value="34"/>
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeBody}"/>
+        <Setter Property="AutoGenerateColumns" Value="False"/>
+        <Setter Property="CanUserAddRows" Value="False"/>
+        <Setter Property="CanUserDeleteRows" Value="False"/>
+        <Setter Property="CanUserResizeRows" Value="False"/>
+        <Setter Property="IsReadOnly" Value="True"/>
+        <Setter Property="SelectionMode" Value="Single"/>
+        <Setter Property="SelectionUnit" Value="FullRow"/>
+        <Setter Property="SnapsToDevicePixels" Value="True"/>
+        <Setter Property="RowStyle" Value="{StaticResource DsRiskStripeDataGridRow}"/>
+
+        <!-- Performans: geri dönüşümlü sanallaştırma -->
+        <Setter Property="EnableRowVirtualization" Value="True"/>
+        <Setter Property="EnableColumnVirtualization" Value="True"/>
+        <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+        <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+        <Setter Property="VirtualizingPanel.ScrollUnit" Value="Pixel"/>
+        <Setter Property="VirtualizingPanel.IsVirtualizingWhenGrouping" Value="True"/>
+        <Setter Property="VirtualizingPanel.CacheLength" Value="2"/>
+        <Setter Property="VirtualizingPanel.CacheLengthUnit" Value="Page"/>
+        <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+
+        <!-- Tema uyumlu sütun başlığı (hairline ayırıcı) -->
+        <Setter Property="ColumnHeaderStyle">
+            <Setter.Value>
+                <Style TargetType="{x:Type DataGridColumnHeader}">
+                    <Setter Property="Background" Value="{DynamicResource DsCanvasBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource DsTextLabelBrush}"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource DsDividerBrush}"/>
+                    <Setter Property="BorderThickness" Value="0,0,0,1"/>
+                    <Setter Property="SeparatorBrush" Value="{DynamicResource DsDividerBrush}"/>
+                    <Setter Property="FontSize" Value="{StaticResource DsFontSizeLabel}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                    <Setter Property="Padding" Value="10,0"/>
+                    <Setter Property="HorizontalContentAlignment" Value="Left"/>
+                    <Setter Property="VerticalContentAlignment" Value="Center"/>
+                    <Setter Property="SnapsToDevicePixels" Value="True"/>
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource DsSurfaceHoverBrush}"/>
+                            <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Setter.Value>
+        </Setter>
+
+        <!-- Hücre: temiz, kenarlıksız, satır vurgusunu bozmayan yüzey -->
+        <Setter Property="CellStyle">
+            <Setter.Value>
+                <Style TargetType="{x:Type DataGridCell}">
+                    <Setter Property="Background" Value="Transparent"/>
+                    <Setter Property="BorderThickness" Value="0"/>
+                    <Setter Property="Padding" Value="10,0"/>
+                    <Setter Property="VerticalAlignment" Value="Stretch"/>
+                    <Setter Property="VerticalContentAlignment" Value="Center"/>
+                    <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="{x:Type DataGridCell}">
+                                <Border Background="{TemplateBinding Background}"
+                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                        Padding="{TemplateBinding Padding}"
+                                        SnapsToDevicePixels="True">
+                                    <ContentPresenter Content="{TemplateBinding Content}"
+                                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                      ContentStringFormat="{TemplateBinding ContentStringFormat}"
+                                                      HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                                      SnapsToDevicePixels="{TemplateBinding SnapsToDevicePixels}"/>
+                                </Border>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                    <Style.Triggers>
+                        <!-- Seçim vurgusu satır yüzeyinde kalır (hücre sistemi rengi ezilir) -->
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter Property="Background" Value="Transparent"/>
+                            <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+                            <Setter Property="BorderBrush" Value="Transparent"/>
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+</ResourceDictionary>

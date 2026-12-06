@@ -11,14 +11,17 @@ namespace KamatekCrm.Helpers
     public sealed record MonitorBounds(
         Rect WorkAreaPx,
         Rect MonitorAreaPx,
-        bool IsPrimary);
+        bool IsPrimary,
+        double DpiScaleX = 1.0,
+        double DpiScaleY = 1.0);
 
     /// <summary>
-    /// Çoklu monitör algılama, güvenli sınır kontrolü ve tek tıkla diğer ekrana gönderme yardımcısı.
+    /// Çoklu monitör algılama, Per-Monitor DPI hesaplama, güvenli sınır kontrolü ve tek tıkla diğer ekrana gönderme yardımcısı.
     /// </summary>
     public static class MonitorHelper
     {
         private const int MONITORINFOF_PRIMARY = 0x00000001;
+        private const int MDT_EFFECTIVE_DPI = 0;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT
@@ -46,6 +49,25 @@ namespace KamatekCrm.Helpers
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
 
+        [DllImport("Shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        private static (double ScaleX, double ScaleY) GetMonitorDpiScale(IntPtr hMonitor)
+        {
+            try
+            {
+                if (hMonitor != IntPtr.Zero && GetDpiForMonitor(hMonitor, MDT_EFFECTIVE_DPI, out uint dpiX, out uint dpiY) == 0)
+                {
+                    return (dpiX > 0 ? dpiX / 96.0 : 1.0, dpiY > 0 ? dpiY / 96.0 : 1.0);
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Shcore GetDpiForMonitor çağrısı başarısız; 96 DPI (1.0) varsayıldı.");
+            }
+            return (1.0, 1.0);
+        }
+
         public static IReadOnlyList<MonitorBounds> GetMonitors()
         {
             var list = new List<MonitorBounds>();
@@ -66,7 +88,8 @@ namespace KamatekCrm.Helpers
                             info.rcMonitor.Top,
                             Math.Max(1, info.rcMonitor.Right - info.rcMonitor.Left),
                             Math.Max(1, info.rcMonitor.Bottom - info.rcMonitor.Top));
-                        list.Add(new MonitorBounds(work, full, (info.dwFlags & MONITORINFOF_PRIMARY) != 0));
+                        var (monScaleX, monScaleY) = GetMonitorDpiScale(hMonitor);
+                        list.Add(new MonitorBounds(work, full, (info.dwFlags & MONITORINFOF_PRIMARY) != 0, monScaleX, monScaleY));
                     }
                     return true;
                 }, IntPtr.Zero);
@@ -110,11 +133,13 @@ namespace KamatekCrm.Helpers
             if (intersectsAny) return;
 
             var primary = monitors.FirstOrDefault(m => m.IsPrimary) ?? monitors[0];
+            var targetScaleX = primary.DpiScaleX > 0 ? primary.DpiScaleX : scaleX;
+            var targetScaleY = primary.DpiScaleY > 0 ? primary.DpiScaleY : scaleY;
             var workDip = new Rect(
-                primary.WorkAreaPx.Left / scaleX,
-                primary.WorkAreaPx.Top / scaleY,
-                primary.WorkAreaPx.Width / scaleX,
-                primary.WorkAreaPx.Height / scaleY);
+                primary.WorkAreaPx.Left / targetScaleX,
+                primary.WorkAreaPx.Top / targetScaleY,
+                primary.WorkAreaPx.Width / targetScaleX,
+                primary.WorkAreaPx.Height / targetScaleY);
 
             window.Width = Math.Min(window.Width, workDip.Width - 20);
             window.Height = Math.Min(window.Height, workDip.Height - 20);
@@ -143,11 +168,13 @@ namespace KamatekCrm.Helpers
             }
 
             var target = monitors[(currentIndex + 1) % monitors.Count];
+            var targetScaleX = target.DpiScaleX > 0 ? target.DpiScaleX : scaleX;
+            var targetScaleY = target.DpiScaleY > 0 ? target.DpiScaleY : scaleY;
             var workDip = new Rect(
-                target.WorkAreaPx.Left / scaleX,
-                target.WorkAreaPx.Top / scaleY,
-                target.WorkAreaPx.Width / scaleX,
-                target.WorkAreaPx.Height / scaleY);
+                target.WorkAreaPx.Left / targetScaleX,
+                target.WorkAreaPx.Top / targetScaleY,
+                target.WorkAreaPx.Width / targetScaleX,
+                target.WorkAreaPx.Height / targetScaleY);
 
             window.WindowState = WindowState.Normal;
             window.Width = Math.Min(window.Width > 200 ? window.Width : 1200, workDip.Width - 24);

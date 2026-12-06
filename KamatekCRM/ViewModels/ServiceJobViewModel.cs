@@ -68,6 +68,7 @@ namespace KamatekCrm.ViewModels
         // ===== DETAY PANELİ =====
         private bool _isDetailPanelOpen;
         private ObservableCollection<ServiceJobHistoryDto> _selectedJobHistory = new();
+        private readonly IWorkspaceTabLauncher? _tabLauncher;
 
         public ServiceJobViewModel(
             NavigationService navigationService,
@@ -78,12 +79,14 @@ namespace KamatekCrm.ViewModels
             PdfService pdfService,
             IDialogService dialogService,
             ISlaService? slaService = null,
-            IWorkOrderIntelligenceService? intelligenceService = null)
+            IWorkOrderIntelligenceService? intelligenceService = null,
+            IWorkspaceTabLauncher? tabLauncher = null)
         {
             ArgumentNullException.ThrowIfNull(serviceJobReadService);
             _navigationService = navigationService;
             _toastService = toastService;
             _loadingService = loadingService;
+            _tabLauncher = tabLauncher;
             _serviceJobCommandService = serviceJobCommandService;
             _serviceJobReadService = serviceJobReadService;
             _pdfService = pdfService;
@@ -774,6 +777,7 @@ namespace KamatekCrm.ViewModels
                 {
                     ValidateProperty(Description, nameof(Description));
                     RefreshSaveState();
+                    NotifyPhase17FinancialProperties();
                 }
             }
         }
@@ -1074,6 +1078,8 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _searchText, value))
                 {
+                    CurrentPage = 1;
+                    RefreshPagedServiceJobs();
                     _searchCts?.Cancel();
                     _searchCts = new CancellationTokenSource();
                     DebounceSearchAsync(_searchCts.Token).SafeFireAndForget("ServiceJobViewModel.DebounceSearchAsync");
@@ -1219,10 +1225,20 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _selectedServiceJob, value))
                 {
+                    if (value != null)
+                    {
+                        IsPeekOpen = true;
+                    }
+                    else
+                    {
+                        IsStatusPopoverOpen = false;
+                    }
                     _ = LoadJobItems();
                     (ChangeJobStatusCommand as CommunityToolkit.Mvvm.Input.IRelayCommand)?.NotifyCanExecuteChanged();
                     (DeleteJobCommand as CommunityToolkit.Mvvm.Input.IRelayCommand)?.NotifyCanExecuteChanged();
                     CompleteJobCommand.NotifyCanExecuteChanged();
+                    ApplyQuickStatusCommand.NotifyCanExecuteChanged();
+                    PartialCancelJobCommand.NotifyCanExecuteChanged();
                     ConvertToQuoteCommand.NotifyCanExecuteChanged();
                     EditQuoteCommand.NotifyCanExecuteChanged();
                     AcceptQuoteCommand.NotifyCanExecuteChanged();
@@ -1244,8 +1260,10 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _selectedCustomer, value))
                 {
+                    SiteAddress = value?.FullAddress ?? string.Empty;
                     OnPropertyChanged(nameof(SummaryCustomerName));
                     OnPropertyChanged(nameof(SummaryCustomerAddress));
+                    NotifyPhase17FinancialProperties();
 
                     // Müşteri değiştiğinde cihaz ve projeleri yükle
                     _ = LoadCustomerAssets();
@@ -1445,6 +1463,7 @@ namespace KamatekCrm.ViewModels
             OnPropertyChanged(nameof(SubTotal));
             OnPropertyChanged(nameof(KdvAmount));
             OnPropertyChanged(nameof(GrandTotalWithKdv));
+            NotifyPhase17FinancialProperties();
         }
 
         #endregion
@@ -1467,6 +1486,9 @@ namespace KamatekCrm.ViewModels
         {
             await LoadWorkspace();
             await InitializeSmartFormAsync();
+            RefreshFilteredCustomers();
+            RefreshFilteredProducts();
+            NotifyPhase17FinancialProperties();
         }
 
         public async Task InitializeForEditAsync(ServiceJobRowDto job, CancellationToken cancellationToken = default)
@@ -1550,14 +1572,20 @@ namespace KamatekCrm.ViewModels
             
             await newVm.InitializeForCreateAsync();
 
-            var window = new NewServiceJobWindow(newVm);
-            window.Owner = System.Windows.Application.Current.MainWindow;
-            var result = window.ShowDialog();
-
-            if (result == true)
+            if (_tabLauncher is not null)
             {
-                await RefreshList();
+                _tabLauncher.OpenNewServiceJobTab(newVm, "Yeni İş Emri", () =>
+                    RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterNewJob"));
+                return;
             }
+
+            var window = new NewServiceJobWindow(newVm);
+            WorkstationWindowRegistry.Register($"NewServiceJob:{Guid.NewGuid():N}", window);
+            window.Closed += (_, _) =>
+            {
+                RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterNewJob");
+            };
+            window.Show();
         }
 
         [RelayCommand]
@@ -1644,6 +1672,16 @@ namespace KamatekCrm.ViewModels
                     return;
                 }
 
+                if (_tabLauncher is not null)
+                {
+                    _tabLauncher.OpenWorkOrderWorkspaceTab(
+                        targetJob.Id,
+                        targetJob.Id.ToString(),
+                        () => workspaceVm,
+                        () => RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterWorkspaceClose"));
+                    return;
+                }
+
                 var window = new WorkOrderWorkspaceWindow(workspaceVm);
                 WorkstationWindowRegistry.Register(windowKey, window);
                 window.Closed += (_, _) =>
@@ -1674,13 +1712,20 @@ namespace KamatekCrm.ViewModels
                 _dialogService);
 
             await editVm.InitializeForEditAsync(job);
-            var window = new NewServiceJobWindow(editVm)
+            if (_tabLauncher is not null)
             {
-                Owner = System.Windows.Application.Current.MainWindow
-            };
-            var result = window.ShowDialog();
+                _tabLauncher.OpenEditServiceJobTab(editVm, job.Id, () =>
+                    RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterEditJob"));
+                return;
+            }
 
-            if (result == true) await RefreshList();
+            var window = new NewServiceJobWindow(editVm);
+            WorkstationWindowRegistry.Register($"EditServiceJob:{editVm.GetHashCode()}", window);
+            window.Closed += (_, _) =>
+            {
+                RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterEditJob");
+            };
+            window.Show();
         }
 
         /// <summary>
@@ -1705,13 +1750,20 @@ namespace KamatekCrm.ViewModels
             editVm.IsDiscoveryOnly = false;
             editVm.CurrentWizardStep = 3;
 
-            var window = new NewServiceJobWindow(editVm)
+            if (_tabLauncher is not null)
             {
-                Owner = System.Windows.Application.Current.MainWindow
-            };
-            var result = window.ShowDialog();
+                _tabLauncher.OpenEditServiceJobTab(editVm, targetJob.Id, () =>
+                    RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterEditJob"));
+                return;
+            }
 
-            if (result == true) await RefreshList();
+            var window = new NewServiceJobWindow(editVm);
+            WorkstationWindowRegistry.Register($"EditServiceJob:{editVm.GetHashCode()}", window);
+            window.Closed += (_, _) =>
+            {
+                RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterEditJob");
+            };
+            window.Show();
         }
 
         /// <summary>
@@ -1823,28 +1875,55 @@ namespace KamatekCrm.ViewModels
                         confirmButtonText: "Montajı Planla");
                     await planVm.InitializeAsync(target?.AssignedTechnician);
 
-                    var planWindow = new SchedulePlanningWindow(planVm)
+                    if (_tabLauncher is not null)
                     {
-                        Owner = System.Windows.Application.Current.MainWindow
-                    };
-                    if (planWindow.ShowDialog() != true) return;
+                        var capturedJobId = jobId.Value;
+                        _tabLauncher.OpenSchedulePlanningTab(planVm, capturedJobId, async confirmedVm =>
+                        {
+                            _loadingService?.Show("Montaj emri hazırlanıyor...");
+                            try
+                            {
+                                var result = await _serviceJobCommandService.PlanInstallationAsync(
+                                    new PlanInstallationRequest(
+                                        capturedJobId,
+                                        confirmedVm.SelectedTechnicianId,
+                                        confirmedVm.SelectedTechnicianName,
+                                        confirmedVm.ScheduledDateUtc,
+                                        string.IsNullOrWhiteSpace(confirmedVm.Notes) ? null : confirmedVm.Notes.Trim(),
+                                        App.CurrentUser?.Username ?? "Sistem"));
 
-                    _loadingService?.Show("Montaj emri hazırlanıyor...");
-                    var result = await _serviceJobCommandService.PlanInstallationAsync(
-                        new PlanInstallationRequest(
-                            jobId.Value,
-                            planVm.SelectedTechnicianId,
-                            planVm.SelectedTechnicianName,
-                            planVm.ScheduledDateUtc,
-                            string.IsNullOrWhiteSpace(planVm.Notes) ? null : planVm.Notes.Trim(),
-                            App.CurrentUser?.Username ?? "Sistem"));
+                                if (result.IsFailure || result.Value is null)
+                                {
+                                    _toastService?.ShowError(result.Error);
+                                    return;
+                                }
 
-                    if (result.IsFailure || result.Value is null)
-                    {
-                        _toastService?.ShowError(result.Error);
+                                _toastService?.ShowSuccess("Montaj başarıyla planlandı.");
+                                await RefreshList();
+                            }
+                            finally
+                            {
+                                _loadingService?.Hide();
+                            }
+                        });
                         return;
                     }
-                    _loadingService?.Hide();
+
+                    var planWindow = new SchedulePlanningWindow(planVm)
+                    {
+                        Owner = null,
+                        Topmost = false,
+                        ShowInTaskbar = true
+                    };
+                    WorkstationWindowRegistry.Register($"SchedulePlanning:{jobId.Value}:{Guid.NewGuid():N}", planWindow);
+                    planVm.RequestClose += confirmed =>
+                    {
+                        if (!confirmed) return;
+                        PlanInstallationFromDetachedWindowAsync(jobId.Value, planVm)
+                            .SafeFireAndForget("ServiceJobViewModel.PlanInstallationFromWindow");
+                    };
+                    planWindow.Show();
+                    return;
                 }
 
                 await OpenInstallationEditorAsync(jobId.Value);
@@ -1913,17 +1992,17 @@ namespace KamatekCrm.ViewModels
 
                 var window = new InstallationEditorWindow(vm)
                 {
-                    Owner = Application.Current?.MainWindow
+                    Owner = null,
+                    Topmost = false,
+                    ShowInTaskbar = true
                 };
-
-                if (window.ShowDialog() == true)
+                WorkstationWindowRegistry.Register($"InstallationEditor:{jobId}:{Guid.NewGuid():N}", window);
+                window.Closed += (_, _) =>
                 {
-                    await RefreshList();
-                    return true;
-                }
-
-                await RefreshList();
-                return false;
+                    RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterInstallation");
+                };
+                window.Show();
+                return true;
             }
             catch (Exception ex)
             {
@@ -2164,12 +2243,25 @@ namespace KamatekCrm.ViewModels
                     return false;
                 }
 
+                if (_tabLauncher is not null)
+                {
+                    _tabLauncher.OpenWorkOrderQuotationTab(jobId, vm, () =>
+                        RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterQuotation"));
+                    return true;
+                }
+
                 var window = new WorkOrderQuotationWindow(vm)
                 {
-                    Owner = System.Windows.Application.Current.MainWindow
+                    Owner = null,
+                    Topmost = false,
+                    ShowInTaskbar = true
                 };
-                var result = window.ShowDialog();
-                if (result == true) await RefreshList();
+                WorkstationWindowRegistry.Register($"WorkOrderQuotation:{jobId}:{Guid.NewGuid():N}", window);
+                window.Closed += (_, _) =>
+                {
+                    RefreshList().SafeFireAndForget("ServiceJobViewModel.RefreshAfterQuotationWindow");
+                };
+                window.Show();
                 return true;
             }
             catch (Exception ex)
@@ -2318,22 +2410,31 @@ namespace KamatekCrm.ViewModels
                 return;
             }
 
-            var window = new Views.QuickAssetAddWindow(SelectedCustomer.Id);
-            if (window.ShowDialog() == true && window.CreatedAsset != null)
+            var window = new Views.QuickAssetAddWindow(SelectedCustomer.Id)
             {
-                // Listeye ekle ve seç
-                var created = window.CreatedAsset;
-                var asset = new ServiceJobAssetLookupDto(
-                    created.Id,
-                    created.Category,
-                    created.Brand,
-                    created.Model,
-                    created.SerialNumber,
-                    created.Location);
-                CustomerAssets.Add(asset);
-                SelectedAsset = asset;
-                _toastService.ShowSuccess($"Cihaz eklendi: {window.CreatedAsset.FullName}");
-            }
+                Owner = null,
+                Topmost = false,
+                ShowInTaskbar = true
+            };
+            WorkstationWindowRegistry.Register($"QuickAssetAdd:{SelectedCustomer.Id}:{Guid.NewGuid():N}", window);
+            window.Closed += (_, _) =>
+            {
+                if (window.CreatedAsset != null)
+                {
+                    var created = window.CreatedAsset;
+                    var asset = new ServiceJobAssetLookupDto(
+                        created.Id,
+                        created.Category,
+                        created.Brand,
+                        created.Model,
+                        created.SerialNumber,
+                        created.Location);
+                    CustomerAssets.Add(asset);
+                    SelectedAsset = asset;
+                    _toastService.ShowSuccess($"Cihaz eklendi: {created.FullName}");
+                }
+            };
+            window.Show();
         }
 
         /// <summary>
@@ -2521,17 +2622,20 @@ namespace KamatekCrm.ViewModels
                     TechnicianNotes = TechnicianNotes,
                     PhotoPathsJson = JsonSerializer.Serialize(UploadedPhotos.ToList()),
                     DiscoveryChecklistJson = SerializeDiscoveryChecklistJson(),
-                    Price = FinancialCalculator.RoundMoney(SubTotal), TotalAmount = FinancialCalculator.RoundMoney(GrandTotalWithKdv),
-                    TaxAmount = FinancialCalculator.RoundMoney(KdvAmount)
+                    Price = FinancialCalculator.RoundMoney(EffectiveSubTotal),
+                    TotalAmount = FinancialCalculator.RoundMoney(EffectiveGrandTotal),
+                    TaxAmount = FinancialCalculator.RoundMoney(EffectiveKdvAmount)
                 };
-                var materialItems = CurrentJobItems.Select(item => new ServiceJobItem
-                {
-                    Id = item.Id,
-                    ProductId = item.ProductId,
-                    QuantityUsed = item.QuantityUsed,
-                    UnitPrice = item.UnitPrice,
-                    UnitCost = item.UnitCost
-                }).ToList();
+                var materialItems = IsDiscoveryOnly
+                    ? new List<ServiceJobItem>()
+                    : CurrentJobItems.Select(item => new ServiceJobItem
+                    {
+                        Id = item.Id,
+                        ProductId = item.ProductId,
+                        QuantityUsed = item.QuantityUsed,
+                        UnitPrice = item.UnitPrice,
+                        UnitCost = item.UnitCost
+                    }).ToList();
                 var quickCustomer = IsQuickAddCustomer
                     ? new ServiceJobQuickCustomerInput(QuickCustomerName, QuickCustomerPhone)
                     : null;
@@ -2651,15 +2755,19 @@ namespace KamatekCrm.ViewModels
                     SelectedServiceJob.Id, _serviceJobReadService, _serviceJobCommandService, _toastService);
                 if (await vm.InitializeAsync())
                 {
-                    var window = new DeliveryEditorWindow(vm) { Owner = Application.Current.MainWindow };
-                    if (window.ShowDialog() == true)
+                    int completedJobId = SelectedServiceJob.Id;
+                    var window = new DeliveryEditorWindow(vm)
                     {
-                        await LoadServiceJobs();
-                        await LoadWorkspace();
-                        await LoadDashboardAsync();
-                        _toastService.ShowSuccess($"İş #{SelectedServiceJob.Id} başarıyla teslim edildi.");
-                        return;
-                    }
+                        Owner = null,
+                        Topmost = false,
+                        ShowInTaskbar = true
+                    };
+                    WorkstationWindowRegistry.Register($"DeliveryEditor:{completedJobId}:{Guid.NewGuid():N}", window);
+                    window.Closed += (_, _) =>
+                    {
+                        RefreshAfterDeliveryWindowAsync(completedJobId).SafeFireAndForget("ServiceJobViewModel.RefreshAfterDelivery");
+                    };
+                    window.Show();
                     return;
                 }
             }
@@ -3017,14 +3125,18 @@ namespace KamatekCrm.ViewModels
                     targetJobId, _serviceJobReadService, _serviceJobCommandService, _toastService);
                 if (await vm.InitializeAsync())
                 {
-                    var window = new DeliveryEditorWindow(vm) { Owner = Application.Current.MainWindow };
-                    if (window.ShowDialog() == true)
+                    var window = new DeliveryEditorWindow(vm)
                     {
-                        await LoadServiceJobs();
-                        await LoadDashboardAsync();
-                        _toastService?.ShowSuccess($"İş #{targetJobId} başarıyla teslim edildi.");
-                        return;
-                    }
+                        Owner = null,
+                        Topmost = false,
+                        ShowInTaskbar = true
+                    };
+                    WorkstationWindowRegistry.Register($"DeliveryEditor:{targetJobId}:{Guid.NewGuid():N}", window);
+                    window.Closed += (_, _) =>
+                    {
+                        RefreshAfterDeliveryWindowAsync(targetJobId).SafeFireAndForget("ServiceJobViewModel.RefreshAfterDeliveryStatus");
+                    };
+                    window.Show();
                     return;
                 }
             }

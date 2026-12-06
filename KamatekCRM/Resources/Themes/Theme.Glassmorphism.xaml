@@ -296,4 +296,54 @@
     <SolidColorBrush x:Key="AlternatingRowBrush" Color="#14FFFFFF"/>
     <SolidColorBrush x:Key="TextOnStatusBrush" Color="#0B1220"/>
 
+    <!-- ─────────── GLOBAL DESIGN SYSTEM v2 TOKENS (GLASSMORPHISM) ─────────── -->
+    <SolidColorBrush x:Key="DsCanvasBrush" Color="#0F172A"/>
+    <SolidColorBrush x:Key="DsSurfaceBrush" Color="#16223F"/>
+    <SolidColorBrush x:Key="DsSurfaceHoverBrush" Color="#1F2F54"/>
+    <SolidColorBrush x:Key="DsDividerBrush" Color="#2B3B63"/>
+
+    <SolidColorBrush x:Key="DsTextPrimaryBrush" Color="#F8FAFC"/>
+    <SolidColorBrush x:Key="DsTextSecondaryBrush" Color="#CBD5E1"/>
+    <SolidColorBrush x:Key="DsTextLabelBrush" Color="#94A3B8"/>
+
+    <SolidColorBrush x:Key="DsCriticalBgBrush" Color="#3B1219"/>
+    <SolidColorBrush x:Key="DsCriticalFgBrush" Color="#FCA5A5"/>
+    <SolidColorBrush x:Key="DsCriticalBorderBrush" Color="#7F1D1D"/>
+
+    <SolidColorBrush x:Key="DsWarningBgBrush" Color="#3B2507"/>
+    <SolidColorBrush x:Key="DsWarningFgBrush" Color="#FCD34D"/>
+    <SolidColorBrush x:Key="DsWarningBorderBrush" Color="#78350F"/>
+
+    <SolidColorBrush x:Key="DsSuccessBgBrush" Color="#0B2E1E"/>
+    <SolidColorBrush x:Key="DsSuccessFgBrush" Color="#86EFAC"/>
+    <SolidColorBrush x:Key="DsSuccessBorderBrush" Color="#14532D"/>
+
+    <SolidColorBrush x:Key="DsNeutralBgBrush" Color="#1E2C4D"/>
+    <SolidColorBrush x:Key="DsNeutralFgBrush" Color="#E2E8F0"/>
+    <SolidColorBrush x:Key="DsNeutralBorderBrush" Color="#334572"/>
+
+    <SolidColorBrush x:Key="DsAccentBgBrush" Color="#1E3A8A"/>
+    <SolidColorBrush x:Key="DsAccentFgBrush" Color="#BFDBFE"/>
+    <SolidColorBrush x:Key="DsAccentBorderBrush" Color="#3B82F6"/>
+
+    <SolidColorBrush x:Key="DsInfoBgBrush" Color="#0C2D48"/>
+    <SolidColorBrush x:Key="DsInfoFgBrush" Color="#7DD3FC"/>
+    <SolidColorBrush x:Key="DsInfoBorderBrush" Color="#0284C7"/>
+
+    <!-- Solid High-Contrast Boxy Filter Button Tokens (Phase 12B) -->
+    <SolidColorBrush x:Key="DsFilterActiveNeutralBgBrush" Color="#475569"/>
+    <SolidColorBrush x:Key="DsFilterActiveAccentBgBrush" Color="#2563EB"/>
+    <SolidColorBrush x:Key="DsFilterActiveSuccessBgBrush" Color="#16A34A"/>
+    <SolidColorBrush x:Key="DsFilterActiveWarningBgBrush" Color="#D97706"/>
+    <SolidColorBrush x:Key="DsFilterActiveCriticalBgBrush" Color="#DC2626"/>
+    <SolidColorBrush x:Key="DsFilterActiveInfoBgBrush" Color="#0284C7"/>
+    <SolidColorBrush x:Key="DsFilterActiveManagerBgBrush" Color="#7C3AED"/>
+    <SolidColorBrush x:Key="DsFilterActiveBlockedBgBrush" Color="#EA580C"/>
+    <SolidColorBrush x:Key="DsFilterActiveFgBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="DsFilterBorderStrongBrush" Color="#60A5FA"/>
+
+    <SolidColorBrush x:Key="DsManagerBgBrush" Color="#2E1065"/>
+    <SolidColorBrush x:Key="DsManagerFgBrush" Color="#DDD6FE"/>
+    <SolidColorBrush x:Key="DsManagerBorderBrush" Color="#5B21B6"/>
+
 </ResourceDictionary>

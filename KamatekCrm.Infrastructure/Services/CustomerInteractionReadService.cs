@@ -2,12 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using KamatekCrm.ApplicationCore.Common;
 using KamatekCrm.ApplicationCore.DTOs.CustomerInteractions;
 using KamatekCrm.ApplicationCore.Interfaces;
+using System.Diagnostics;
 using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.Infrastructure.Extensions;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Shared.Models.Common;
@@ -17,6 +20,26 @@ namespace KamatekCrm.Infrastructure.Services
 {
     public class CustomerInteractionReadService : ICustomerInteractionReadService
     {
+        private static readonly JsonSerializerOptions SafeJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        private static List<T> SafeDeserializeList<T>(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json) || json == "[]") return new List<T>();
+            try
+            {
+                return JsonSerializer.Deserialize<List<T>>(json, SafeJsonOptions) ?? new List<T>();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"CustomerInteraction JSON deserialize failed for {typeof(T).Name}: {ex.Message}");
+                return new List<T>();
+            }
+        }
+
         private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
 
         public CustomerInteractionReadService(IDbContextFactory<AppDbContext> dbContextFactory)
@@ -83,25 +106,85 @@ namespace KamatekCrm.Infrastructure.Services
 
             if (!string.IsNullOrWhiteSpace(filter.SearchText))
             {
-                var search = filter.SearchText.Trim().ToLower();
+                var ilikePattern = $"%{filter.SearchText.Trim()}%";
                 query = query.Where(i =>
-                    i.CallerName.ToLower().Contains(search) ||
-                    i.CallerPhone.Contains(search) ||
-                    i.CustomerName.ToLower().Contains(search) ||
-                    i.Subject.ToLower().Contains(search) ||
-                    i.Summary.ToLower().Contains(search) ||
-                    i.InteractionNumber.ToLower().Contains(search));
+                    EF.Functions.ILike(i.CallerName, ilikePattern) ||
+                    EF.Functions.ILike(i.CallerPhone, ilikePattern) ||
+                    EF.Functions.ILike(i.CustomerName, ilikePattern) ||
+                    EF.Functions.ILike(i.Subject, ilikePattern) ||
+                    EF.Functions.ILike(i.Summary, ilikePattern) ||
+                    EF.Functions.ILike(i.InteractionNumber, ilikePattern));
             }
 
             var totalCount = await query.CountAsync(cancellationToken);
             var items = await query
                 .OrderByDescending(i => i.InteractionDate)
+                .ThenByDescending(i => i.Id)
                 .Skip((filter.PageNumber - 1) * filter.PageSize)
                 .Take(filter.PageSize)
                 .ToListAsync(cancellationToken);
 
             var dtos = items.Select(MapToDto).ToList();
             return Result.Success(new PagedResult<CustomerInteractionDto>(dtos, totalCount, filter.PageNumber, filter.PageSize));
+        }
+
+        /// <summary>
+        /// Yüksek ölçekli etkileşim listesi için sıfır-OFFSET (CreatedDate, Id) keyset sayfalama sorgusu.
+        /// </summary>
+        public async Task<Result<KeysetDatePageResult<CustomerInteractionDto>>> GetKeysetPageAsync(
+            CustomerInteractionFilterDto filter,
+            KeysetDateCursor? afterCursor = null,
+            int pageSize = 50,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+                var query = context.CustomerInteractions.AsNoTracking().Where(i => i.IsActive);
+
+                if (filter.Status.HasValue)
+                    query = query.Where(i => i.Status == filter.Status.Value);
+                if (filter.Priority.HasValue)
+                    query = query.Where(i => i.Priority == filter.Priority.Value);
+                if (filter.AssignedToUserId.HasValue)
+                    query = query.Where(i => i.AssignedToUserId == filter.AssignedToUserId.Value);
+                if (filter.CustomerId.HasValue)
+                    query = query.Where(i => i.CustomerId == filter.CustomerId.Value);
+                if (filter.BallInCourt.HasValue)
+                    query = query.Where(i => i.BallInCourt == filter.BallInCourt.Value);
+
+                if (!string.IsNullOrWhiteSpace(filter.SearchText))
+                {
+                    var ilikePattern = $"%{filter.SearchText.Trim()}%";
+                    query = query.Where(i =>
+                        EF.Functions.ILike(i.CallerName, ilikePattern) ||
+                        EF.Functions.ILike(i.CallerPhone, ilikePattern) ||
+                        EF.Functions.ILike(i.CustomerName, ilikePattern) ||
+                        EF.Functions.ILike(i.Subject, ilikePattern) ||
+                        EF.Functions.ILike(i.Summary, ilikePattern) ||
+                        EF.Functions.ILike(i.InteractionNumber, ilikePattern));
+                }
+
+                var rawPage = await query.ToKeysetPageByDateAndIdAsync(
+                    i => i.CreatedDate,
+                    i => i.Id,
+                    afterCursor,
+                    pageSize,
+                    descending: true,
+                    cancellationToken: cancellationToken);
+
+                var dtos = rawPage.Items.Select(MapToDto).ToList();
+                return Result.Success(new KeysetDatePageResult<CustomerInteractionDto>(
+                    dtos,
+                    rawPage.NextCursor,
+                    rawPage.HasMore,
+                    rawPage.TotalCount));
+            }
+            catch (Exception ex)
+            {
+                Trace.TraceError($"Müşteri etkileşimleri keyset sayfalanırken hata oluştu: {ex}");
+                return Result.Failure<KeysetDatePageResult<CustomerInteractionDto>>($"Etkileşim keyset sorgusu başarısız: {ex.Message}");
+            }
         }
 
         public async Task<Result<List<CustomerPhoneMatchResultDto>>> SearchByPhoneAsync(
@@ -260,7 +343,7 @@ namespace KamatekCrm.Infrastructure.Services
                                 CallerPhone = job.Customer?.PhoneNumber ?? string.Empty,
                                 AssignedToUserId = assignedToId,
                                 AssignedToUsername = job.AssignedTechnician,
-                                Subject = $"⚠️ SLA İHLALİ: {job.JobCategory} - {job.Description}",
+                                Subject = $"SLA İHLALİ: {job.JobCategory} - {job.Description}",
                                 Summary = $"İş Emri #{job.Id}. Hedef SLA süresi {job.SlaDeadline:dd.MM.yyyy HH:mm} tarihinde aşıldı ({hours} saat gecikme).",
                                 ManagerNotes = "SLA ihlali yönetici müdahalesi gerektiriyor.",
                                 Priority = InteractionPriority.Critical,
@@ -288,7 +371,7 @@ namespace KamatekCrm.Infrastructure.Services
                                 CallerPhone = job.Customer?.PhoneNumber ?? string.Empty,
                                 AssignedToUserId = assignedToId,
                                 AssignedToUsername = job.AssignedTechnician,
-                                Subject = $"⏱️ SLA KRİTİK: {job.JobCategory} - {job.Description}",
+                                Subject = $"SLA KRİTİK: {job.JobCategory} - {job.Description}",
                                 Summary = $"İş Emri #{job.Id} için SLA bitimine {remainHours} saat kaldı.",
                                 Priority = InteractionPriority.Critical,
                                 PriorityLevel = "Critical",
@@ -319,7 +402,7 @@ namespace KamatekCrm.Infrastructure.Services
                             CallerPhone = job.Customer?.PhoneNumber ?? string.Empty,
                             AssignedToUserId = assignedToId,
                             AssignedToUsername = job.AssignedTechnician,
-                            Subject = $"📅 Bugünkü Saha Randevusu: {job.Customer?.FullName}",
+                            Subject = $"Bugünkü Saha Randevusu: {job.Customer?.FullName}",
                             Summary = $"İş Emri #{job.Id}. Planlanan Saat: {job.ScheduledDate:HH:mm}. {job.Description}",
                             Priority = InteractionPriority.High,
                             PriorityLevel = "High",
@@ -345,7 +428,7 @@ namespace KamatekCrm.Infrastructure.Services
                             CallerPhone = job.Customer?.PhoneNumber ?? string.Empty,
                             AssignedToUserId = assignedToId,
                             AssignedToUsername = job.AssignedTechnician,
-                            Subject = $"⚠️ Gecikmiş Saha Randevusu: {job.Customer?.FullName}",
+                            Subject = $"Gecikmiş Saha Randevusu: {job.Customer?.FullName}",
                             Summary = $"İş Emri #{job.Id}. Planlanan tarih: {job.ScheduledDate:dd.MM.yyyy}. Randevu gerçekleştirilemedi.",
                             Priority = InteractionPriority.Critical,
                             PriorityLevel = "Critical",
@@ -382,7 +465,7 @@ namespace KamatekCrm.Infrastructure.Services
                     CustomerName = sp.Customer?.FullName ?? "Müşteri",
                     CallerName = sp.Customer?.FullName ?? "Müşteri",
                     CallerPhone = sp.Customer?.PhoneNumber ?? string.Empty,
-                    Subject = $"📄 Onay Bekleyen Fırsat: {sp.Title}",
+                    Subject = $"Onay Bekleyen Fırsat: {sp.Title}",
                     Summary = $"{sp.Customer?.FullName} için {sp.CreatedDate:dd.MM.yyyy} tarihinde oluşturulan teklif {days} gündür onay bekliyor.",
                     Priority = InteractionPriority.Normal,
                     PriorityLevel = "Normal",
@@ -633,13 +716,21 @@ namespace KamatekCrm.Infrastructure.Services
 
             string priorityLevel = score >= 120 ? "Critical" : (score >= 60 ? "High" : "Normal");
 
-            var threadEntries = !string.IsNullOrWhiteSpace(entity.EntriesJson) && entity.EntriesJson != "[]"
-                ? JsonSerializer.Deserialize<List<InteractionThreadEntry>>(entity.EntriesJson) ?? new List<InteractionThreadEntry>()
-                : new List<InteractionThreadEntry>();
+            var threadEntries = SafeDeserializeList<InteractionThreadEntry>(entity.EntriesJson);
 
-            var checklist = !string.IsNullOrWhiteSpace(entity.ChecklistJson) && entity.ChecklistJson != "[]"
-                ? JsonSerializer.Deserialize<List<InteractionChecklistItem>>(entity.ChecklistJson) ?? new List<InteractionChecklistItem>()
-                : new List<InteractionChecklistItem>();
+            foreach (var entry in threadEntries)
+            {
+                if (!string.IsNullOrEmpty(entry.Content))
+                {
+                    entry.Content = entry.Content
+                        .Replace("★ PATRON TALİMATI:", "[YÖNETİCİ TALİMATI]")
+                        .Replace("★ Vaka yönetici / patron incelemesine ve kararına sevk edildi.", "Vaka yönetici incelemesine ve kararına sevk edildi.")
+                        .Replace("Top durumu güncellendi:", "Sorumluluk durumu güncellendi:")
+                        .TrimStart('★', ' ');
+                }
+            }
+
+            var checklist = SafeDeserializeList<InteractionChecklistItem>(entity.ChecklistJson);
 
             return new CustomerInteractionDto
             {

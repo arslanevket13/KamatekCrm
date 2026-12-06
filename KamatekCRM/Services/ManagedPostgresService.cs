@@ -57,6 +57,17 @@ namespace KamatekCrm.Services
 
         public string? ResolveBinDirectory()
         {
+#if DEBUG
+            // Debug modda bin\Debug\...\PostgresRuntime dosyalarının VS Clean/Rebuild sırasında
+            // MSB3061 ile kilitlenmemesi için önce proje klasöründeki PostgresRuntime\bin tercih edilir.
+            var debugParentBin = ProbeParentProjectRuntimeBin(AppContext.BaseDirectory);
+            if (debugParentBin is not null)
+            {
+                Log.Information("Yerel PostgreSQL runtime dizini seçildi (Debug Proje Dizini): {BinDir}", debugParentBin);
+                return debugParentBin;
+            }
+#endif
+            // (1) Çıktı dizinindeki gömülü PostgresRuntime\bin
             var embeddedBin = Path.Combine(AppContext.BaseDirectory, "PostgresRuntime", "bin");
             if (HasRequiredBinaries(embeddedBin))
             {
@@ -64,6 +75,15 @@ namespace KamatekCrm.Services
                 return embeddedBin;
             }
 
+            // (2) Üst proje/çözüm klasöründeki PostgresRuntime\bin
+            var devFallbackBin = ProbeParentProjectRuntimeBin(AppContext.BaseDirectory);
+            if (devFallbackBin is not null)
+            {
+                Log.Information("Yerel PostgreSQL runtime dizini seçildi (Proje/Çözüm Üst Dizini): {BinDir}", devFallbackBin);
+                return devFallbackBin;
+            }
+
+            // (3) C:\Program Files\PostgreSQL\*\bin (ve x86)
             var programFilesRoots = new[]
             {
                 Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
@@ -95,6 +115,88 @@ namespace KamatekCrm.Services
                 {
                     Log.Debug(ex, "Sistem PostgreSQL dizini taranırken hata oluştu: {Path}", pgBase);
                 }
+            }
+
+            // (4) Sistem PATH (where initdb.exe + PATH dizinleri)
+            var pathBin = ProbeSystemPathForInitDb();
+            if (pathBin is not null)
+            {
+                Log.Information("Yerel PostgreSQL runtime dizini seçildi (PATH): {BinDir}", pathBin);
+                return pathBin;
+            }
+
+            return null;
+        }
+
+        private static string? ProbeParentProjectRuntimeBin(string startDirectory)
+        {
+            try
+            {
+                var current = new DirectoryInfo(startDirectory);
+                for (int depth = 0; depth < 6 && current is not null; depth++)
+                {
+                    var directBin = Path.Combine(current.FullName, "PostgresRuntime", "bin");
+                    if (HasRequiredBinaries(directBin))
+                        return directBin;
+
+                    var nestedProjectBin = Path.Combine(current.FullName, "KamatekCRM", "PostgresRuntime", "bin");
+                    if (HasRequiredBinaries(nestedProjectBin))
+                        return nestedProjectBin;
+
+                    current = current.Parent;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "Üst proje dizinlerinde PostgresRuntime araması sırasında hata oluştu.");
+            }
+
+            return null;
+        }
+
+        private static string? ProbeSystemPathForInitDb()
+        {
+            try
+            {
+                var envPath = Environment.GetEnvironmentVariable("PATH");
+                if (!string.IsNullOrWhiteSpace(envPath))
+                {
+                    foreach (var entry in envPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        var trimmed = entry.Trim('"');
+                        if (!string.IsNullOrWhiteSpace(trimmed) && HasRequiredBinaries(trimmed))
+                            return trimmed;
+                    }
+                }
+
+                using var proc = new Process
+                {
+                    StartInfo = new ProcessStartInfo
+                    {
+                        FileName = "where.exe",
+                        Arguments = "initdb.exe",
+                        RedirectStandardOutput = true,
+                        RedirectStandardError = true,
+                        UseShellExecute = false,
+                        CreateNoWindow = true
+                    }
+                };
+
+                if (proc.Start())
+                {
+                    var output = proc.StandardOutput.ReadToEnd();
+                    proc.WaitForExit(3000);
+                    foreach (var line in output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                    {
+                        var dir = Path.GetDirectoryName(line);
+                        if (!string.IsNullOrWhiteSpace(dir) && HasRequiredBinaries(dir))
+                            return dir;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Debug(ex, "PATH üzerinden initdb.exe araması sırasında hata oluştu.");
             }
 
             return null;

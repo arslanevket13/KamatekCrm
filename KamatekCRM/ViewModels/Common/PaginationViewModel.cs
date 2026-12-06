@@ -24,6 +24,8 @@ namespace KamatekCrm.ViewModels.Common
                 {
                     OnPropertyChanged(nameof(HasNextPage));
                     OnPropertyChanged(nameof(HasPreviousPage));
+                    NextPageCommand.NotifyCanExecuteChanged();
+                    PreviousPageCommand.NotifyCanExecuteChanged();
                     if (!_suppressRefresh)
                     {
                         SafeRefreshDataAsync().SafeFireAndForget("PaginationViewModel.SafeRefreshDataAsync");
@@ -73,6 +75,8 @@ namespace KamatekCrm.ViewModels.Common
                 {
                     OnPropertyChanged(nameof(HasNextPage));
                     OnPropertyChanged(nameof(HasPreviousPage));
+                    NextPageCommand.NotifyCanExecuteChanged();
+                    PreviousPageCommand.NotifyCanExecuteChanged();
                 }
             }
         }
@@ -84,13 +88,13 @@ namespace KamatekCrm.ViewModels.Common
         {
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(HasNextPage))]
         protected void NextPage()
         {
             if (HasNextPage) CurrentPage++;
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(HasPreviousPage))]
         protected void PreviousPage()
         {
             if (HasPreviousPage) CurrentPage--;

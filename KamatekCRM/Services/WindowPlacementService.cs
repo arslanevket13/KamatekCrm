@@ -30,21 +30,33 @@ namespace KamatekCrm.Services
 
         private static Dictionary<string, WindowPlacementRecord>? _cache;
 
-        public static void Attach(Window window, string windowKey)
+        public static bool HasSavedPlacement(string windowKey)
+        {
+            if (string.IsNullOrWhiteSpace(windowKey)) return false;
+            var map = LoadAll();
+            return map.TryGetValue(windowKey, out var rec) && rec.Width >= 320 && rec.Height >= 240;
+        }
+
+        public static void Attach(Window window, string windowKey, Action<bool>? onRestored = null)
         {
             if (window is null || string.IsNullOrWhiteSpace(windowKey)) return;
 
-            window.SourceInitialized += (_, _) => Restore(window, windowKey);
+            window.SourceInitialized += (_, _) =>
+            {
+                bool wasRestored = Restore(window, windowKey);
+                onRestored?.Invoke(wasRestored);
+            };
             window.Closing += (_, _) => Save(window, windowKey);
         }
 
-        public static void Restore(Window window, string windowKey)
+        public static bool Restore(Window window, string windowKey)
         {
             try
             {
                 var map = LoadAll();
-                if (!map.TryGetValue(windowKey, out var rec)) return;
+                if (!map.TryGetValue(windowKey, out var rec)) return false;
 
+                bool wasRestored = false;
                 if (rec.Width >= 320 && rec.Height >= 240)
                 {
                     window.WindowStartupLocation = WindowStartupLocation.Manual;
@@ -52,6 +64,7 @@ namespace KamatekCrm.Services
                     window.Top = rec.Top;
                     window.Width = rec.Width;
                     window.Height = rec.Height;
+                    wasRestored = true;
                 }
 
                 MonitorHelper.EnsureVisibleOnAnyMonitor(window);
@@ -60,10 +73,13 @@ namespace KamatekCrm.Services
                 {
                     window.WindowState = WindowState.Maximized;
                 }
+
+                return wasRestored;
             }
             catch (Exception ex)
             {
                 Serilog.Log.Warning(ex, "Pencere konumu geri yüklenemedi. Key={Key}", windowKey);
+                return false;
             }
         }
 

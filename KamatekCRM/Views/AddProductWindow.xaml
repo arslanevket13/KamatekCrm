@@ -8,6 +8,7 @@
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:converters="clr-namespace:KamatekCrm.Converters"
         xmlns:specs="clr-namespace:KamatekCrm.Shared.Models.Specs;assembly=KamatekCrm.Shared"
+        xmlns:components="clr-namespace:KamatekCrm.Components"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance Type=viewmodels:AddProductViewModel, IsDesignTimeCreatable=False}"
         Title="{Binding WindowTitle}" 
@@ -16,7 +17,7 @@
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource PremiumWindowStyle}"
-        Background="{DynamicResource SurfacePageBrush}">
+        Background="{DynamicResource DsCanvasBrush}">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
@@ -131,8 +132,8 @@
                     <ui:SymbolIcon Symbol="Box24" FontSize="20" Foreground="{DynamicResource TextOnPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Border>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="{Binding WindowTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                    <TextBlock Text="Stok kartı bilgilerini ve dinamik teknik parametreleri yönetin" FontSize="13" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                    <TextBlock Text="{Binding WindowTitle}" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                    <TextBlock Text="Stok kartı bilgilerini ve dinamik teknik parametreleri yönetin" FontSize="13" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
                 </StackPanel>
             </StackPanel>
         </DockPanel>
@@ -187,14 +188,14 @@
 
                                 <!-- SKU + Barkod Önizleme & Etiket Yazdır -->
                                 <Border Grid.Column="0" Grid.ColumnSpan="3" Grid.Row="1"
-                                        Background="{DynamicResource SurfaceSubtleBrush}"
-                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        Background="{DynamicResource DsCanvasBrush}"
+                                        BorderBrush="{DynamicResource DsDividerBrush}"
                                         BorderThickness="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,16">
                                     <DockPanel>
                                         <ui:Button DockPanel.Dock="Right" Content="Etiket Yazdır" Icon="{ui:SymbolIcon Print24}"
                                                    Command="{Binding PrintBarcodeLabelCommand}" Appearance="Secondary" Height="32" Padding="12,0"/>
                                         <TextBlock Text="{Binding SkuBarcodePreview}"
-                                                   Foreground="{DynamicResource ThemeTextSecondary}"
+                                                   Foreground="{DynamicResource DsTextSecondaryBrush}"
                                                    FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"
                                                    TextTrimming="CharacterEllipsis" Margin="0,0,12,0"/>
                                     </DockPanel>
@@ -245,7 +246,7 @@
                         <Border Style="{DynamicResource CardPanel}" Padding="20">
                             <StackPanel>
                                 <DockPanel Margin="0,0,0,16">
-                                    <TextBlock Text="Fiyatlandırma &amp; Marj Analizi" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}"/>
+                                    <TextBlock Text="Fiyatlandırma &amp; Marj Analizi" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
                                     <!-- Dynamic Profit Badge -->
                                     <Border DockPanel.Dock="Right" Background="{Binding ProfitColor}" CornerRadius="12" Padding="12,4" HorizontalAlignment="Right">
                                         <TextBlock Text="{Binding ProfitMarginDisplay}" Foreground="{DynamicResource TextOnPrimaryBrush}" FontWeight="Bold" FontSize="12"/>
@@ -327,7 +328,7 @@
                         <!-- Stok Kartı -->
                         <Border Style="{DynamicResource CardPanel}" Padding="20">
                             <StackPanel>
-                                <TextBlock Text="Stok Durumu" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" Margin="0,0,0,16"/>
+                                <TextBlock Text="Stok Durumu" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,16"/>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/>
@@ -347,7 +348,7 @@
                                         <TextBox Text="{Binding CurrentTotalStock, Mode=OneWay}" 
                                                  Style="{DynamicResource ModernTextBox}"
                                                  IsReadOnly="True" FontWeight="Bold"
-                                                 Background="{DynamicResource SurfacePageBrush}"/>
+                                                 Background="{DynamicResource DsCanvasBrush}"/>
                                     </StackPanel>
 
                                     <!-- Stok Düzeltme (Sadece Edit modunda) -->
@@ -371,7 +372,7 @@
                         <!-- Fotoğraf Yükleme Dropzone -->
                         <Border Style="{DynamicResource CardPanel}" Padding="20">
                             <StackPanel>
-                                <TextBlock Text="Ürün Görseli" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" Margin="0,0,0,12"/>
+                                <TextBlock Text="Ürün Görseli" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,12"/>
                                 
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -381,7 +382,7 @@
 
                                     <!-- Preview Image Frame -->
                                     <Border Grid.Column="0" Width="120" Height="120" CornerRadius="12"
-                                            Background="{DynamicResource SurfacePageBrush}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1"
+                                            Background="{DynamicResource DsCanvasBrush}" BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1"
                                             HorizontalAlignment="Left" ClipToBounds="True">
                                         <Grid>
                                             <ui:SymbolIcon Symbol="Image24" FontSize="36" Opacity="0.3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -392,7 +393,7 @@
                                     <!-- Controls -->
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center">
                                         <TextBlock Text="Ürün görseli ekleyerek tekliflerde ve aramalarda kolay bulunmasını sağlayın."
-                                                   Foreground="{DynamicResource ThemeTextSecondary}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
+                                                   Foreground="{DynamicResource DsTextSecondaryBrush}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,12"/>
                                         <StackPanel Orientation="Horizontal">
                                             <ui:Button Content="Fotoğraf Seç" Icon="{ui:SymbolIcon Folder24}" Command="{Binding BrowseImageCommand}"
                                                        Appearance="Primary" Height="36" Margin="0,0,8,0"/>
@@ -407,13 +408,14 @@
                         <!-- Dinamik Teknik Özellikler -->
                         <Border Style="{DynamicResource CardPanel}" Padding="20">
                             <StackPanel>
-                                <TextBlock Text="Teknik Özellikler (Kategoriye Özel)" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource ThemeTextPrimary}" Margin="0,0,0,12"/>
+                                <TextBlock Text="Teknik Özellikler (Kategoriye Özel)" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,12"/>
                                 <ContentControl Content="{Binding CurrentSpecs}"/>
                                 
                                 <StackPanel Margin="0,12,0,0">
                                     <Label Content="Notlar / Özel Belirteçler" Style="{StaticResource ModernLabel}"/>
-                                    <TextBox Text="{Binding CurrentSpecs.Notes, UpdateSourceTrigger=PropertyChanged}" 
-                                             Style="{DynamicResource ModernTextBox}" AcceptsReturn="True" TextWrapping="Wrap" Height="50"/>
+                                    <components:SmartNoteEditor Text="{Binding CurrentSpecs.Notes, UpdateSourceTrigger=PropertyChanged}"
+                                                               Placeholder="Bu kategoriye özel notlar ve belirteçler..."
+                                                               MaxAutoHeight="160"/>
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -422,8 +424,9 @@
                         <Border Style="{DynamicResource CardPanel}" Padding="20">
                             <StackPanel>
                                 <Label Content="Ürün Detaylı Açıklaması" Style="{StaticResource ModernLabel}" FontWeight="SemiBold"/>
-                                <TextBox Text="{Binding NewProduct.Description, UpdateSourceTrigger=PropertyChanged}" 
-                                         Style="{DynamicResource ModernTextBox}" AcceptsReturn="True" TextWrapping="Wrap" Height="70"/>
+                                <components:SmartNoteEditor Text="{Binding NewProduct.Description, UpdateSourceTrigger=PropertyChanged}"
+                                                           Placeholder="Ürünün teknik detayları, kullanım alanı ve açıklaması..."
+                                                           MaxAutoHeight="220"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>

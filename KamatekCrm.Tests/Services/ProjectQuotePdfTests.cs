@@ -36,7 +36,7 @@ public sealed class ProjectQuotePdfTests : IDisposable
             if (File.Exists(_tempPdfPath)) File.Delete(_tempPdfPath);
             if (File.Exists(_tempImagePath)) File.Delete(_tempImagePath);
         }
-        catch { }
+        catch (Exception ex) { System.Diagnostics.Debug.WriteLine($"Temp file cleanup warning: {ex.Message}"); }
     }
 
     private PdfService CreatePdfService()

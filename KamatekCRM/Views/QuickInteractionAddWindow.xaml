@@ -37,12 +37,12 @@
                     <StackPanel>
                         <TextBlock Text="HIZLI ŞABLON SEÇİN" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,8"/>
                         <WrapPanel>
-                            <ui:Button Content="💰 Fiyat İstedi" Command="{Binding SelectQuickTypeCommand}" CommandParameter="PriceQuote" Margin="0,0,6,6" Appearance="Secondary" Height="32"/>
-                            <ui:Button Content="📐 Keşif İstedi" Command="{Binding SelectQuickTypeCommand}" CommandParameter="Discovery" Margin="0,0,6,6" Appearance="Secondary" Height="32"/>
-                            <ui:Button Content="🔧 Servis Durumu" Command="{Binding SelectQuickTypeCommand}" CommandParameter="ServiceStatus" Margin="0,0,6,6" Appearance="Secondary" Height="32"/>
-                            <ui:Button Content="👑 Patronla Görüşecek" Command="{Binding SelectQuickTypeCommand}" CommandParameter="ManagerAgenda" Margin="0,0,6,6" Appearance="Secondary" Height="32"/>
-                            <ui:Button Content="⚠️ Şikâyet Var" Command="{Binding SelectQuickTypeCommand}" CommandParameter="Complaint" Margin="0,0,6,6" Appearance="Secondary" Height="32"/>
-                            <ui:Button Content="📞 Geri Aranacak" Command="{Binding SelectQuickTypeCommand}" CommandParameter="CallBack" Margin="0,0,0,6" Appearance="Secondary" Height="32"/>
+                            <ui:Button Content="Fiyat Teklifi" Icon="{ui:SymbolIcon DocumentTable24}" Command="{Binding SelectQuickTypeCommand}" CommandParameter="PriceQuote" Margin="0,0,6,6" Appearance="Secondary" Height="32" CornerRadius="5"/>
+                            <ui:Button Content="Keşif Talebi" Icon="{ui:SymbolIcon Wrench24}" Command="{Binding SelectQuickTypeCommand}" CommandParameter="Discovery" Margin="0,0,6,6" Appearance="Secondary" Height="32" CornerRadius="5"/>
+                            <ui:Button Content="Servis Durumu" Icon="{ui:SymbolIcon Alert24}" Command="{Binding SelectQuickTypeCommand}" CommandParameter="ServiceStatus" Margin="0,0,6,6" Appearance="Secondary" Height="32" CornerRadius="5"/>
+                            <ui:Button Content="Yönetici Görüşmesi" Icon="{ui:SymbolIcon PersonStar24}" Command="{Binding SelectQuickTypeCommand}" CommandParameter="ManagerAgenda" Margin="0,0,6,6" Appearance="Secondary" Height="32" CornerRadius="5"/>
+                            <ui:Button Content="Şikâyet" Icon="{ui:SymbolIcon Warning24}" Command="{Binding SelectQuickTypeCommand}" CommandParameter="Complaint" Margin="0,0,6,6" Appearance="Secondary" Height="32" CornerRadius="5"/>
+                            <ui:Button Content="Geri Arama" Icon="{ui:SymbolIcon Call24}" Command="{Binding SelectQuickTypeCommand}" CommandParameter="CallBack" Margin="0,0,0,6" Appearance="Secondary" Height="32" CornerRadius="5"/>
                         </WrapPanel>
                     </StackPanel>
                 </Border>

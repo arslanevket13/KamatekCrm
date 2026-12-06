@@ -20,6 +20,13 @@ namespace KamatekCrm.Infrastructure
             services.AddTransient<IServiceJobCommandService, ServiceJobCommandService>();
             services.AddTransient<IServiceJobReadService, ServiceJobReadService>();
             services.AddTransient<IWorkOrderIntelligenceService, WorkOrderIntelligenceService>();
+            services.AddTransient<ISavedViewService, SavedViewService>();
+            services.AddSingleton<IDomainEventBus, DomainEventBus>();
+            services.AddTransient<IActivityTimelineService, ActivityTimelineService>();
+            services.AddTransient<ISmartAlertEngine, SmartAlertEngine>();
+            services.AddTransient<IHandoverService, HandoverService>();
+            services.AddTransient<IFieldChaosService, FieldChaosService>();
+            services.AddTransient<ScaleBenchmarkSeeder>();
             services.AddTransient<IRetailTransactionService, RetailTransactionService>();
             services.AddTransient<IPurchasingCommandService, PurchasingCommandService>();
             services.AddTransient<IAuditTrailService, AuditTrailService>();

@@ -279,15 +279,22 @@ namespace KamatekCrm.ViewModels
                 // Belgeler & Fotoğraflar sekmesini aktif et (Tab Index = 5)
                 workspaceVm.ActiveTabIndex = 5;
 
-                var window = new WorkOrderWorkspaceWindow(workspaceVm)
-                {
-                    Owner = Application.Current?.MainWindow
-                };
-                window.ShowDialog();
+                var windowKey = $"WorkOrder:{job.Id}";
+                if (WorkstationWindowRegistry.TryActivate(windowKey)) return;
 
-                Refresh();
-                FilteredFieldJobs?.Refresh();
-                OnPropertyChanged(nameof(TotalCount));
+                var window = new WorkOrderWorkspaceWindow(workspaceVm);
+                WorkstationWindowRegistry.Register(windowKey, window);
+                window.Closed += (_, _) =>
+                {
+                    Refresh();
+                    FilteredFieldJobs?.Refresh();
+                    OnPropertyChanged(nameof(TotalCount));
+                };
+                window.Show();
+                if (Helpers.MonitorHelper.HasMultipleMonitors)
+                {
+                    Helpers.MonitorHelper.SendToNextMonitor(window, maximize: true);
+                }
             }
             catch (Exception ex)
             {
@@ -382,15 +389,22 @@ namespace KamatekCrm.ViewModels
 
                 if (!await workspaceVm.InitializeAsync()) return;
 
-                var window = new WorkOrderWorkspaceWindow(workspaceVm)
-                {
-                    Owner = Application.Current?.MainWindow
-                };
-                window.ShowDialog();
+                var windowKey = $"WorkOrder:{job.Id}";
+                if (WorkstationWindowRegistry.TryActivate(windowKey)) return;
 
-                Refresh();
-                FilteredFieldJobs?.Refresh();
-                OnPropertyChanged(nameof(TotalCount));
+                var window = new WorkOrderWorkspaceWindow(workspaceVm);
+                WorkstationWindowRegistry.Register(windowKey, window);
+                window.Closed += (_, _) =>
+                {
+                    Refresh();
+                    FilteredFieldJobs?.Refresh();
+                    OnPropertyChanged(nameof(TotalCount));
+                };
+                window.Show();
+                if (Helpers.MonitorHelper.HasMultipleMonitors)
+                {
+                    Helpers.MonitorHelper.SendToNextMonitor(window, maximize: true);
+                }
             }
             catch (Exception ex)
             {

@@ -126,6 +126,8 @@ namespace KamatekCrm.Infrastructure.Data
         public DbSet<WorkCategory> WorkCategories { get; set; }
         public DbSet<MaterialKit> MaterialKits { get; set; }
         public DbSet<MaterialKitItem> MaterialKitItems { get; set; }
+        public DbSet<KamatekCrm.Shared.Models.Common.SavedView> SavedViews { get; set; }
+        public DbSet<KamatekCrm.Shared.Models.Common.ActivityTimelineEntry> ActivityTimelineEntries { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -727,6 +729,27 @@ namespace KamatekCrm.Infrastructure.Data
                       .OnDelete(DeleteBehavior.SetNull);
                 entity.HasIndex(e => e.ServiceJobId);
                 entity.HasIndex(e => e.DueDateUtc);
+            });
+
+            modelBuilder.Entity<KamatekCrm.Shared.Models.Common.SavedView>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.ModuleKey).IsRequired().HasMaxLength(80);
+                entity.Property(e => e.Name).IsRequired().HasMaxLength(120);
+                entity.Property(e => e.FilterJson).HasColumnType("jsonb");
+                entity.Property(e => e.ColumnsJson).HasColumnType("jsonb");
+                entity.HasIndex(e => e.ModuleKey);
+            });
+
+            modelBuilder.Entity<KamatekCrm.Shared.Models.Common.ActivityTimelineEntry>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.EntityType).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.ActorUsername).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.ActionType).IsRequired().HasMaxLength(64);
+                entity.Property(e => e.Summary).IsRequired().HasMaxLength(1000);
+                entity.Property(e => e.RevisionDiffJson).HasColumnType("jsonb");
+                entity.HasIndex(e => new { e.EntityType, e.EntityId, e.OccurredAtUtc });
             });
         }
 

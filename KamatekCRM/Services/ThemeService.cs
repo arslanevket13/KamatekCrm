@@ -51,6 +51,17 @@ namespace KamatekCrm.Services
         }
 
         /// <summary>
+        /// Mevcut temadan bir sonraki temaya (PremiumLight → MidnightDark → Glassmorphism → PremiumLight) geçer.
+        /// </summary>
+        public static string CycleNextTheme()
+        {
+            var currentIndex = Array.IndexOf(AvailableThemes, CurrentThemeName);
+            var nextTheme = AvailableThemes[(currentIndex + 1) % AvailableThemes.Length];
+            ChangeTheme(nextTheme);
+            return nextTheme;
+        }
+
+        /// <summary>
         /// Çalışma zamanında (runtime) yalnızca aktif tema sözlüğünü değiştirir.
         /// </summary>
         /// <param name="themeName">PremiumLight, MidnightDark, Glassmorphism</param>

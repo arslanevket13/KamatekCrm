@@ -6,7 +6,7 @@
              xmlns:views="clr-namespace:KamatekCrm.Views"
              xmlns:converters="clr-namespace:KamatekCrm.Converters"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             ShutdownMode="OnMainWindowClose">
+             ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -28,6 +28,15 @@
                 <ResourceDictionary Source="Resources/Styles/GlobalControls.xaml"/>
                 <ResourceDictionary Source="Resources/Styles.xaml"/>
                 <ResourceDictionary Source="Resources/ComponentStyles.xaml"/>
+
+                <!-- 4B. CENTRAL DESIGN SYSTEM v2 (High-Contrast Tokens, Typography, Forms, MicroKpiChip, Workspace) -->
+                <ResourceDictionary Source="Resources/DesignSystem/DesignTokens.xaml"/>
+                <ResourceDictionary Source="Resources/DesignSystem/Typography.xaml"/>
+                <ResourceDictionary Source="Resources/DesignSystem/FormControls.xaml"/>
+                <ResourceDictionary Source="Resources/DesignSystem/MicroKpiChip.xaml"/>
+                <ResourceDictionary Source="Resources/DesignSystem/InspectorDrawer.xaml"/>
+                <ResourceDictionary Source="Resources/DesignSystem/SmartDataWorkspace.xaml"/>
+                <ResourceDictionary Source="Resources/DesignSystem/TimelineFeedControl.xaml"/>
 
                 <!-- 5. ANIMATIONS -->
                 <ResourceDictionary Source="Resources/Animations.xaml"/>
@@ -139,6 +148,42 @@
 
             <DataTemplate DataType="{x:Type vm:QuotationViewModel}">
                 <views:QuotationView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:NewServiceJobTabViewModel}">
+                <views:NewServiceJobView DataContext="{Binding Inner}" Tag="{Binding}"/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:AddProductViewModel}">
+                <views:AddProductView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:CustomerAddViewModel}">
+                <views:CustomerAddView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:QuickInteractionAddViewModel}">
+                <views:QuickInteractionAddView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:WorkOrderWorkspaceViewModel}">
+                <views:WorkOrderWorkspaceView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:ProjectQuoteEditorViewModel}">
+                <views:ProjectQuoteEditorView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:WorkOrderQuotationViewModel}">
+                <views:WorkOrderQuotationView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:SchedulePlanningViewModel}">
+                <views:SchedulePlanningView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:StaffHandoverViewModel}">
+                <views:StaffHandoverView/>
             </DataTemplate>
 
             <!-- Global Converters -->

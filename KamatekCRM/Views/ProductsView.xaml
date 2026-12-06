@@ -8,10 +8,11 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:converters="clr-namespace:KamatekCrm.Converters"
              xmlns:components="clr-namespace:KamatekCrm.Components"
+             xmlns:helpers="clr-namespace:KamatekCrm.Helpers"
              mc:Ignorable="d" 
              d:DataContext="{d:DesignInstance Type=viewmodels:ProductViewModel, IsDesignTimeCreatable=False}"
              d:DesignHeight="750" d:DesignWidth="1100"
-             Background="{DynamicResource SurfacePageBrush}">
+             Background="{DynamicResource DsCanvasBrush}">
 
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
@@ -88,8 +89,8 @@
                         <ui:SymbolIcon Symbol="Box24" FontSize="18" Foreground="{DynamicResource StatusInfoFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Toplam Çeşit" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                        <TextBlock Text="{Binding TotalProductCount}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}"/>
+                        <TextBlock Text="Toplam Çeşit" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                        <TextBlock Text="{Binding TotalProductCount}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -101,12 +102,12 @@
                         <ui:SymbolIcon Symbol="GroupList24" FontSize="18" Foreground="{DynamicResource ThemePrimary}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Toplam Stok (Adet)" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                        <TextBlock Text="Toplam Stok (Adet)" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="{Binding TotalStockQuantityCount}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                            <TextBlock Text=" Adet" FontSize="11" VerticalAlignment="Bottom" Margin="4,0,0,2" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                            <TextBlock Text="{Binding TotalStockQuantityCount}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                            <TextBlock Text=" Adet" FontSize="11" VerticalAlignment="Bottom" Margin="4,0,0,2" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
                         </StackPanel>
-                        <TextBlock FontSize="10" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,1,0,0">
+                        <TextBlock FontSize="10" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,1,0,0">
                             <Run Text="Metre: "/>
                             <Run Text="{Binding TotalMetersInStock, Mode=OneWay}" FontWeight="SemiBold"/>
                             <Run Text="m  •  Kg: "/>
@@ -124,7 +125,7 @@
                         <ui:SymbolIcon Symbol="Warning24" FontSize="18" Foreground="{DynamicResource StatusErrorFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Kritik Stok (≤5)" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                        <TextBlock Text="Kritik Stok (≤5)" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
                         <TextBlock Text="{Binding LowStockCount}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource StatusErrorFg}"/>
                     </StackPanel>
                 </DockPanel>
@@ -137,7 +138,7 @@
                         <ui:SymbolIcon Symbol="Money24" FontSize="18" Foreground="{DynamicResource StatusSuccessFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Toplam Envanter Değeri" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                        <TextBlock Text="Toplam Envanter Değeri" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
                         <TextBlock Text="{Binding TotalInventoryValueDisplay}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource StatusSuccessFg}"/>
                     </StackPanel>
                 </DockPanel>
@@ -189,7 +190,7 @@
         </Border>
 
         <!-- ════════ ROW 3: PRODUCT DATAGRID ════════ -->
-        <Border Grid.Row="3" CornerRadius="8" Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1" Padding="0" Margin="0">
+        <Border Grid.Row="3" CornerRadius="8" Background="{DynamicResource DsSurfaceBrush}" BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" Padding="0" Margin="0">
             <Grid Margin="12">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="*"/>
@@ -208,6 +209,7 @@
                           VirtualizingPanel.IsVirtualizing="True"
                           VirtualizingPanel.VirtualizationMode="Recycling"
                           ScrollViewer.CanContentScroll="True"
+                          helpers:PersistentDataGridColumnsBehavior.GridKey="ProductsGrid"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Auto"
                           RowHeight="48"
@@ -226,7 +228,7 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <Border Width="40" Height="40" CornerRadius="8"
-                                            Background="{DynamicResource SurfacePageBrush}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1" HorizontalAlignment="Center"
+                                            Background="{DynamicResource DsCanvasBrush}" BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" HorizontalAlignment="Center"
                                             ClipToBounds="True">
                                         <Grid>
                                             <ui:SymbolIcon Symbol="Box24" FontSize="20" Opacity="0.3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
@@ -247,8 +249,8 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding ProductName}" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                        <TextBlock Text="{Binding Brand.BrandName}" FontSize="11" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                                        <TextBlock Text="{Binding ProductName}" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding Brand.BrandName}" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
                                     </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>

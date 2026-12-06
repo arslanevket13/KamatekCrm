@@ -1,14 +1,15 @@
 <Window x:Class="KamatekCrm.Views.SchedulePlanningWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:components="clr-namespace:KamatekCrm.Components"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         Title="{Binding DialogTitle}"
-        Width="480" Height="460"
-        MinWidth="420" MinHeight="380"
+        Width="560" Height="580"
+        MinWidth="460" MinHeight="440"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource PremiumWindowStyle}"
-        Background="{DynamicResource SurfacePageBrush}">
+        Background="{DynamicResource DsCanvasBrush}">
 
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
@@ -77,11 +78,10 @@
                                   Height="36" Margin="0,0,0,12"/>
 
                         <!-- Notes -->
-                        <TextBlock Text="Planlama Notu (İsteğe Bağlı)" FontSize="11" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4"/>
-                        <TextBox Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
-                                 AcceptsReturn="True" TextWrapping="Wrap" MinHeight="58"
-                                 VerticalContentAlignment="Top" Padding="8,6"/>
+                        <TextBlock Text="Planlama Notu (İsteğe Bağlı)" Style="{StaticResource DsFieldLabel}"/>
+                        <components:SmartNoteEditor Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
+                                                    Placeholder="Montaj/keşif ekibine özel not..."
+                                                    MinHeight="58" MaxAutoHeight="150"/>
                     </StackPanel>
                 </Border>
 
@@ -106,6 +106,42 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Stock Shortage Alert Banner (SmartAlertEngine) -->
+                <Border Background="{DynamicResource DsDangerBgBrush}"
+                        BorderBrush="{DynamicResource DsDangerBorderBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,8"
+                        Visibility="{Binding HasStockShortage, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon Symbol="BoxDismiss24" FontSize="15" Foreground="{DynamicResource DsDangerBrush}" Margin="0,0,6,0"/>
+                        <TextBlock Text="{Binding StockShortageWarning}" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource DsDangerBrush}" TextWrapping="Wrap"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Tek Tıkla Kaos Yönetimi -->
+                <Border Background="{DynamicResource DsSurfaceBrush}"
+                        BorderBrush="{DynamicResource DsDividerBrush}"
+                        BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,8">
+                    <StackPanel>
+                        <TextBlock Text="TEK TIKLA KAOS YÖNETİMİ (SAHA İSTİSNALARI)" FontSize="10.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
+                        <WrapPanel>
+                            <ui:Button Content="Müşteri Evde Yok / Ertele" Icon="{ui:SymbolIcon ClockAlarm20}"
+                                       Command="{Binding ReportCustomerAbsentCommand}" Appearance="Secondary"
+                                       Height="30" Padding="8,0" Margin="0,0,6,6" FontSize="11" Cursor="Hand"/>
+                            <ui:Button Content="Eksik/Yanlış Malzeme" Icon="{ui:SymbolIcon BoxDismiss20}"
+                                       Command="{Binding ReportMissingMaterialCommand}" Appearance="Secondary"
+                                       Height="30" Padding="8,0" Margin="0,0,6,6" FontSize="11" Cursor="Hand"/>
+                            <ui:Button Content="Müşteri Caydı (İptal)" Icon="{ui:SymbolIcon DismissCircle20}"
+                                       Command="{Binding ReportCustomerCancelledCommand}" Appearance="Danger"
+                                       Height="30" Padding="8,0" Margin="0,0,6,6" FontSize="11" Cursor="Hand"/>
+                            <ui:Button Content="Ekibe Devret" Icon="{ui:SymbolIcon PeopleSwap20}"
+                                       Command="{Binding ReassignToTeamCommand}" Appearance="Secondary"
+                                       Height="30" Padding="8,0" Margin="0,0,0,6" FontSize="11" Cursor="Hand"/>
+                        </WrapPanel>
                     </StackPanel>
                 </Border>
 

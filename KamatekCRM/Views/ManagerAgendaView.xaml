@@ -33,8 +33,8 @@
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <ui:SymbolIcon Symbol="PersonStar24" FontSize="24" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="Yönetici Gündemi &amp; Patron Kokpiti" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                        <TextBlock Text="Karar &amp; Müdahale Merkezi — Geciken sözler, SLA ihlalleri, onay bekleyenler ve patron talimatları"
+                        <TextBlock Text="Yönetici Gündemi" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                        <TextBlock Text="Karar ve Müdahale Merkezi — Geciken takipler, SLA ihlalleri ve onay bekleyen vakalar"
                                    FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
                     </StackPanel>
                 </StackPanel>
@@ -83,17 +83,50 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
-                            <TextBlock Text="{Binding OverdueCount}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource StatusErrorFg}" Margin="0,0,8,0"/>
-                            <ui:SymbolIcon Symbol="Warning24" FontSize="18" Foreground="{DynamicResource StatusErrorFg}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding OverdueCount}" FontSize="22" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Margin="0,0,8,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasOverdueItems}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <ui:SymbolIcon Symbol="Warning24" FontSize="18" VerticalAlignment="Center">
+                                <ui:SymbolIcon.Style>
+                                    <Style TargetType="ui:SymbolIcon">
+                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasOverdueItems}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:SymbolIcon.Style>
+                            </ui:SymbolIcon>
                         </StackPanel>
                         <StackPanel Grid.Row="1">
-                            <TextBlock Text="GECİKEN SÖZLER &amp; SLA" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource StatusErrorFg}"/>
+                            <TextBlock Text="GECİKEN SÖZLER &amp; SLA" FontSize="11" FontWeight="Bold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasOverdueItems}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <TextBlock Text="Müdahale gerektirenler" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         </StackPanel>
                     </Grid>
                 </Border>
 
-                <!-- KART 2: Patron Kararı Bekleyenler (Altın / Accent Vurgu) -->
+                <!-- KART 2: Yönetici Kararı Bekleyenler (Accent Vurgu) -->
                 <Border Grid.Column="2" Background="{DynamicResource CardBackground}" BorderBrush="{DynamicResource BorderBrush}"
                         BorderThickness="1" CornerRadius="8" Padding="12,10" Cursor="Hand">
                     <Border.Style>
@@ -117,12 +150,12 @@
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
                         <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,4">
-                            <TextBlock Text="{Binding ManagerDecisionCount}" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
-                            <ui:SymbolIcon Symbol="Star24" FontSize="18" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{Binding ManagerDecisionCount}" FontSize="22" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
+                            <ui:SymbolIcon Symbol="PersonStar24" FontSize="18" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
                         </StackPanel>
                         <StackPanel Grid.Row="1">
-                            <TextBlock Text="PATRON KARARI BEKLEYEN" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
-                            <TextBlock Text="Top patronda olan vakalar" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            <TextBlock Text="YÖNETİCİ KARARI BEKLEYEN" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}"/>
+                            <TextBlock Text="Onay ve yönlendirme bekleyen vakalar" FontSize="10" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -226,7 +259,47 @@
         <!-- ============================================================ -->
         <Border Grid.Row="1" Background="{DynamicResource CardBackground}" BorderBrush="{DynamicResource BorderBrush}"
                 BorderThickness="1" CornerRadius="8" Padding="10,6" Margin="0,0,0,10">
-            <Grid>
+            <StackPanel>
+                <!-- S5: Kompakt Personel İş Yükü & Darboğaz Filtre Şeridi -->
+                <DockPanel Margin="0,0,0,6" Visibility="{Binding HasStaffWorkload, Converter={StaticResource BoolToVis}}">
+                    <TextBlock DockPanel.Dock="Left" Text="İş Yükü:" FontSize="10.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ItemsControl ItemsSource="{Binding StaffWorkload}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal"/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:StaffWorkloadItemViewModel}">
+                                <Border Margin="0,0,6,2" CornerRadius="5" Padding="8,3" BorderThickness="1" Cursor="Hand">
+                                    <Border.InputBindings>
+                                        <MouseBinding Gesture="LeftClick" Command="{Binding DataContext.SelectStaffWorkloadCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                      CommandParameter="{Binding}"/>
+                                    </Border.InputBindings>
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="{DynamicResource SurfacePageBrush}"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasOverdue}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorFg}"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource AccentSubtleBgBrush}"/>
+                                                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding Label}" FontSize="10.5" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
+                <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>   <!-- Tüm Günler Butonu -->
                     <ColumnDefinition Width="*"/>      <!-- 7 Günlük Yatay Şerit -->
@@ -341,7 +414,8 @@
                     <ComboBox ItemsSource="{Binding Users}" DisplayMemberPath="AdSoyad"
                               SelectedItem="{Binding SelectedUser}" Width="210" Height="30" FontSize="11"/>
                 </StackPanel>
-            </Grid>
+                </Grid>
+            </StackPanel>
         </Border>
 
         <!-- ============================================================ -->
@@ -528,16 +602,32 @@
                                 <!-- Kaynağa Git Butonu -->
                                 <ui:Button Grid.Column="1" Content="Kaynağa Git" Icon="{ui:SymbolIcon Open24}"
                                            Command="{Binding NavigateToSourceCommand}" Appearance="Secondary"
-                                           Height="30" Padding="8,0" Cursor="Hand" VerticalAlignment="Top"/>
+                                           Height="30" Padding="8,0" CornerRadius="5" Cursor="Hand" VerticalAlignment="Top"/>
+                            </Grid>
+
+                            <!-- S5: Hızlı Yeniden Atama Şeridi -->
+                            <Grid Margin="0,4,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="Sorumlu:" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ComboBox Grid.Column="1" ItemsSource="{Binding Users}" DisplayMemberPath="AdSoyad"
+                                          SelectedItem="{Binding ReassignTargetUser}" Height="28" Margin="0,0,6,0"/>
+                                <ui:Button Grid.Column="2" Content="Yeniden Ata" Icon="{ui:SymbolIcon Person24}"
+                                           Command="{Binding ReassignSelectedItemCommand}" Appearance="Secondary"
+                                           Height="28" Padding="8,0" CornerRadius="5" Cursor="Hand"/>
                             </Grid>
                             <Separator Background="{DynamicResource BorderBrush}" Margin="0,2,0,4"/>
                         </StackPanel>
 
-                        <!-- ALT BÖLÜM: PATRON TALİMATI BIRAK & AKSİYONLAR -->
+                        <!-- ALT BÖLÜM: YÖNETİCİ TALİMATI & AKSİYONLAR -->
                         <Border DockPanel.Dock="Bottom" Background="{DynamicResource AccentSubtleBgBrush}"
                                 BorderBrush="{DynamicResource AccentBrush}" BorderThickness="1.5" CornerRadius="8" Padding="10" Margin="0,8,0,0">
                             <StackPanel>
-                                <TextBlock Text="★ PATRON TALİMATI BIRAK" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
+                                <TextBlock Text="YÖNETİCİ TALİMATI" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource AccentBrush}" Margin="0,0,0,6"/>
 
                                 <!-- Hızlı Talimat Şablonları Çipleri -->
                                 <WrapPanel Margin="0,0,0,6">
@@ -562,11 +652,11 @@
                                         <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <ui:TextBox Grid.Column="0" Text="{Binding InstructionText, UpdateSourceTrigger=PropertyChanged}"
-                                                PlaceholderText="Patron talimatınızı yazınız..."
+                                                PlaceholderText="Karar veya yönlendirme notunuzu yazın... (Ctrl+Enter)"
                                                 AcceptsReturn="True" Height="48" Margin="0,0,6,0"/>
-                                    <ui:Button Grid.Column="1" Content="★ Talimat Ver &amp; Topu Ekibe At" Icon="{ui:SymbolIcon Send24}"
+                                    <ui:Button Grid.Column="1" Content="Talimatı İlet ve Ekibe Devret" Icon="{ui:SymbolIcon Send24}"
                                                Command="{Binding SendManagerInstructionCommand}" Appearance="Primary"
-                                               Height="48" Padding="12,0" FontWeight="Bold" Cursor="Hand"/>
+                                               Height="48" Padding="12,0" FontWeight="Bold" CornerRadius="5" Cursor="Hand"/>
                                 </Grid>
 
                                 <!-- Alt Hızlı Karar Butonları: Onayla/Kapat + Ertele -->
@@ -580,7 +670,7 @@
                                     <!-- Vakayı Kapat / Onayla -->
                                     <ui:Button Grid.Column="0" Content="Onayla &amp; Kapat" Icon="{ui:SymbolIcon Checkmark24}"
                                                Command="{Binding CompleteItemCommand}" Appearance="Secondary"
-                                               Height="28" Padding="10,0" Cursor="Hand"/>
+                                               Height="28" Padding="10,0" CornerRadius="5" Cursor="Hand"/>
 
                                     <!-- Ertele Butonları -->
                                     <StackPanel Grid.Column="2" Orientation="Horizontal">
@@ -596,10 +686,10 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- ORTA BÖLÜM: ZAMAN ÇİZELGESİ (THREAD) GEÇMİŞİ -->
+                        <!-- ORTA BÖLÜM: VAKA ZAMAN ÇİZELGESİ GEÇMİŞİ -->
                         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel>
-                                <TextBlock Text="VAKA ZAMAN ÇİZELGESİ (THREAD)" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,6"/>
+                                <TextBlock Text="VAKA ZAMAN ÇİZELGESİ" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,6"/>
 
                                 <ItemsControl ItemsSource="{Binding SelectedAgendaItemThread}">
                                     <ItemsControl.ItemTemplate>

@@ -4,9 +4,17 @@
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              xmlns:converters="clr-namespace:KamatekCrm.Converters"
              xmlns:components="clr-namespace:KamatekCrm.Components"
-             Background="{DynamicResource SurfacePageBrush}">
+             xmlns:helpers="clr-namespace:KamatekCrm.Helpers"
+             Focusable="True"
+             Background="{DynamicResource DsCanvasBrush}">
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding NewQuoteCommand}"/>
+        <KeyBinding Key="R" Modifiers="Ctrl" Command="{Binding RefreshCommand}"/>
+    </UserControl.InputBindings>
 
     <UserControl.Resources>
+        <helpers:BindingProxy x:Key="VmProxy" Data="{Binding}"/>
         <converters:QuoteStatusTextConverter x:Key="StatusTextConverter"/>
         <converters:QuoteStatusColorConverter x:Key="StatusColorConverter"/>
         <converters:DateDisplayConverter x:Key="DateConverter"/>
@@ -54,129 +62,39 @@
             </StackPanel>
         </Grid>
 
-        <!-- ═══════════════ ROW 1: KPI CARDS ═══════════════ -->
-        <Grid Grid.Row="1" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="16"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- Toplam -->
-            <Border Grid.Column="0" Style="{DynamicResource CardPanel}" Padding="12,8" Cursor="Hand">
-                <Border.InputBindings>
-                    <MouseBinding MouseAction="LeftClick" Command="{Binding FilterAllCommand}"/>
-                </Border.InputBindings>
-                <DockPanel>
-                    <Border Width="42" Height="42" CornerRadius="10"
-                            Background="{DynamicResource StatusInfoBg}" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="DocumentBulletList24" FontSize="20"
-                                       Foreground="{DynamicResource StatusInfoFg}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Toplam Teklif" FontSize="12"
-                                   Foreground="{DynamicResource ThemeTextSecondary}"/>
-                        <TextBlock Text="{Binding TotalQuoteCount}" FontSize="20" FontWeight="Bold"
-                                   Foreground="{DynamicResource ThemeTextPrimary}"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-
-            <!-- Taslak -->
-            <Border Grid.Column="2" Style="{DynamicResource CardPanel}" Padding="12,8" Cursor="Hand">
-                <Border.InputBindings>
-                    <MouseBinding MouseAction="LeftClick" Command="{Binding FilterDraftCommand}"/>
-                </Border.InputBindings>
-                <DockPanel>
-                    <Border Width="42" Height="42" CornerRadius="10"
-                            Background="{DynamicResource ThemePrimaryMuted}" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="Edit24" FontSize="20"
-                                       Foreground="{DynamicResource ThemeTextSecondary}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Taslak" FontSize="12"
-                                   Foreground="{DynamicResource ThemeTextSecondary}"/>
-                        <TextBlock Text="{Binding DraftCount}" FontSize="20" FontWeight="Bold"
-                                   Foreground="{DynamicResource ThemeTextPrimary}"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-
-            <!-- Gönderildi -->
-            <Border Grid.Column="4" Style="{DynamicResource CardPanel}" Padding="12,8" Cursor="Hand">
-                <Border.InputBindings>
-                    <MouseBinding MouseAction="LeftClick" Command="{Binding FilterSentCommand}"/>
-                </Border.InputBindings>
-                <DockPanel>
-                    <Border Width="42" Height="42" CornerRadius="10"
-                            Background="{DynamicResource StatusInfoBg}" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="Send24" FontSize="20"
-                                       Foreground="{DynamicResource ThemePrimary}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Gönderildi" FontSize="12"
-                                   Foreground="{DynamicResource ThemeTextSecondary}"/>
-                        <TextBlock Text="{Binding SentCount}" FontSize="20" FontWeight="Bold"
-                                   Foreground="{DynamicResource ThemePrimary}"/>
-                        <TextBlock Text="{Binding TotalPendingAmountDisplay}" FontSize="10"
-                                   Foreground="{DynamicResource ThemePrimary}" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-
-            <!-- Onaylandı -->
-            <Border Grid.Column="6" Style="{DynamicResource CardPanel}" Padding="12,8" Cursor="Hand">
-                <Border.InputBindings>
-                    <MouseBinding MouseAction="LeftClick" Command="{Binding FilterApprovedCommand}"/>
-                </Border.InputBindings>
-                <DockPanel>
-                    <Border Width="42" Height="42" CornerRadius="10"
-                            Background="{DynamicResource StatusSuccessBg}" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="CheckmarkCircle24" FontSize="20"
-                                       Foreground="{DynamicResource StatusSuccessFg}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Onaylandı" FontSize="12"
-                                   Foreground="{DynamicResource ThemeTextSecondary}"/>
-                        <TextBlock Text="{Binding ApprovedCount}" FontSize="20" FontWeight="Bold"
-                                   Foreground="{DynamicResource StatusSuccessFg}"/>
-                        <TextBlock Text="{Binding TotalApprovedAmountDisplay}" FontSize="10"
-                                   Foreground="{DynamicResource StatusSuccessFg}" Margin="0,2,0,0"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-
-            <!-- Reddedildi -->
-            <Border Grid.Column="8" Style="{DynamicResource CardPanel}" Padding="12,8" Cursor="Hand">
-                <Border.InputBindings>
-                    <MouseBinding MouseAction="LeftClick" Command="{Binding FilterRejectedCommand}"/>
-                </Border.InputBindings>
-                <DockPanel>
-                    <Border Width="42" Height="42" CornerRadius="10"
-                            Background="{DynamicResource StatusErrorBg}" VerticalAlignment="Center">
-                        <ui:SymbolIcon Symbol="DismissCircle24" FontSize="20"
-                                       Foreground="{DynamicResource StatusErrorFg}"
-                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock Text="Reddedildi" FontSize="12"
-                                   Foreground="{DynamicResource ThemeTextSecondary}"/>
-                        <TextBlock Text="{Binding RejectedCount}" FontSize="20" FontWeight="Bold"
-                                   Foreground="{DynamicResource StatusErrorFg}"/>
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-        </Grid>
+        <!-- ═══════════════ ROW 1: ACTIONABLE MICRO KPI CHIPS ═══════════════ -->
+        <DockPanel Grid.Row="1" Margin="0,0,0,10">
+            <WrapPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                <components:MicroKpiChip IconGlyph="&#xE8A5;" Label="Toplam Teklif"
+                                         Count="{Binding TotalQuoteCount}" Tone="Neutral"
+                                         IsActive="{Binding IsAllActive}"
+                                         Command="{Binding FilterAllCommand}" Margin="0,0,8,4"/>
+                <components:MicroKpiChip IconGlyph="&#xE70F;" Label="Taslak"
+                                         Count="{Binding DraftCount}" Tone="Neutral"
+                                         IsActive="{Binding IsDraftActive}"
+                                         Command="{Binding FilterDraftCommand}" Margin="0,0,8,4"/>
+                <components:MicroKpiChip IconGlyph="&#xE724;" Label="Gönderildi"
+                                         Count="{Binding SentCount}" Tone="Accent"
+                                         IsActive="{Binding IsSentActive}"
+                                         Command="{Binding FilterSentCommand}" Margin="0,0,8,4"/>
+                <components:MicroKpiChip IconGlyph="&#xE73E;" Label="Onaylandı"
+                                         Count="{Binding ApprovedCount}" Tone="Success"
+                                         IsActive="{Binding IsApprovedActive}"
+                                         Command="{Binding FilterApprovedCommand}" Margin="0,0,8,4"/>
+                <components:MicroKpiChip IconGlyph="&#xE711;" Label="Reddedildi"
+                                         Count="{Binding RejectedCount}" Tone="Critical"
+                                         IsActive="{Binding IsRejectedActive}"
+                                         Command="{Binding FilterRejectedCommand}" Margin="0,0,8,4"/>
+            </WrapPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                <TextBlock Text="Bekleyen:" Style="{StaticResource DsFieldLabel}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding TotalPendingAmountDisplay}" Style="{StaticResource DsNumericValue}"
+                           Foreground="{DynamicResource DsAccentFgBrush}" Margin="0,0,14,0" VerticalAlignment="Center"/>
+                <TextBlock Text="Onaylı:" Style="{StaticResource DsFieldLabel}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding TotalApprovedAmountDisplay}" Style="{StaticResource DsNumericValue}"
+                           Foreground="{DynamicResource DsSuccessFgBrush}" VerticalAlignment="Center"/>
+            </StackPanel>
+        </DockPanel>
 
         <!-- ═══════════════ ROW 2: FILTER TOOLBAR ═══════════════ -->
         <Border Grid.Row="2" Style="{DynamicResource FilterToolbarCard}">
@@ -189,12 +107,17 @@
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Arama -->
-                <ui:TextBox Grid.Column="0"
-                            PlaceholderText="Proje adı, müşteri adı veya proje kodu ara..."
-                            Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                            Icon="{ui:SymbolIcon Search24}"
-                            Height="40" VerticalAlignment="Center"/>
+                <!-- Arama + Temizle × -->
+                <Grid Grid.Column="0" VerticalAlignment="Center">
+                    <ui:TextBox PlaceholderText="Proje adı, müşteri adı veya proje kodu ara..."
+                                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                Icon="{ui:SymbolIcon Search24}"
+                                Height="36" Padding="32,0,28,0" VerticalAlignment="Center"/>
+                    <ui:Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                               Icon="{ui:SymbolIcon Dismiss16}" Appearance="Transparent" Height="24" Width="24" Padding="0"
+                               ToolTip="Aramayı Temizle" Command="{Binding ClearSearchCommand}"
+                               Visibility="{Binding SearchText, Converter={StaticResource NullToVis}}"/>
+                </Grid>
 
                 <!-- Filtre Gösterimi -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
@@ -226,7 +149,7 @@
                 </Grid.RowDefinitions>
 
                 <DataGrid Grid.Row="0" x:Name="QuotesDataGrid"
-                          ItemsSource="{Binding QuotesView}"
+                          ItemsSource="{Binding PagedQuotes}"
                           SelectedItem="{Binding SelectedQuote}"
                           Style="{StaticResource AccessibleDataGrid}"
                           ColumnHeaderStyle="{DynamicResource ModernDataGridColumnHeader}"
@@ -236,6 +159,9 @@
                           IsReadOnly="True"
                           SelectionMode="Single"
                           GridLinesVisibility="Horizontal"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Auto">
 
@@ -301,17 +227,20 @@
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="FontWeight" Value="Bold"/>
+                                    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
                                     <Setter Property="VerticalAlignment" Value="Center"/>
                                 </Style>
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
 
-                        <!-- Kar -->
-                        <DataGridTextColumn Header="Kar" Binding="{Binding TotalProfit, StringFormat='₺{0:N2}'}" Width="115">
+                        <!-- Net Kâr (RBAC guarded: Admin/Manager only) -->
+                        <DataGridTextColumn Header="Net Kâr" Binding="{Binding TotalProfit, StringFormat='₺{0:N2}'}" Width="115"
+                                            Visibility="{Binding Data.CanViewProfitMargins, Source={StaticResource VmProxy}, Converter={StaticResource BoolToVis}}">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
                                     <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
                                     <Setter Property="VerticalAlignment" Value="Center"/>
                                 </Style>
                             </DataGridTextColumn.ElementStyle>
@@ -322,7 +251,7 @@
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <Border Background="{Binding QuoteStatus, Converter={StaticResource StatusColorConverter}}"
-                                            CornerRadius="10" Padding="10,4" HorizontalAlignment="Center"
+                                            CornerRadius="5" Padding="10,4" HorizontalAlignment="Center"
                                             Margin="4,4">
                                         <TextBlock Text="{Binding QuoteStatus, Converter={StaticResource StatusTextConverter}}"
                                                    Foreground="{DynamicResource PrimaryTextBrush}" FontSize="11" FontWeight="SemiBold"
@@ -360,11 +289,30 @@
                     </DataGrid.Columns>
                 </DataGrid>
 
-                <components:KmEmptyState Grid.Row="0" Panel.ZIndex="1"
-                                         Icon="&#xE8A5;" Title="Teklif Bulunamadı"
-                                         Message="Henüz teklif oluşturulmamış veya seçili filtrelerle eşleşen teklif yok."
-                                         AutomationProperties.Name="Teklif listesi boş"
-                                         Visibility="{Binding HasItems, ElementName=QuotesDataGrid, Converter={StaticResource InvertedBoolToVis}}"/>
+                <StackPanel Grid.Row="0" Panel.ZIndex="1" VerticalAlignment="Center" HorizontalAlignment="Center"
+                            Visibility="{Binding HasNoFilteredQuotes, Converter={StaticResource BoolToVis}}">
+                    <components:KmEmptyState Icon="&#xE8A5;" Title="Teklif Bulunamadı"
+                                             Message="Henüz teklif oluşturulmamış veya seçili filtrelerle eşleşen teklif yok."
+                                             AutomationProperties.Name="Teklif listesi boş"/>
+                    <ui:Button Content="Filtreleri Temizle" Appearance="Primary" Height="32" Padding="14,0" Margin="0,8,0,0"
+                               HorizontalAlignment="Center" Command="{Binding ClearFiltersCommand}"/>
+                </StackPanel>
+
+                <!-- 50-Item Pagination Bar -->
+                <Border Grid.Row="1" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
+                        Padding="8,6" Margin="0,8,0,0">
+                    <Grid>
+                        <TextBlock Text="{Binding PageRangeDisplay, StringFormat='Gösterilen: {0}'}" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                                   Typography.NumeralAlignment="Tabular"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <ui:Button Content="Önceki" Appearance="Secondary" Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                       Command="{Binding PreviousPageCommand}"/>
+                            <ui:Button Content="Sonraki" Appearance="Secondary" Height="26" Padding="10,0" FontSize="11"
+                                       Command="{Binding NextPageCommand}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
             </Grid>
         </Border>
 

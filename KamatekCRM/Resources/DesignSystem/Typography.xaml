@@ -1,0 +1,69 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         KAMATEK CRM — CENTRAL DESIGN SYSTEM: TYPOGRAPHY HIERARCHY
+         Yüksek kontrastlı, net hiyerarşi (DynamicResource tema uyumlu).
+    ═══════════════════════════════════════════════════════════════════ -->
+
+    <Style x:Key="DsPageTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizePageTitle}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+        <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+
+    <Style x:Key="DsSectionHeading" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeSection}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+        <Setter Property="Margin" Value="0,0,0,8"/>
+    </Style>
+
+    <Style x:Key="DsCardTitle" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeBody}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+    </Style>
+
+    <Style x:Key="DsBodyPrimary" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeBody}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+    </Style>
+
+    <Style x:Key="DsBodySecondary" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeSecondary}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextSecondaryBrush}"/>
+    </Style>
+
+    <Style x:Key="DsFieldLabel" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeLabel}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextLabelBrush}"/>
+        <Setter Property="Margin" Value="0,0,0,4"/>
+    </Style>
+
+    <Style x:Key="DsCaption" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeMicro}"/>
+        <Setter Property="FontWeight" Value="Normal"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextLabelBrush}"/>
+    </Style>
+
+    <Style x:Key="DsNumericValue" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource DsFontFamily}"/>
+        <Setter Property="FontSize" Value="{StaticResource DsFontSizeBody}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource DsTextPrimaryBrush}"/>
+        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+    </Style>
+
+</ResourceDictionary>

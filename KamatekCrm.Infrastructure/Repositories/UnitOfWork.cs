@@ -111,6 +111,104 @@ namespace KamatekCrm.Infrastructure.Repositories
             }
         }
 
+        public void ExecuteInTransaction(Action action)
+        {
+            var strategy = _context.Database.CreateExecutionStrategy();
+            strategy.Execute(() =>
+            {
+                _context.ChangeTracker.Clear();
+                using var tx = _context.Database.IsRelational()
+                    ? _context.Database.BeginTransaction()
+                    : null;
+                try
+                {
+                    action();
+                    _context.SaveChanges();
+                    tx?.Commit();
+                }
+                catch
+                {
+                    tx?.Rollback();
+                    throw;
+                }
+            });
+        }
+
+        public TResult ExecuteInTransaction<TResult>(Func<TResult> action)
+        {
+            var strategy = _context.Database.CreateExecutionStrategy();
+            return strategy.Execute(() =>
+            {
+                _context.ChangeTracker.Clear();
+                using var tx = _context.Database.IsRelational()
+                    ? _context.Database.BeginTransaction()
+                    : null;
+                try
+                {
+                    var result = action();
+                    _context.SaveChanges();
+                    tx?.Commit();
+                    return result;
+                }
+                catch
+                {
+                    tx?.Rollback();
+                    throw;
+                }
+            });
+        }
+
+        public async Task ExecuteInTransactionAsync(Func<Task> action, CancellationToken cancellationToken = default)
+        {
+            var strategy = _context.Database.CreateExecutionStrategy();
+            await strategy.ExecuteAsync(async () =>
+            {
+                _context.ChangeTracker.Clear();
+                await using var tx = _context.Database.IsRelational()
+                    ? await _context.Database.BeginTransactionAsync(cancellationToken)
+                    : null;
+                try
+                {
+                    await action();
+                    await _context.SaveChangesAsync(cancellationToken);
+                    if (tx != null)
+                        await tx.CommitAsync(cancellationToken);
+                }
+                catch
+                {
+                    if (tx != null)
+                        await tx.RollbackAsync(cancellationToken);
+                    throw;
+                }
+            });
+        }
+
+        public async Task<TResult> ExecuteInTransactionAsync<TResult>(Func<Task<TResult>> action, CancellationToken cancellationToken = default)
+        {
+            var strategy = _context.Database.CreateExecutionStrategy();
+            return await strategy.ExecuteAsync(async () =>
+            {
+                _context.ChangeTracker.Clear();
+                await using var tx = _context.Database.IsRelational()
+                    ? await _context.Database.BeginTransactionAsync(cancellationToken)
+                    : null;
+                try
+                {
+                    var result = await action();
+                    await _context.SaveChangesAsync(cancellationToken);
+                    if (tx != null)
+                        await tx.CommitAsync(cancellationToken);
+                    return result;
+                }
+                catch
+                {
+                    if (tx != null)
+                        await tx.RollbackAsync(cancellationToken);
+                    throw;
+                }
+            });
+        }
+
         public async Task RollbackAsync(CancellationToken cancellationToken = default)
         {
             try

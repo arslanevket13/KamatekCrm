@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KamatekCRM — İletişim & Talep Merkezi (Faz 16A Etkileşimli Tasarım Önizlemesi)</title>
+<style>
+  :root {
+    --font-sans: "Segoe UI Variable", "Segoe UI", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "Cascadia Code", "Consolas", monospace;
+    --r-ctrl: 5px;
+    --r-card: 8px;
+    --r-pill: 4px;
+    --tr: 140ms ease;
+  }
+
+  html[data-theme="light"] {
+    --canvas: #F1F5F9;
+    --surface: #FFFFFF;
+    --elevated: #F8FAFC;
+    --hover: #F1F5F9;
+    --active-bg: #EFF6FF;
+    --divider: #E2E8F0;
+    --border-strong: #CBD5E1;
+    --text-1: #0F172A;
+    --text-2: #475569;
+    --text-3: #64748B;
+    --primary: #1D4ED8;
+    --primary-hover: #1E40AF;
+    --primary-subtle: #DBEAFE;
+    --on-primary: #FFFFFF;
+    --crit-fg: #991B1B;
+    --crit-bg: #FEE2E2;
+    --crit-bd: #FECACA;
+    --warn-fg: #92400E;
+    --warn-bg: #FEF3C7;
+    --warn-bd: #FDE68A;
+    --ok-fg: #166534;
+    --ok-bg: #DCFCE7;
+    --ok-bd: #BBF7D0;
+    --mgr-fg: #5B21B6;
+    --mgr-bg: #EDE9FE;
+    --mgr-bd: #DDD6FE;
+    --overlay: rgba(15, 23, 42, 0.45);
+  }
+
+  html[data-theme="dark"] {
+    --canvas: #0B1120;
+    --surface: #111827;
+    --elevated: #182234;
+    --hover: #1E293B;
+    --active-bg: #172554;
+    --divider: #263143;
+    --border-strong: #334155;
+    --text-1: #F8FAFC;
+    --text-2: #CBD5E1;
+    --text-3: #94A3B8;
+    --primary: #3B82F6;
+    --primary-hover: #2563EB;
+    --primary-subtle: #1E3A8A;
+    --on-primary: #FFFFFF;
+    --crit-fg: #F87171;
+    --crit-bg: #450A0A;
+    --crit-bd: #7F1D1D;
+    --warn-fg: #FBBF24;
+    --warn-bg: #451A03;
+    --warn-bd: #78350F;
+    --ok-fg: #4ADE80;
+    --ok-bg: #052E16;
+    --ok-bd: #14532D;
+    --mgr-fg: #C4B5FD;
+    --mgr-bg: #2E1065;
+    --mgr-bd: #4C1D95;
+    --overlay: rgba(0, 0, 0, 0.62);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; font-family: var(--font-sans); background: var(--canvas); color: var(--text-1); font-size: 13px; line-height: 1.45; overflow: hidden; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: none; background: none; }
+  .tabnum { font-variant-numeric: tabular-nums; }
+
+  /* Preview Banner */
+  .preview-bar {
+    height: 36px; padding: 0 16px; background: var(--surface); border-bottom: 1px solid var(--divider);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px;
+  }
+  .preview-bar .left { display: flex; align-items: center; gap: 10px; color: var(--text-2); }
+  .preview-pill { background: var(--primary-subtle); color: var(--primary); padding: 2px 8px; border-radius: var(--r-pill); font-weight: 600; font-size: 11px; }
+  .theme-switch {
+    display: inline-flex; background: var(--canvas); border: 1px solid var(--divider); border-radius: var(--r-ctrl); padding: 2px; gap: 2px;
+  }
+  .theme-switch button {
+    padding: 3px 10px; border-radius: 3px; font-size: 11.5px; font-weight: 600; color: var(--text-2); transition: background var(--tr), color var(--tr);
+  }
+  .theme-switch button.active { background: var(--primary); color: var(--on-primary); }
+
+  /* Main App Shell */
+  .app-shell {
+    height: calc(100vh - 36px); display: flex; flex-direction: column; padding: 10px 14px 12px; gap: 8px;
+  }
+
+  /* Row 0: Unified Command Header */
+  .cmd-header {
+    background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-card);
+    padding: 8px 12px; display: flex; flex-direction: column; gap: 8px;
+  }
+  .cmd-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .brand-group { display: flex; align-items: center; gap: 10px; }
+  .icon-btn {
+    width: 32px; height: 32px; border-radius: var(--r-ctrl); border: 1px solid var(--divider);
+    background: var(--elevated); color: var(--text-2); display: inline-flex; align-items: center; justify-content: center;
+    transition: background var(--tr), border-color var(--tr), color var(--tr);
+  }
+  .icon-btn:hover { background: var(--hover); color: var(--text-1); border-color: var(--border-strong); }
+  .page-title { font-size: 15.5px; font-weight: 700; letter-spacing: -0.01em; color: var(--text-1); }
+
+  .search-wrap { position: relative; width: 280px; }
+  .search-wrap svg.s-ic { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
+  .search-wrap input {
+    width: 100%; height: 32px; padding: 0 28px 0 32px; border-radius: var(--r-ctrl);
+    border: 1px solid var(--divider); background: var(--canvas); color: var(--text-1); font-size: 12.5px; outline: none;
+  }
+  .search-wrap input:focus { border-color: var(--primary); }
+  .search-clear {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px;
+    border-radius: 3px; color: var(--text-3); display: none; align-items: center; justify-content: center;
+  }
+  .search-clear.visible { display: inline-flex; }
+  .search-clear:hover { background: var(--hover); color: var(--text-1); }
+
+  .cmd-actions { display: flex; align-items: center; gap: 8px; }
+  .btn-primary {
+    height: 32px; padding: 0 13px; border-radius: var(--r-ctrl); background: var(--primary); color: var(--on-primary);
+    font-weight: 600; font-size: 12.5px; display: inline-flex; align-items: center; gap: 6px; transition: background var(--tr);
+  }
+  .btn-primary:hover { background: var(--primary-hover); }
+  .btn-secondary {
+    height: 30px; padding: 0 10px; border-radius: var(--r-ctrl); background: var(--elevated);
+    border: 1px solid var(--divider); color: var(--text-1); font-weight: 500; font-size: 12px;
+    display: inline-flex; align-items: center; gap: 6px; transition: background var(--tr), border-color var(--tr);
+  }
+  .btn-secondary:hover { background: var(--hover); border-color: var(--border-strong); }
+
+  /* Boxy High-Contrast Filter Strip */
+  .cmd-filters { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .filter-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .kpi-chip {
+    height: 28px; padding: 0 10px; border-radius: var(--r-ctrl); border: 1px solid var(--divider);
+    background: var(--elevated); color: var(--text-2); font-size: 12px; font-weight: 600;
+    display: inline-flex; align-items: center; gap: 7px; transition: all var(--tr);
+  }
+  .kpi-chip:hover { border-color: var(--border-strong); color: var(--text-1); }
+  .kpi-chip .cnt {
+    padding: 1px 6px; border-radius: 4px; font-size: 11px; font-weight: 700;
+    background: var(--canvas); color: var(--text-2);
+  }
+  .kpi-chip.tone-crit:not(.zero) .cnt { background: var(--crit-bg); color: var(--crit-fg); }
+  .kpi-chip.tone-warn:not(.zero) .cnt { background: var(--warn-bg); color: var(--warn-fg); }
+  .kpi-chip.tone-mgr:not(.zero) .cnt { background: var(--mgr-bg); color: var(--mgr-fg); }
+  .kpi-chip.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .kpi-chip.active .cnt { background: rgba(255,255,255,0.2); color: #fff; }
+
+  .queue-meter { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-3); }
+  .meter-bars { display: inline-flex; gap: 2px; }
+  .meter-bars span { width: 10px; height: 6px; border-radius: 2px; background: var(--divider); }
+  .meter-bars span.on { background: var(--primary); }
+
+  /* Row 1: 3-Column Workspace */
+  .workspace {
+    flex: 1; min-height: 0; display: grid; grid-template-columns: 224px 356px 1fr; gap: 8px;
+    transition: grid-template-columns 180ms ease;
+  }
+  .workspace.rail-collapsed { grid-template-columns: 0px 368px 1fr; }
+  .workspace.rail-collapsed .left-rail { opacity: 0; pointer-events: none; padding: 0; border: 0; overflow: hidden; }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--divider); border-radius: var(--r-card);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+
+  /* Left Rail */
+  .left-rail { padding: 10px; gap: 10px; overflow-y: auto; }
+  .rail-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 700; color: var(--text-2); }
+  .link-btn { font-size: 11px; font-weight: 600; color: var(--primary); }
+  .link-btn:hover { text-decoration: underline; }
+
+  .week-strip { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+  .day-pill {
+    padding: 5px 2px; border-radius: var(--r-ctrl); border: 1px solid transparent;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; background: var(--elevated);
+    transition: all var(--tr);
+  }
+  .day-pill:hover { border-color: var(--border-strong); }
+  .day-pill .dn { font-size: 9.5px; color: var(--text-3); }
+  .day-pill .dd { font-size: 11.5px; font-weight: 700; color: var(--text-1); }
+  .day-pill .dot { width: 4px; height: 4px; border-radius: 50%; background: transparent; }
+  .day-pill.has .dot { background: var(--primary); }
+  .day-pill.over .dot { background: var(--crit-fg); }
+  .day-pill.today { border-color: var(--primary); }
+  .day-pill.selected { background: var(--primary); border-color: var(--primary); }
+  .day-pill.selected .dn, .day-pill.selected .dd { color: var(--on-primary); }
+  .day-pill.selected .dot { background: #fff; }
+
+  .month-grid-box { display: none; padding: 8px; background: var(--canvas); border: 1px solid var(--divider); border-radius: var(--r-ctrl); }
+  .month-grid-box.open { display: block; }
+  .month-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-top: 6px; text-align: center; }
+  .month-grid span { font-size: 10.5px; padding: 4px 0; border-radius: 4px; color: var(--text-2); cursor: pointer; }
+  .month-grid span:hover { background: var(--hover); }
+  .month-grid span.today { border: 1px solid var(--primary); color: var(--primary); font-weight: 700; }
+  .month-grid span.muted { opacity: 0.35; }
+
+  .rail-sep { height: 1px; background: var(--divider); }
+  .folder-list { display: flex; flex-direction: column; gap: 2px; }
+  .folder-item {
+    height: 32px; padding: 0 8px; border-radius: var(--r-ctrl); display: flex; align-items: center; justify-content: space-between;
+    color: var(--text-2); font-size: 12.5px; font-weight: 500; border-left: 3px solid transparent; transition: all var(--tr);
+  }
+  .folder-item:hover { background: var(--hover); color: var(--text-1); }
+  .folder-item.active { background: var(--active-bg); color: var(--primary); font-weight: 600; border-left-color: var(--primary); }
+  .folder-item .f-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .folder-item .f-cnt { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: var(--canvas); color: var(--text-3); }
+  .folder-item.active .f-cnt { background: var(--primary-subtle); color: var(--primary); }
+  .folder-item .f-cnt.crit { background: var(--crit-bg); color: var(--crit-fg); }
+
+  .saved-box { display: flex; flex-direction: column; gap: 5px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--divider); }
+  .saved-row { display: flex; gap: 4px; }
+  .saved-row input { flex: 1; height: 28px; padding: 0 8px; border-radius: var(--r-ctrl); border: 1px solid var(--divider); background: var(--canvas); font-size: 11.5px; outline: none; }
+  .saved-row input:focus { border-color: var(--primary); }
+
+  /* Center Case Stream */
+  .stream-head {
+    padding: 8px 10px; border-bottom: 1px solid var(--divider); display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: var(--text-2); font-weight: 600;
+  }
+  .stream-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .case-card {
+    position: relative; padding: 10px 10px 10px 13px; border-radius: var(--r-card);
+    background: var(--elevated); border: 1px solid var(--divider); cursor: pointer;
+    display: flex; flex-direction: column; gap: 5px; transition: border-color var(--tr), background var(--tr);
+  }
+  .case-card::before {
+    content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--primary);
+  }
+  .case-card.p-crit::before { background: var(--crit-fg); }
+  .case-card.p-high::before { background: var(--warn-fg); }
+  .case-card.p-low::before { background: var(--text-3); }
+  .case-card:hover { border-color: var(--border-strong); background: var(--hover); }
+  .case-card.selected { background: var(--active-bg); border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+
+  .c-row1 { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .c-caller { font-weight: 700; font-size: 12.5px; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-badges { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+  .badge { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: var(--r-pill); white-space: nowrap; }
+  .b-sla-ok { background: var(--warn-bg); color: var(--warn-fg); }
+  .b-sla-late { background: var(--crit-bg); color: var(--crit-fg); }
+  .b-us { background: var(--primary-subtle); color: var(--primary); }
+  .b-cust { background: var(--warn-bg); color: var(--warn-fg); }
+  .b-mgr { background: var(--mgr-bg); color: var(--mgr-fg); }
+  .b-neutral { background: var(--canvas); color: var(--text-2); border: 1px solid var(--divider); }
+
+  .c-subject { font-weight: 600; font-size: 12px; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-summary { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c-row3 { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: var(--text-3); margin-top: 2px; }
+  .c-meta-left { display: flex; align-items: center; gap: 6px; }
+  .tag-link { background: var(--primary-subtle); color: var(--primary); font-weight: 700; padding: 1px 5px; border-radius: 3px; font-family: var(--font-mono); font-size: 10px; }
+
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding: 24px; text-align: center; gap: 8px; color: var(--text-3);
+  }
+  .empty-state h3 { font-size: 14px; color: var(--text-1); font-weight: 700; }
+
+  /* Right Pane: Vaka Defteri */
+  .detail-shell { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+  .detail-header {
+    padding: 12px 16px 10px; border-bottom: 1px solid var(--divider); display: flex; flex-direction: column; gap: 10px;
+    background: var(--surface);
+  }
+  .dh-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .dh-id-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--primary); font-weight: 700; }
+  .dh-name { font-size: 17px; font-weight: 700; color: var(--text-1); margin-top: 2px; }
+  .dh-sub { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 3px; font-size: 12px; color: var(--text-2); }
+  .copy-phone {
+    display: inline-flex; align-items: center; gap: 5px; padding: 2px 7px; border-radius: 4px;
+    background: var(--elevated); border: 1px solid var(--divider); font-weight: 600; color: var(--text-1);
+  }
+  .copy-phone:hover { border-color: var(--primary); color: var(--primary); }
+  .balance-pill { padding: 2px 8px; border-radius: 4px; background: var(--warn-bg); color: var(--warn-fg); font-weight: 700; font-size: 11.5px; }
+
+  .dh-top-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+
+  .memory-drawer {
+    display: none; padding: 10px 12px; border-radius: var(--r-ctrl); background: var(--canvas);
+    border: 1px solid var(--divider); gap: 14px; align-items: center; justify-content: space-between;
+  }
+  .memory-drawer.open { display: flex; }
+  .mem-stat { display: flex; flex-direction: column; gap: 2px; }
+  .mem-stat .ml { font-size: 10.5px; color: var(--text-3); font-weight: 600; }
+  .mem-stat .mv { font-size: 13px; color: var(--text-1); font-weight: 700; }
+
+  .dh-controls { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .seg-group {
+    display: inline-flex; background: var(--canvas); border: 1px solid var(--divider); border-radius: var(--r-ctrl); padding: 2px; gap: 2px;
+  }
+  .seg-group button {
+    height: 26px; padding: 0 11px; border-radius: 4px; font-size: 11.5px; font-weight: 600; color: var(--text-2); transition: all var(--tr);
+  }
+  .seg-group button:hover { color: var(--text-1); }
+  .seg-group button.active { background: var(--primary); color: var(--on-primary); }
+
+  .dh-action-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .assign-sel {
+    height: 30px; padding: 0 8px; border-radius: var(--r-ctrl); border: 1px solid var(--divider);
+    background: var(--elevated); color: var(--text-1); font-size: 12px; outline: none;
+  }
+
+  /* Inline Popover (S2 Escalation / S6 Closure — 0 ShowDialog) */
+  .inline-pop {
+    display: none; padding: 9px 11px; border-radius: var(--r-ctrl); background: var(--canvas);
+    border: 1px solid var(--primary); flex-direction: column; gap: 6px;
+  }
+  .inline-pop.open { display: flex; }
+  .inline-pop.closure { border-color: var(--ok-fg); }
+  .inline-pop .ip-title { font-size: 11px; font-weight: 700; color: var(--text-2); display: flex; justify-content: space-between; }
+  .ip-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+
+  /* Middle Scroll: Checklist + Timeline */
+  .detail-body { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 16px; }
+  .section-hdr { font-size: 11.5px; font-weight: 700; color: var(--text-3); display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+
+  .checklist-box { background: var(--elevated); border: 1px solid var(--divider); border-radius: var(--r-card); padding: 10px 12px; }
+  .chk-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 12.5px; }
+  .chk-row input[type="checkbox"] { accent-color: var(--primary); width: 15px; height: 15px; cursor: pointer; }
+  .chk-row.done span { text-decoration: line-through; color: var(--text-3); }
+  .chk-row .del-x { margin-left: auto; color: var(--text-3); padding: 2px 5px; border-radius: 3px; }
+  .chk-row .del-x:hover { background: var(--crit-bg); color: var(--crit-fg); }
+  .chk-add { display: flex; gap: 6px; margin-top: 8px; }
+  .chk-add input { flex: 1; height: 28px; padding: 0 8px; border-radius: var(--r-ctrl); border: 1px solid var(--divider); background: var(--canvas); font-size: 12px; outline: none; }
+
+  .timeline { display: flex; flex-direction: column; gap: 8px; }
+  .tl-item {
+    padding: 10px 12px; border-radius: var(--r-card); background: var(--elevated);
+    border: 1px solid var(--divider); border-left: 3px solid var(--border-strong); display: flex; flex-direction: column; gap: 5px;
+  }
+  .tl-item.t-call { border-left-color: var(--primary); }
+  .tl-item.t-mgr { border-left-color: var(--mgr-fg); background: var(--mgr-bg); border-color: var(--mgr-bd); }
+  .tl-item.t-handoff { border-left-color: var(--warn-fg); }
+  .tl-item.t-snooze { border-left-color: var(--ok-fg); }
+  .tl-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; color: var(--text-3); }
+  .tl-author { font-weight: 700; color: var(--text-1); }
+  .tl-type { font-weight: 700; color: var(--primary); margin-left: 6px; }
+  .tl-item.t-mgr .tl-type { color: var(--mgr-fg); }
+  .tl-content { font-size: 12.5px; color: var(--text-1); white-space: pre-wrap; }
+
+  /* Grounded Bottom Composer */
+  .composer {
+    border-top: 1px solid var(--divider); background: var(--surface); padding: 10px 14px 12px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .comp-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+  .chip-mini {
+    height: 24px; padding: 0 8px; border-radius: var(--r-ctrl); border: 1px solid var(--divider);
+    background: var(--elevated); color: var(--text-2); font-size: 11px; font-weight: 600; transition: all var(--tr);
+  }
+  .chip-mini:hover { border-color: var(--primary); color: var(--primary); background: var(--active-bg); }
+  .chip-mini.mono { font-family: var(--font-mono); }
+
+  .comp-input-row { display: flex; gap: 8px; align-items: flex-end; }
+  .comp-input-row textarea {
+    flex: 1; min-height: 46px; max-height: 120px; resize: vertical; padding: 8px 10px;
+    border-radius: var(--r-ctrl); border: 1px solid var(--divider); background: var(--canvas);
+    color: var(--text-1); font-size: 12.5px; outline: none;
+  }
+  .comp-input-row textarea:focus { border-color: var(--primary); }
+  .send-btn { height: 46px; padding: 0 14px; border-radius: var(--r-ctrl); background: var(--primary); color: var(--on-primary); font-weight: 700; display: inline-flex; align-items: center; gap: 6px; }
+  .send-btn:hover { background: var(--primary-hover); }
+
+  /* Slide-Over Quick Drawer */
+  .drawer-overlay {
+    position: fixed; inset: 0; z-index: 200; background: var(--overlay);
+    display: none; justify-content: flex-end;
+  }
+  .drawer-overlay.open { display: flex; }
+  .drawer-panel {
+    width: 480px; max-width: 95vw; height: 100%; background: var(--surface); border-left: 1px solid var(--divider);
+    display: flex; flex-direction: column;
+  }
+  .drawer-hdr {
+    padding: 14px 18px; border-bottom: 1px solid var(--divider); display: flex; align-items: center; justify-content: space-between;
+  }
+  .drawer-body { flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 13px; }
+  .field-lbl { font-size: 11px; font-weight: 700; color: var(--text-2); display: flex; justify-content: space-between; margin-bottom: 5px; }
+  .u-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+  .u-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+  .seg-opt {
+    height: 30px; border-radius: var(--r-ctrl); border: 1px solid var(--divider); background: var(--elevated);
+    color: var(--text-2); font-size: 12px; font-weight: 600; transition: all var(--tr);
+  }
+  .seg-opt:hover { border-color: var(--border-strong); color: var(--text-1); }
+  .seg-opt.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+  .d-input {
+    width: 100%; height: 34px; padding: 0 10px; border-radius: var(--r-ctrl); border: 1px solid var(--divider);
+    background: var(--canvas); color: var(--text-1); font-size: 12.5px; outline: none;
+  }
+  .d-input:focus { border-color: var(--primary); }
+  .dup-card {
+    display: none; padding: 10px 12px; border-radius: var(--r-ctrl); background: var(--warn-bg);
+    border: 1px solid var(--warn-bd); flex-direction: column; gap: 7px;
+  }
+  .dup-card.open { display: flex; }
+  .drawer-err {
+    display: none; padding: 8px 10px; border-radius: var(--r-ctrl); background: var(--crit-bg);
+    border: 1px solid var(--crit-bd); color: var(--crit-fg); font-size: 12px; font-weight: 600;
+  }
+  .drawer-err.open { display: block; }
+  .drawer-ftr {
+    padding: 12px 18px; border-top: 1px solid var(--divider); display: flex; justify-content: flex-end; gap: 8px;
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed; right: 18px; bottom: 18px; z-index: 300; padding: 10px 14px; border-radius: var(--r-card);
+    background: var(--elevated); border: 1px solid var(--primary); color: var(--text-1);
+    font-size: 12.5px; font-weight: 600; opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 180ms ease;
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 1120px) {
+    .workspace { grid-template-columns: 196px 310px 1fr; }
+  }
+</style>
+</head>
+<body>
+
+<div class="preview-bar">
+  <div class="left">
+    <span class="preview-pill">KamatekCRM Faz 16A Önizleme</span>
+    <span>İletişim &amp; Talep Merkezi — Etkileşimli Prototip (WPF .NET 9 Uyumlu)</span>
+  </div>
+  <div class="theme-switch" role="group" aria-label="Tema Seçimi">
+    <button id="btnLight" onclick="setTheme('light')">Açık Tema (PremiumLight)</button>
+    <button id="btnDark" class="active" onclick="setTheme('dark')">Koyu Tema (MidnightDark)</button>
+  </div>
+</div>
+
+<div class="app-shell">
+  <!-- UNIFIED COMMAND HEADER -->
+  <header class="cmd-header">
+    <div class="cmd-top">
+      <div class="brand-group">
+        <button class="icon-btn" title="Sol Paneli Daralt/Aç" onclick="toggleRail()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+        </button>
+        <h1 class="page-title">İletişim &amp; Talep Merkezi</h1>
+      </div>
+
+      <div class="cmd-actions">
+        <div class="search-wrap">
+          <svg class="s-ic" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="searchInput" type="text" placeholder="Arayan, telefon, konu ara..." oninput="onSearchInput()" />
+          <button id="searchClearBtn" class="search-clear" title="Aramayı temizle" onclick="clearSearch()">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+
+        <button class="icon-btn" title="Yenile (Ctrl+R)" onclick="showToast('Kuyruk güncel verilerle yenilendi.')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        </button>
+        <button class="icon-btn" title="Yeni Pencerede Aç (2. Monitör)" onclick="showToast('2. monitör bağımsız pencere modu simülasyonu.')">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+        </button>
+        <button class="btn-primary" onclick="openDrawer()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          Yeni Kayıt (Ctrl+N)
+        </button>
+      </div>
+    </div>
+
+    <div class="cmd-filters">
+      <div class="filter-chips" id="topFilterChips"></div>
+      <div class="queue-meter tabnum">
+        <span>Günlük Kapanış</span>
+        <div class="meter-bars" id="queueBars"></div>
+        <strong id="queueRatio" style="color:var(--text-1)"></strong>
+      </div>
+    </div>
+  </header>
+
+  <!-- 3-COLUMN WORKSPACE -->
+  <div class="workspace" id="workspace">
+    <!-- LEFT RAIL -->
+    <aside class="panel left-rail">
+      <div>
+        <div class="rail-head" style="margin-bottom:6px">
+          <span>Aralık 2026</span>
+          <button class="link-btn" id="monthToggleBtn" onclick="toggleMonthGrid()">Ay Takvimi</button>
+        </div>
+        <div class="week-strip tabnum" id="weekStrip"></div>
+        <div class="month-grid-box" id="monthGridBox">
+          <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;font-weight:700">
+            <span>Aralık 2026</span>
+            <button class="link-btn" onclick="selectDay(null)">Bugüne Dön</button>
+          </div>
+          <div class="month-grid tabnum" id="monthGrid"></div>
+        </div>
+      </div>
+
+      <div class="rail-sep"></div>
+
+      <div>
+        <div class="rail-head" style="margin-bottom:6px"><span>Akıllı Klasörler</span></div>
+        <div class="folder-list tabnum" id="folderList"></div>
+      </div>
+
+      <div class="saved-box">
+        <div class="rail-head"><span>Kayıtlı Görünümler</span></div>
+        <div id="savedViewsList" style="display:flex;flex-direction:column;gap:3px"></div>
+        <div class="saved-row">
+          <input id="savedViewInput" placeholder="Görünüm adı..." />
+          <button class="btn-secondary" style="height:28px;padding:0 8px" onclick="saveCurrentView()">Kaydet</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CENTER STREAM -->
+    <section class="panel">
+      <div class="stream-head">
+        <span id="streamTitle">Tüm Vakalar</span>
+        <span class="tabnum" id="streamCount">0 kayıt</span>
+      </div>
+      <div class="stream-list" id="caseList"></div>
+    </section>
+
+    <!-- RIGHT WORKSPACE: VAKA DEFTERİ -->
+    <main class="panel" id="detailPanel"></main>
+  </div>
+</div>
+
+<!-- SLIDE-OVER QUICK RECORD DRAWER -->
+<div class="drawer-overlay" id="drawerOverlay" onclick="if(event.target===this) closeDrawer()">
+  <div class="drawer-panel">
+    <div class="drawer-hdr">
+      <div>
+        <div style="font-size:15px;font-weight:700">Yeni Vaka &amp; İletişim Kaydı</div>
+        <div style="font-size:11.5px;color:var(--text-3)">Esc ile kapanır • Kayıt sonrası listede anında seçilir</div>
+      </div>
+      <button class="icon-btn" onclick="closeDrawer()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+
+    <div class="drawer-body">
+      <div>
+        <div class="field-lbl"><span>Talep Yönü</span></div>
+        <div class="u-grid-3" id="dDirGroup">
+          <button class="seg-opt active" data-val="Inbound" onclick="pickSeg('dDirGroup',this)">Müşteri Aradı</button>
+          <button class="seg-opt" data-val="Outbound" onclick="pickSeg('dDirGroup',this)">Bilgi İstendi</button>
+          <button class="seg-opt" data-val="Internal" onclick="pickSeg('dDirGroup',this)">İç Not</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="field-lbl"><span>Hızlı Kategori</span><span id="dCatEcho" style="color:var(--primary)">Fiyat</span></div>
+        <div class="u-grid-3" id="dCatGroup">
+          <button class="seg-opt active" data-val="Fiyat" onclick="pickCat(this)">Fiyat</button>
+          <button class="seg-opt" data-val="Keşif" onclick="pickCat(this)">Keşif</button>
+          <button class="seg-opt" data-val="Servis" onclick="pickCat(this)">Servis</button>
+          <button class="seg-opt" data-val="Yönetici" onclick="pickCat(this)">Yönetici</button>
+          <button class="seg-opt" data-val="Şikâyet" onclick="pickCat(this)">Şikâyet</button>
+          <button class="seg-opt" data-val="Geri Ara" onclick="pickCat(this)">Geri Ara</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="field-lbl"><span>Telefon &amp; Arayan Bilgisi</span><span style="color:var(--text-3)">Test: 0532 yazın</span></div>
+        <input class="d-input tabnum" id="dPhone" placeholder="Telefon (örn: 0532 418 22 10)" oninput="checkDuplicateCaller()" style="margin-bottom:6px" />
+        <div class="dup-card" id="dupCard">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <div>
+              <div style="font-weight:700;font-size:12px;color:var(--warn-fg)">Dikkat: Özdemir Lojistik için 2 açık vaka bulunuyor</div>
+              <div style="font-size:11px;color:var(--text-2)" class="tabnum">Açık İş: 1 • Teklif: 1 • Açık Cari: 14.850 ₺</div>
+            </div>
+            <button class="btn-secondary" style="height:26px;font-size:11px;white-space:nowrap" onclick="openExistingDuplicate()">Mevcut Vakayı Aç</button>
+          </div>
+        </div>
+        <input class="d-input" id="dCaller" placeholder="Arayan Kişi / Firma Adı" style="margin-top:6px" />
+      </div>
+
+      <div>
+        <div class="field-lbl"><span>Sorumluluk</span></div>
+        <div class="u-grid-3" id="dBallGroup">
+          <button class="seg-opt active" data-val="Us" onclick="pickSeg('dBallGroup',this)">Ekipte</button>
+          <button class="seg-opt" data-val="Customer" onclick="pickSeg('dBallGroup',this)">Müşteride</button>
+          <button class="seg-opt" data-val="Manager" onclick="pickSeg('dBallGroup',this)">Yöneticide</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="field-lbl"><span>Takip Zamanlayıcı</span><span id="dFollowEcho" class="tabnum" style="color:var(--primary)">Bugün +30 dk</span></div>
+        <div class="u-grid-2" id="dFollowGroup">
+          <button class="seg-opt active" data-val="+30 dk" onclick="pickFollow(this)">+30 dk</button>
+          <button class="seg-opt" data-val="+2 saat" onclick="pickFollow(this)">+2 saat</button>
+          <button class="seg-opt" data-val="Yarın 09:30" onclick="pickFollow(this)">Yarın 09:30</button>
+          <button class="seg-opt" data-val="2 Gün Sonra" onclick="pickFollow(this)">2 Gün Sonra</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="field-lbl"><span>Konu &amp; İlk Not</span></div>
+        <input class="d-input" id="dSubject" placeholder="Görüşme / talep konusu" style="margin-bottom:6px" />
+        <textarea class="d-input" id="dNotes" style="height:78px;padding:8px 10px;resize:vertical" placeholder="Görüşme özeti ve ilk aksiyon notları..."></textarea>
+      </div>
+
+      <div class="drawer-err" id="drawerErr"></div>
+    </div>
+
+    <div class="drawer-ftr">
+      <button class="btn-secondary" style="height:34px;padding:0 14px" onclick="closeDrawer()">Vazgeç</button>
+      <button class="btn-primary" style="height:34px;padding:0 16px" onclick="saveNewCase()">Vaka Kaydını Aç</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const staff = ["Mehmet Kaya", "Zeynep Arslan", "Emre Demir", "Ahmet Yılmaz (Yönetici)"];
+  let state = {
+    folder: "All",
+    selectedDay: null,
+    search: "",
+    selectedId: 101,
+    memoryOpen: false,
+    escOpen: false,
+    closeOpen: false,
+    savedViews: [
+      { name: "Acil SLA Kuyruğu", folder: "Overdue" },
+      { name: "Yönetici Onayları", folder: "Manager" }
+    ],
+    cases: [
+      {
+        id: 101, no: "TALEP-20261204-01", caller: "Selim Özdemir", company: "Özdemir Lojistik A.Ş.",
+        phone: "0532 418 22 10", address: "İkitelli OSB Mah. 14. Cad. No:8 Başakşehir",
+        subject: "Depo NVR kayıt cihazı arızası — 16 kamera çevrimdışı",
+        summary: "Ana depo güvenlik kameraları sabahtan beri görüntü vermiyor; acil teknik ekip talep ediliyor.",
+        priority: "Critical", status: "Open", ball: "Us", assigned: "Mehmet Kaya",
+        overdue: true, sla: "Gecikti (2s)", day: 4, followLabel: "Bugün 18:30",
+        linked: "IS-2026-0418", balance: "14.850 ₺", mem90: "4 görüşme • 1 açık iş • Garanti Aktif (90g)",
+        checklist: [
+          { id: 1, title: "PoE switch güç adaptörü yedek stoğunu teyit et", done: true },
+          { id: 2, title: "Saha teknisyeni çıkış saatini müşteriye bildir", done: false }
+        ],
+        timeline: [
+          { type: "call", author: "Zeynep Arslan", role: "Resepsiyon", time: "04.12 16:12", text: "Müşteri aradı: NVR cihazında sürekli bip sesi var, 16 kamera siyah ekranda." },
+          { type: "call", author: "Mehmet Kaya", role: "Teknik Destek", time: "04.12 16:45", text: "Arama sonucu: Keşif / acil müdahale teyit edildi. HDD veya güç kaynağı şüphesi." }
+        ]
+      },
+      {
+        id: 102, no: "TALEP-20261204-02", caller: "Ayşe Karahan", company: "Karahan Medikal Plaza",
+        phone: "0542 610 88 34", address: "Kozyatağı Mah. İnönü Cad. No:42 Kadıköy",
+        subject: "48 kameralı IP sistem + kartlı geçiş keşif talebi",
+        summary: "Yeni açılacak 3 katlı klinik binası için yerinde keşif ve anahtar teslim teklif isteniyor.",
+        priority: "High", status: "Open", ball: "Us", assigned: "Emre Demir",
+        overdue: false, sla: "2s 15dk kaldı", day: 4, followLabel: "Bugün 23:10",
+        linked: "KES-2026-0112", balance: "", mem90: "2 görüşme • 0 açık iş • Yeni Kurumsal Müşteri",
+        checklist: [
+          { id: 1, title: "Kat planı PDF dosyasını mimarlık ofisinden teslim al", done: false }
+        ],
+        timeline: [
+          { type: "call", author: "Zeynep Arslan", role: "Resepsiyon", time: "04.12 14:20", text: "Keşif randevusu için uygun saatler soruldu; yarın sabah 10:00 önerildi." }
+        ]
+      },
+      {
+        id: 103, no: "TALEP-20261203-09", caller: "Hakan Yurtsever", company: "Yurtsever Gıda Sanayi",
+        phone: "0533 904 15 72", address: "Tuzla Deri OSB 7. Yol No:19",
+        subject: "Revize teklif üzerinde %12 ek iskonto onayı",
+        summary: "340.000 ₺ tutarlı yangın algılama projesi için peşin ödeme karşılığı ek iskonto talep edildi.",
+        priority: "Critical", status: "Open", ball: "Manager", assigned: "Ahmet Yılmaz (Yönetici)",
+        overdue: false, sla: "4s 40dk kaldı", day: 4, followLabel: "Yarın 09:30",
+        linked: "TEK-2026-1092", balance: "6.200 ₺", mem90: "7 görüşme • 2 açık iş • VIP Kurumsal",
+        checklist: [
+          { id: 1, title: "Maliyet marjı kontrolü (%18 minimum koruma)", done: true }
+        ],
+        timeline: [
+          { type: "handoff", author: "Emre Demir", role: "Satış", time: "03.12 17:30", text: "Vaka yönetici incelemesine sevk edildi — Gerekçe: İskonto / Fiyat Onayı" },
+          { type: "mgr", author: "Ahmet Yılmaz", role: "Yönetici", time: "04.12 09:10", text: "[YÖNETİCİ TALİMATI] Peşin ödeme %50 ön avans şartıyla en fazla %8 iskonto onaylandı." }
+        ]
+      },
+      {
+        id: 104, no: "TALEP-20261203-04", caller: "Murat Çelik", company: "Çelik Otomotiv",
+        phone: "0555 219 44 09", address: "Kartal Oto Sanayi B Blok No:14",
+        subject: "Teklif onayı bekleniyor — Bariyer ve plaka tanıma",
+        summary: "Güncellenen teklif WhatsApp ve e-posta üzerinden iletildi, satın alma onayı bekleniyor.",
+        priority: "Normal", status: "Open", ball: "Customer", assigned: "Emre Demir",
+        overdue: false, sla: "1g 3s kaldı", day: 5, followLabel: "05.12 11:00",
+        linked: "TEK-2026-1084", balance: "", mem90: "3 görüşme • 0 açık iş",
+        checklist: [],
+        timeline: [
+          { type: "call", author: "Emre Demir", role: "Satış", time: "03.12 11:15", text: "Arama sonucu: Ulaşılamadı - Tekrar Ara" },
+          { type: "snooze", author: "Emre Demir", role: "Satış", time: "03.12 11:15", text: "Otomatik geri arama planlandı (05.12 11:00)." }
+        ]
+      },
+      {
+        id: 105, no: "TALEP-20261202-11", caller: "Selim Özdemir", company: "Özdemir Lojistik A.Ş.",
+        phone: "0532 418 22 10", address: "İkitelli OSB Mah. 14. Cad. No:8",
+        subject: "Yıllık bakım sözleşmesi fatura teyidi",
+        summary: "Aralık ayı bakım faturası muhasebeye iletildi ve ödeme teyidi alındı.",
+        priority: "Low", status: "Completed", ball: "Us", assigned: "Zeynep Arslan",
+        overdue: false, sla: "", day: 2, followLabel: "Tamamlandı",
+        linked: "", balance: "14.850 ₺", mem90: "4 görüşme • 1 açık iş",
+        checklist: [],
+        timeline: [
+          { type: "note", author: "Zeynep Arslan", role: "Resepsiyon", time: "02.12 15:00", text: "Vaka kapatıldı (Çözüldü)." }
+        ]
+      }
+    ]
+  };
+
+  function setTheme(t) {
+    document.documentElement.setAttribute("data-theme", t);
+    document.getElementById("btnLight").classList.toggle("active", t === "light");
+    document.getElementById("btnDark").classList.toggle("active", t === "dark");
+  }
+
+  function toggleRail() {
+    document.getElementById("workspace").classList.toggle("rail-collapsed");
+  }
+
+  function toggleMonthGrid() {
+    const el = document.getElementById("monthGridBox");
+    el.classList.toggle("open");
+    document.getElementById("monthToggleBtn").textContent = el.classList.contains("open") ? "Kapat" : "Ay Takvimi";
+  }
+
+  function getFilteredCases() {
+    return state.cases.filter(c => {
+      if (state.search) {
+        const q = state.search.toLowerCase();
+        const hay = `${c.caller} ${c.company} ${c.phone} ${c.subject} ${c.no}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (state.selectedDay !== null && c.day !== state.selectedDay) return false;
+      if (state.folder === "Today") return c.day === 4 && c.status !== "Completed";
+      if (state.folder === "Overdue") return c.overdue && c.status !== "Completed";
+      if (state.folder === "Us") return c.ball === "Us" && c.status !== "Completed";
+      if (state.folder === "Customer") return c.ball === "Customer" && c.status !== "Completed";
+      if (state.folder === "Manager") return c.ball === "Manager" && c.status !== "Completed";
+      if (state.folder === "Mine") return c.assigned === "Mehmet Kaya" && c.status !== "Completed";
+      if (state.folder === "Completed") return c.status === "Completed";
+      return true;
+    });
+  }
+
+  function counts() {
+    const open = state.cases.filter(c => c.status !== "Completed");
+    return {
+      All: state.cases.length,
+      Today: open.filter(c => c.day === 4).length,
+      Overdue: open.filter(c => c.overdue).length,
+      Us: open.filter(c => c.ball === "Us").length,
+      Customer: open.filter(c => c.ball === "Customer").length,
+      Manager: open.filter(c => c.ball === "Manager").length,
+      Mine: open.filter(c => c.assigned === "Mehmet Kaya").length,
+      Completed: state.cases.filter(c => c.status === "Completed").length
+    };
+  }
+
+  function selectFolder(f) {
+    state.folder = f;
+    state.selectedDay = null;
+    renderAll();
+  }
+
+  function selectDay(d) {
+    state.selectedDay = state.selectedDay === d ? null : d;
+    renderAll();
+  }
+
+  function onSearchInput() {
+    state.search = document.getElementById("searchInput").value.trim();
+    document.getElementById("searchClearBtn").classList.toggle("visible", state.search.length > 0);
+    renderAll();
+  }
+
+  function clearSearch() {
+    document.getElementById("searchInput").value = "";
+    state.search = "";
+    document.getElementById("searchClearBtn").classList.remove("visible");
+    renderAll();
+  }
+
+  function clearAllFilters() {
+    clearSearch();
+    state.folder = "All";
+    state.selectedDay = null;
+    renderAll();
+  }
+
+  function renderAll() {
+    const cnt = counts();
+    // Top filter chips
+    const topDefs = [
+      { key: "All", label: "Tümü", tone: "", count: cnt.All },
+      { key: "Overdue", label: "Geciken", tone: "tone-crit", count: cnt.Overdue },
+      { key: "Manager", label: "Yönetici Onayı", tone: "tone-mgr", count: cnt.Manager },
+      { key: "Today", label: "Bugün", tone: "", count: cnt.Today },
+      { key: "Customer", label: "Müşteri Dönüşü", tone: "tone-warn", count: cnt.Customer }
+    ];
+    document.getElementById("topFilterChips").innerHTML = topDefs.map(d => `
+      <button class="kpi-chip ${d.tone} ${d.count === 0 ? 'zero' : ''} ${state.folder === d.key && state.selectedDay === null ? 'active' : ''}" onclick="selectFolder('${d.key}')">
+        <span>${d.label}</span><span class="cnt tabnum">${d.count}</span>
+      </button>
+    `).join("");
+
+    // Queue meter
+    const filled = Math.round((cnt.Completed / Math.max(1, cnt.All)) * 6);
+    document.getElementById("queueBars").innerHTML = Array.from({length:6}, (_,i) => `<span class="${i < filled ? 'on' : ''}"></span>`).join("");
+    document.getElementById("queueRatio").textContent = `${cnt.Completed}/${cnt.All}`;
+
+    // Week strip (Dec 1-7)
+    const days = [{n:"Sal",d:1},{n:"Çar",d:2},{n:"Per",d:3},{n:"Cum",d:4,today:true},{n:"Cmt",d:5},{n:"Paz",d:6},{n:"Pzt",d:7}];
+    document.getElementById("weekStrip").innerHTML = days.map(x => {
+      const has = state.cases.some(c => c.day === x.d);
+      const over = state.cases.some(c => c.day === x.d && c.overdue && c.status !== "Completed");
+      return `<button class="day-pill ${x.today?'today':''} ${has?'has':''} ${over?'over':''} ${state.selectedDay===x.d?'selected':''}" onclick="selectDay(${x.d})">
+        <span class="dn">${x.n}</span><span class="dd">${x.d}</span><span class="dot"></span>
+      </button>`;
+    }).join("");
+
+    document.getElementById("monthGrid").innerHTML = Array.from({length:31}, (_,i) => {
+      const d = i + 1;
+      return `<span class="${d===4?'today':''}" onclick="selectDay(${d});toggleMonthGrid()">${d}</span>`;
+    }).join("");
+
+    // Folders
+    const folders = [
+      { key:"Today", label:"Bugün", cnt:cnt.Today },
+      { key:"Overdue", label:"Gecikenler", cnt:cnt.Overdue, crit:true },
+      { key:"Us", label:"Ekip İşleminde", cnt:cnt.Us },
+      { key:"Customer", label:"Müşteri Dönüşü", cnt:cnt.Customer },
+      { key:"Manager", label:"Yönetici Onayında", cnt:cnt.Manager },
+      { key:"Mine", label:"Bana Atanan", cnt:cnt.Mine },
+      { key:"Completed", label:"Tamamlananlar", cnt:cnt.Completed },
+      { key:"All", label:"Tümü", cnt:cnt.All }
+    ];
+    document.getElementById("folderList").innerHTML = folders.map(f => `
+      <button class="folder-item ${state.folder===f.key && state.selectedDay===null?'active':''}" onclick="selectFolder('${f.key}')">
+        <span class="f-left">${f.label}</span>
+        <span class="f-cnt ${f.crit && f.cnt>0 ? 'crit' : ''}">${f.cnt}</span>
+      </button>
+    `).join("");
+
+    // Saved views
+    document.getElementById("savedViewsList").innerHTML = state.savedViews.map(v => `
+      <button class="folder-item" style="height:26px;font-size:11.5px" onclick="selectFolder('${v.folder}')">
+        <span class="f-left">${v.name}</span>
+      </button>
+    `).join("");
+
+    // Stream
+    const list = getFilteredCases();
+    const folderLabel = folders.find(f => f.key === state.folder)?.label || "Tümü";
+    document.getElementById("streamTitle").textContent = state.selectedDay ? `0${state.selectedDay}.12.2026 Vakaları` : folderLabel;
+    document.getElementById("streamCount").textContent = `${list.length} kayıt`;
+
+    const listEl = document.getElementById("caseList");
+    if (list.length === 0) {
+      listEl.innerHTML = `
+        <div class="empty-state">
+          <h3>Kayıt bulunamadı</h3>
+          <div style="font-size:12px">Seçili filtre veya arama kriterine uyan vaka yok.</div>
+          <button class="btn-secondary" style="margin-top:6px" onclick="clearAllFilters()">Filtreleri Temizle</button>
+        </div>`;
+    } else {
+      listEl.innerHTML = list.map(c => {
+        const pCls = c.priority === "Critical" ? "p-crit" : c.priority === "High" ? "p-high" : c.priority === "Low" ? "p-low" : "";
+        const ballMap = { Us:["b-us","Ekip İşleminde"], Customer:["b-cust","Müşteri Dönüşü"], Manager:["b-mgr","Yönetici Onayında"] };
+        const [bCls, bTxt] = ballMap[c.ball];
+        const callCount = c.timeline.filter(t => t.type === "call").length;
+        return `
+          <div class="case-card ${pCls} ${state.selectedId===c.id?'selected':''}" onclick="selectCase(${c.id})">
+            <div class="c-row1">
+              <div class="c-caller">${c.caller} <span style="font-weight:500;color:var(--text-3)">• ${c.company}</span></div>
+              <div class="c-badges tabnum">
+                ${c.sla ? `<span class="badge ${c.overdue?'b-sla-late':'b-sla-ok'}">${c.sla}</span>` : ''}
+                ${callCount > 0 ? `<span class="badge b-neutral">${callCount}. Arama</span>` : ''}
+              </div>
+            </div>
+            <div class="c-subject">${c.subject}</div>
+            <div class="c-summary">${c.summary}</div>
+            <div class="c-row3 tabnum">
+              <div class="c-meta-left">
+                <span class="badge ${bCls}">${bTxt}</span>
+                ${c.linked ? `<span class="tag-link">${c.linked}</span>` : ''}
+              </div>
+              <span>${c.followLabel}</span>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    renderDetail();
+  }
+
+  function selectCase(id) {
+    state.selectedId = id;
+    state.escOpen = false;
+    state.closeOpen = false;
+    renderAll();
+  }
+
+  function renderDetail() {
+    const panel = document.getElementById("detailPanel");
+    const c = state.cases.find(x => x.id === state.selectedId);
+    if (!c) {
+      panel.innerHTML = `<div class="empty-state"><h3>Vaka Defteri</h3><div>İncelemek veya işlem yapmak için soldaki listeden bir vaka seçin.</div></div>`;
+      return;
+    }
+
+    const typeTitle = { call:"Arama Kaydı", note:"İç Not", mgr:"YÖNETİCİ TALİMATI", handoff:"Sorumluluk Devri", snooze:"Erteleme" };
+    panel.innerHTML = `
+      <div class="detail-shell">
+        <div class="detail-header">
+          <div class="dh-top">
+            <div style="min-width:0">
+              <div class="dh-id-row tabnum">
+                <span>${c.no}</span>
+                ${c.linked ? `<span class="tag-link">${c.linked}</span>` : ''}
+                ${c.status === "Completed" ? `<span class="badge" style="background:var(--ok-bg);color:var(--ok-fg)">Tamamlandı</span>` : ''}
+              </div>
+              <div class="dh-name">${c.caller} — ${c.company}</div>
+              <div class="dh-sub">
+                <button class="copy-phone tabnum" onclick="copyPhone('${c.phone}')" title="Telefonu kopyala">${c.phone}</button>
+                ${c.balance ? `<span class="balance-pill tabnum">Açık Cari: ${c.balance}</span>` : ''}
+                <span style="color:var(--text-3)">${c.address}</span>
+              </div>
+            </div>
+            <div class="dh-top-actions">
+              <button class="btn-secondary" onclick="toggleMemory()">90 Günlük Geçmiş</button>
+              <button class="btn-secondary" onclick="showToast('WhatsApp bağlantısı açıldı: ${c.phone}')">WhatsApp</button>
+            </div>
+          </div>
+
+          <div class="memory-drawer ${state.memoryOpen?'open':''}">
+            <div class="mem-stat"><span class="ml">90 Günlük Müşteri Hafızası</span><span class="mv">${c.mem90}</span></div>
+            <div class="mem-stat tabnum"><span class="ml">Açık Cari Bakiye</span><span class="mv" style="color:var(--warn-fg)">${c.balance || '0 ₺'}</span></div>
+          </div>
+
+          <div class="dh-controls">
+            <div class="seg-group" aria-label="Sorumluluk">
+              <button class="${c.ball==='Us'?'active':''}" onclick="setBall('Us')">Ekipte</button>
+              <button class="${c.ball==='Customer'?'active':''}" onclick="setBall('Customer')">Müşteride</button>
+              <button class="${c.ball==='Manager'?'active':''}" onclick="setBall('Manager')">Yöneticide</button>
+            </div>
+
+            <div class="dh-action-bar">
+              <select class="assign-sel" onchange="reassign(this.value)">
+                ${staff.map(s => `<option ${s===c.assigned?'selected':''}>${s}</option>`).join("")}
+              </select>
+              <button class="btn-secondary" onclick="toggleEsc()">Yöneticiye Sevk Et</button>
+              <button class="btn-secondary" onclick="showToast('${c.no} için Keşif / İş Emri formu canlı sekmede açıldı.')">Keşfe Dönüştür</button>
+              <button class="btn-secondary" onclick="showToast('${c.no} için Teklif Hazırlama canlı sekmede açıldı.')">Teklif Oluştur</button>
+              <button class="btn-primary" style="height:30px;font-size:12px" onclick="toggleClosePop()">Tamamla</button>
+            </div>
+          </div>
+
+          <div class="inline-pop ${state.escOpen?'open':''}">
+            <div class="ip-title"><span>Yönetici Sevk Gerekçesi Seçin (Canlı Yönetici Gündemine İletilir)</span><button class="link-btn" onclick="toggleEsc()">Kapat</button></div>
+            <div class="ip-chips">
+              ${["İskonto / Fiyat Onayı","VIP Müşteri Şikâyeti","Tedarikçi / Stok Krizi","Teknik Onay"].map(r => `<button class="chip-mini" onclick="escalate('${r}')">${r}</button>`).join("")}
+            </div>
+          </div>
+
+          <div class="inline-pop closure ${state.closeOpen?'open':''}">
+            <div class="ip-title"><span>Kapanış Gerekçesi Seçin</span><button class="link-btn" onclick="toggleClosePop()">Kapat</button></div>
+            <div class="ip-chips">
+              ${["Çözüldü","İşe Dönüştü","Teklif Onaylandı","Müşteri Vazgeçti / Mükerrer"].map(r => `<button class="chip-mini" onclick="completeCase('${r}')">${r}</button>`).join("")}
+            </div>
+          </div>
+        </div>
+
+        <div class="detail-body">
+          <div class="checklist-box">
+            <div class="section-hdr"><span>Kontrol Listesi</span><span class="tabnum">${c.checklist.filter(i=>i.done).length}/${c.checklist.length}</span></div>
+            ${c.checklist.map(i => `
+              <div class="chk-row ${i.done?'done':''}">
+                <input type="checkbox" ${i.done?'checked':''} onchange="toggleChk(${i.id})" />
+                <span>${i.title}</span>
+                <button class="del-x" onclick="delChk(${i.id})">✕</button>
+              </div>
+            `).join("")}
+            <div class="chk-add">
+              <input id="newChkInput" placeholder="Yeni kontrol maddesi ekle..." onkeydown="if(event.key==='Enter') addChk()" />
+              <button class="btn-secondary" style="height:28px" onclick="addChk()">Ekle</button>
+            </div>
+          </div>
+
+          <div>
+            <div class="section-hdr"><span>Vaka Zaman Çizelgesi</span><span class="tabnum">${c.timeline.length} kayıt</span></div>
+            <div class="timeline">
+              ${c.timeline.map(t => `
+                <div class="tl-item t-${t.type}">
+                  <div class="tl-head">
+                    <div><span class="tl-author">${t.author}</span> (${t.role}) <span class="tl-type">${typeTitle[t.type] || 'Not'}</span></div>
+                    <span class="tabnum">${t.time}</span>
+                  </div>
+                  <div class="tl-content">${t.text}</div>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </div>
+
+        <div class="composer">
+          <div class="comp-row">
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap">
+              <span style="font-size:11px;color:var(--text-3);font-weight:600">Sonuç:</span>
+              <button class="chip-mini" onclick="addOutcome('Ulaşılamadı - Tekrar Ara')">Ulaşılamadı - Tekrar Ara</button>
+              <button class="chip-mini" onclick="addOutcome('Keşif İstedi')">Keşif İstedi</button>
+              <button class="chip-mini" onclick="addOutcome('Teklif Bekliyor')">Teklif Bekliyor</button>
+              <button class="chip-mini" onclick="addOutcome('Randevu Planlandı')">Randevu Planlandı</button>
+            </div>
+          </div>
+          <div class="comp-row">
+            <div style="display:flex;align-items:center;gap:5px">
+              <span style="font-size:11px;color:var(--text-3);font-weight:600">Ertele:</span>
+              <button class="chip-mini tabnum" onclick="snooze('+30 dk')">+30 dk</button>
+              <button class="chip-mini tabnum" onclick="snooze('+2 saat')">+2 saat</button>
+              <button class="chip-mini tabnum" onclick="snooze('Bugün 16:00')">Bugün 16:00</button>
+              <button class="chip-mini tabnum" onclick="snooze('Yarın 09:30')">Yarın 09:30</button>
+            </div>
+            <div style="display:flex;align-items:center;gap:4px">
+              <button class="chip-mini mono" onclick="insertTpl('/kesif')">/kesif</button>
+              <button class="chip-mini mono" onclick="insertTpl('/teklif')">/teklif</button>
+              <button class="chip-mini mono" onclick="insertTpl('/randevu')">/randevu</button>
+            </div>
+          </div>
+          <div class="comp-input-row">
+            <textarea id="noteInput" placeholder="Görüşme notu veya aksiyon yazın... (Ctrl+Enter ile ekle)" onkeydown="if(event.ctrlKey && event.key==='Enter'){addNote();}"></textarea>
+            <button class="send-btn" onclick="addNote()">Not Ekle</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function currentCase() { return state.cases.find(x => x.id === state.selectedId); }
+  function nowStr() { const d = new Date(); return `04.12 ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; }
+
+  function copyPhone(p) { navigator.clipboard?.writeText(p); showToast(`Telefon kopyalandı: ${p}`); }
+  function toggleMemory() { state.memoryOpen = !state.memoryOpen; renderDetail(); }
+  function toggleEsc() { state.closeOpen = false; state.escOpen = !state.escOpen; renderDetail(); }
+  function toggleClosePop() { state.escOpen = false; state.closeOpen = !state.closeOpen; renderDetail(); }
+
+  function setBall(val) {
+    const c = currentCase(); if (!c) return;
+    c.ball = val;
+    const lbl = { Us:"Ekip İşleminde", Customer:"Müşteri Dönüşü", Manager:"Yönetici Onayında" }[val];
+    c.timeline.push({ type:"handoff", author:"Operatör", role:"Ekip", time:nowStr(), text:`Sorumluluk durumu güncellendi: ${lbl}` });
+    showToast(`Sorumluluk: ${lbl}`);
+    renderAll();
+  }
+
+  function reassign(name) {
+    const c = currentCase(); if (!c) return;
+    c.assigned = name;
+    c.timeline.push({ type:"handoff", author:"Operatör", role:"Ekip", time:nowStr(), text:`Sorumlu devredildi: ${name}` });
+    showToast(`Sorumlu atandı: ${name}`);
+    renderAll();
+  }
+
+  function escalate(reason) {
+    const c = currentCase(); if (!c) return;
+    c.ball = "Manager";
+    state.escOpen = false;
+    c.timeline.push({ type:"handoff", author:"Operatör", role:"Ekip", time:nowStr(), text:`Vaka yönetici incelemesine sevk edildi — Gerekçe: ${reason}` });
+    showToast("Yönetici Gündemine canlı olarak sevk edildi.");
+    renderAll();
+  }
+
+  function completeCase(reason) {
+    const c = currentCase(); if (!c) return;
+    c.status = "Completed"; c.overdue = false; c.sla = ""; c.followLabel = "Tamamlandı";
+    state.closeOpen = false;
+    c.timeline.push({ type:"note", author:"Operatör", role:"Ekip", time:nowStr(), text:`Vaka kapatıldı (${reason}).` });
+    showToast(`${c.no} tamamlandı (${reason}).`);
+    renderAll();
+  }
+
+  function addOutcome(out) {
+    const c = currentCase(); if (!c) return;
+    c.timeline.push({ type:"call", author:"Operatör", role:"Ekip", time:nowStr(), text:`Arama sonucu: ${out}` });
+    if (out.startsWith("Ulaşılamadı")) {
+      c.followLabel = "+2 saat (Oto)";
+      c.timeline.push({ type:"snooze", author:"Sistem", role:"Otomasyon", time:nowStr(), text:"Ulaşılamadı — otomatik geri arama (+2 saat) planlandı." });
+      showToast("Arama kaydedildi ve +2 saat geri arama otomatik kuruldu.");
+    } else {
+      showToast(`Arama sonucu kaydedildi: ${out}`);
+    }
+    renderAll();
+  }
+
+  function snooze(lbl) {
+    const c = currentCase(); if (!c) return;
+    c.followLabel = lbl; c.overdue = false; c.sla = lbl;
+    c.timeline.push({ type:"snooze", author:"Operatör", role:"Ekip", time:nowStr(), text:`Takip ertelendi: ${lbl}` });
+    showToast(`Vaka ertelendi: ${lbl}`);
+    renderAll();
+  }
+
+  function insertTpl(k) {
+    const map = {
+      "/kesif": "[KEŞİF TALEBİ] Adres teyit edildi. Uygun gün/saat: __.__.____ __:__ • Not: ",
+      "/teklif": "[TEKLİF ÖZETİ] Revize teklif iletildi. Tutar: ___ ₺ + KDV • Geçerlilik: 15 gün.",
+      "/randevu": "[RANDEVU ONAYI] Teknik ekip ziyareti planlandı. Tarih/Saat: __.__.____ __:__"
+    };
+    const ta = document.getElementById("noteInput");
+    ta.value = ta.value ? ta.value + "\n" + map[k] : map[k];
+    ta.focus();
+  }
+
+  function addNote() {
+    const ta = document.getElementById("noteInput");
+    const txt = ta.value.trim(); if (!txt) return;
+    const c = currentCase(); if (!c) return;
+    c.timeline.push({ type:"note", author:"Operatör", role:"Ekip", time:nowStr(), text:txt });
+    ta.value = "";
+    showToast("Zaman çizelgesine not eklendi.");
+    renderAll();
+  }
+
+  function toggleChk(id) {
+    const c = currentCase(); const item = c?.checklist.find(x => x.id === id);
+    if (item) { item.done = !item.done; renderDetail(); }
+  }
+  function delChk(id) {
+    const c = currentCase(); if (!c) return;
+    c.checklist = c.checklist.filter(x => x.id !== id); renderDetail();
+  }
+  function addChk() {
+    const inp = document.getElementById("newChkInput"); const v = inp.value.trim(); if (!v) return;
+    const c = currentCase(); if (!c) return;
+    c.checklist.push({ id: Date.now(), title: v, done: false });
+    renderDetail();
+  }
+  function saveCurrentView() {
+    const inp = document.getElementById("savedViewInput"); const v = inp.value.trim(); if (!v) return;
+    state.savedViews.push({ name: v, folder: state.folder });
+    inp.value = ""; showToast(`'${v}' görünümü kaydedildi.`); renderAll();
+  }
+
+  // Drawer logic
+  function openDrawer() {
+    document.getElementById("drawerErr").classList.remove("open");
+    document.getElementById("drawerOverlay").classList.add("open");
+    setTimeout(() => document.getElementById("dPhone").focus(), 40);
+  }
+  function closeDrawer() { document.getElementById("drawerOverlay").classList.remove("open"); }
+  function pickSeg(gid, btn) {
+    document.querySelectorAll(`#${gid} .seg-opt`).forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+  }
+  function pickCat(btn) { pickSeg("dCatGroup", btn); document.getElementById("dCatEcho").textContent = btn.dataset.val; }
+  function pickFollow(btn) { pickSeg("dFollowGroup", btn); document.getElementById("dFollowEcho").textContent = btn.dataset.val; }
+  function checkDuplicateCaller() {
+    const p = document.getElementById("dPhone").value.replace(/\D/g, "");
+    document.getElementById("dupCard").classList.toggle("open", p.startsWith("0532"));
+  }
+  function openExistingDuplicate() { closeDrawer(); clearAllFilters(); selectCase(101); showToast("Mevcut açık vaka açıldı: TALEP-20261204-01"); }
+  function saveNewCase() {
+    const phone = document.getElementById("dPhone").value.trim();
+    const caller = document.getElementById("dCaller").value.trim();
+    const subj = document.getElementById("dSubject").value.trim();
+    const notes = document.getElementById("dNotes").value.trim();
+    const err = document.getElementById("drawerErr");
+    if (!phone && !caller) {
+      err.textContent = "Lütfen en azından bir telefon numarası veya arayan adı giriniz.";
+      err.classList.add("open"); return;
+    }
+    const cat = document.querySelector("#dCatGroup .active").dataset.val;
+    const ball = document.querySelector("#dBallGroup .active").dataset.val;
+    const follow = document.querySelector("#dFollowGroup .active").dataset.val;
+    const newId = Date.now();
+    state.cases.unshift({
+      id: newId, no: `TALEP-20261204-${String(state.cases.length+1).padStart(2,'0')}`,
+      caller: caller || "Bilinmeyen Arayan", company: "Yeni Kayıt",
+      phone: phone || "-", address: "Adres kaydı henüz girilmedi",
+      subject: subj || `${cat} Talebi`, summary: notes || subj || `${cat} talebi açıldı.`,
+      priority: cat === "Yönetici" ? "Critical" : cat === "Şikâyet" ? "High" : "Normal",
+      status: "Open", ball, assigned: "Mehmet Kaya", overdue: false, sla: follow,
+      day: 4, followLabel: follow, linked: "", balance: "", mem90: "Yeni müşteri kaydı",
+      checklist: [],
+      timeline: [{ type:"note", author:"Operatör", role:"Ekip", time:nowStr(), text: notes || `${cat} talebi oluşturuldu.` }]
+    });
+    ["dPhone","dCaller","dSubject","dNotes"].forEach(id => document.getElementById(id).value = "");
+    document.getElementById("dupCard").classList.remove("open");
+    closeDrawer();
+    state.folder = "All"; state.search = ""; state.selectedDay = null; state.selectedId = newId;
+    showToast("Yeni vaka kaydı oluşturuldu ve Vaka Defteri'nde açıldı.");
+    renderAll();
+  }
+
+  let toastTimer;
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+
+  document.addEventListener("keydown", e => {
+    if (e.ctrlKey && e.key.toLowerCase() === "n") { e.preventDefault(); openDrawer(); }
+    if (e.key === "Escape") closeDrawer();
+  });
+
+  renderAll();
+</script>
+</body>
+</html>

@@ -180,98 +180,94 @@ namespace KamatekCrm.ApplicationCore.Services
 
             try
             {
-                var sourceCustomer = await _unitOfWork.Repository<Customer>().GetByIdAsync(sourceCustomerId, cancellationToken);
-                if (sourceCustomer is null || sourceCustomer.IsDeleted)
-                    return Result.Failure($"Kaynak müşteri bulunamadı veya silinmiş (ID: {sourceCustomerId})");
-
-                var targetCustomer = await _unitOfWork.Repository<Customer>().GetByIdAsync(targetCustomerId, cancellationToken);
-                if (targetCustomer is null || targetCustomer.IsDeleted)
-                    return Result.Failure($"Hedef müşteri bulunamadı veya silinmiş (ID: {targetCustomerId})");
-
-                await _unitOfWork.BeginTransactionAsync(cancellationToken);
-
-                // 1. İş Emirlerini Aktar
-                var jobs = await _unitOfWork.Repository<ServiceJob>().FindAsync(j => j.CustomerId == sourceCustomerId, cancellationToken);
-                foreach (var job in jobs)
+                return await _unitOfWork.ExecuteInTransactionAsync(async () =>
                 {
-                    job.CustomerId = targetCustomerId;
-                    _unitOfWork.Repository<ServiceJob>().Update(job);
-                }
+                    var sourceCustomer = await _unitOfWork.Repository<Customer>().GetByIdAsync(sourceCustomerId, cancellationToken);
+                    if (sourceCustomer is null || sourceCustomer.IsDeleted)
+                        return Result.Failure($"Kaynak müşteri bulunamadı veya silinmiş (ID: {sourceCustomerId})");
 
-                // 2. Finansal Hareketleri (Transactions) Aktar
-                var transactions = await _unitOfWork.Repository<Transaction>().FindAsync(t => t.CustomerId == sourceCustomerId, cancellationToken);
-                foreach (var tr in transactions)
-                {
-                    tr.CustomerId = targetCustomerId;
-                    _unitOfWork.Repository<Transaction>().Update(tr);
-                }
+                    var targetCustomer = await _unitOfWork.Repository<Customer>().GetByIdAsync(targetCustomerId, cancellationToken);
+                    if (targetCustomer is null || targetCustomer.IsDeleted)
+                        return Result.Failure($"Hedef müşteri bulunamadı veya silinmiş (ID: {targetCustomerId})");
 
-                // 3. Satış Emirlerini (SalesOrders) Aktar
-                var sales = await _unitOfWork.Repository<SalesOrder>().FindAsync(s => s.CustomerId == sourceCustomerId, cancellationToken);
-                foreach (var s in sales)
-                {
-                    s.CustomerId = targetCustomerId;
-                    _unitOfWork.Repository<SalesOrder>().Update(s);
-                }
+                    // 1. İş Emirlerini Aktar
+                    var jobs = await _unitOfWork.Repository<ServiceJob>().FindAsync(j => j.CustomerId == sourceCustomerId, cancellationToken);
+                    foreach (var job in jobs)
+                    {
+                        job.CustomerId = targetCustomerId;
+                        _unitOfWork.Repository<ServiceJob>().Update(job);
+                    }
 
-                // 4. Teklifleri (Quotes) Aktar
-                var quotes = await _unitOfWork.Repository<Quote>().FindAsync(q => q.CustomerId == sourceCustomerId, cancellationToken);
-                foreach (var q in quotes)
-                {
-                    q.CustomerId = targetCustomerId;
-                    _unitOfWork.Repository<Quote>().Update(q);
-                }
+                    // 2. Finansal Hareketleri (Transactions) Aktar
+                    var transactions = await _unitOfWork.Repository<Transaction>().FindAsync(t => t.CustomerId == sourceCustomerId, cancellationToken);
+                    foreach (var tr in transactions)
+                    {
+                        tr.CustomerId = targetCustomerId;
+                        _unitOfWork.Repository<Transaction>().Update(tr);
+                    }
 
-                // 5. Müşteri Cihazlarını/Varlıklarını (Assets) Aktar
-                var assets = await _unitOfWork.Repository<CustomerAsset>().FindAsync(a => a.CustomerId == sourceCustomerId, cancellationToken);
-                foreach (var a in assets)
-                {
-                    a.CustomerId = targetCustomerId;
-                    _unitOfWork.Repository<CustomerAsset>().Update(a);
-                }
+                    // 3. Satış Emirlerini (SalesOrders) Aktar
+                    var sales = await _unitOfWork.Repository<SalesOrder>().FindAsync(s => s.CustomerId == sourceCustomerId, cancellationToken);
+                    foreach (var s in sales)
+                    {
+                        s.CustomerId = targetCustomerId;
+                        _unitOfWork.Repository<SalesOrder>().Update(s);
+                    }
 
-                // 6. Müşteri Etkileşimlerini (Interactions) Aktar
-                var interactions = await _unitOfWork.Repository<CustomerInteraction>().FindAsync(i => i.CustomerId == sourceCustomerId, cancellationToken);
-                foreach (var i in interactions)
-                {
-                    i.CustomerId = targetCustomerId;
-                    _unitOfWork.Repository<CustomerInteraction>().Update(i);
-                }
+                    // 4. Teklifleri (Quotes) Aktar
+                    var quotes = await _unitOfWork.Repository<Quote>().FindAsync(q => q.CustomerId == sourceCustomerId, cancellationToken);
+                    foreach (var q in quotes)
+                    {
+                        q.CustomerId = targetCustomerId;
+                        _unitOfWork.Repository<Quote>().Update(q);
+                    }
 
-                // 7. Müşteri Aktivitelerini (Activities) Aktar
-                var activities = await _unitOfWork.Repository<CustomerActivity>().FindAsync(a => a.CustomerId == sourceCustomerId, cancellationToken);
-                foreach (var a in activities)
-                {
-                    a.CustomerId = targetCustomerId;
-                    _unitOfWork.Repository<CustomerActivity>().Update(a);
-                }
+                    // 5. Müşteri Cihazlarını/Varlıklarını (Assets) Aktar
+                    var assets = await _unitOfWork.Repository<CustomerAsset>().FindAsync(a => a.CustomerId == sourceCustomerId, cancellationToken);
+                    foreach (var a in assets)
+                    {
+                        a.CustomerId = targetCustomerId;
+                        _unitOfWork.Repository<CustomerAsset>().Update(a);
+                    }
 
-                // 8. Hedef Müşteri Toplamlarını ve Birleştirme Notunu Güncelle
-                targetCustomer.TotalSpent += sourceCustomer.TotalSpent;
-                targetCustomer.TotalPurchaseCount += sourceCustomer.TotalPurchaseCount;
-                targetCustomer.LoyaltyPoints += sourceCustomer.LoyaltyPoints;
-                string mergeNote = $"[BİRLEŞTİRME: {DateTime.UtcNow:dd.MM.yyyy HH:mm}] {sourceCustomer.FullName} ({sourceCustomer.CustomerCode}) kartı bu hesaba aktarıldı.";
-                targetCustomer.Notes = string.IsNullOrWhiteSpace(targetCustomer.Notes) ? mergeNote : $"{targetCustomer.Notes}\n{mergeNote}";
-                targetCustomer.ModifiedDate = DateTime.UtcNow;
-                _unitOfWork.Repository<Customer>().Update(targetCustomer);
+                    // 6. Müşteri Etkileşimlerini (Interactions) Aktar
+                    var interactions = await _unitOfWork.Repository<CustomerInteraction>().FindAsync(i => i.CustomerId == sourceCustomerId, cancellationToken);
+                    foreach (var i in interactions)
+                    {
+                        i.CustomerId = targetCustomerId;
+                        _unitOfWork.Repository<CustomerInteraction>().Update(i);
+                    }
 
-                // 9. Kaynak Müşteriyi Arşivle (Soft Delete)
-                sourceCustomer.IsDeleted = true;
-                sourceCustomer.DeletedAt = DateTime.UtcNow;
-                sourceCustomer.ModifiedDate = DateTime.UtcNow;
-                string sourceNote = $"[BİRLEŞTİRİLDİ: {DateTime.UtcNow:dd.MM.yyyy HH:mm}] Bu kart {targetCustomer.FullName} ({targetCustomer.CustomerCode}) ile birleştirilerek arşivlendi.";
-                sourceCustomer.Notes = string.IsNullOrWhiteSpace(sourceCustomer.Notes) ? sourceNote : $"{sourceCustomer.Notes}\n{sourceNote}";
-                _unitOfWork.Repository<Customer>().Update(sourceCustomer);
+                    // 7. Müşteri Aktivitelerini (Activities) Aktar
+                    var activities = await _unitOfWork.Repository<CustomerActivity>().FindAsync(a => a.CustomerId == sourceCustomerId, cancellationToken);
+                    foreach (var a in activities)
+                    {
+                        a.CustomerId = targetCustomerId;
+                        _unitOfWork.Repository<CustomerActivity>().Update(a);
+                    }
 
-                // 10. Kaydet ve Transaction Commit
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
-                await _unitOfWork.CommitAsync(cancellationToken);
+                    // 8. Hedef Müşteri Toplamlarını ve Birleştirme Notunu Güncelle
+                    targetCustomer.TotalSpent += sourceCustomer.TotalSpent;
+                    targetCustomer.TotalPurchaseCount += sourceCustomer.TotalPurchaseCount;
+                    targetCustomer.LoyaltyPoints += sourceCustomer.LoyaltyPoints;
+                    string mergeNote = $"[BİRLEŞTİRME: {DateTime.UtcNow:dd.MM.yyyy HH:mm}] {sourceCustomer.FullName} ({sourceCustomer.CustomerCode}) kartı bu hesaba aktarıldı.";
+                    targetCustomer.Notes = string.IsNullOrWhiteSpace(targetCustomer.Notes) ? mergeNote : $"{targetCustomer.Notes}\n{mergeNote}";
+                    targetCustomer.ModifiedDate = DateTime.UtcNow;
+                    _unitOfWork.Repository<Customer>().Update(targetCustomer);
 
-                return Result.Success();
+                    // 9. Kaynak Müşteriyi Arşivle (Soft Delete)
+                    sourceCustomer.IsDeleted = true;
+                    sourceCustomer.DeletedAt = DateTime.UtcNow;
+                    sourceCustomer.ModifiedDate = DateTime.UtcNow;
+                    string sourceNote = $"[BİRLEŞTİRİLDİ: {DateTime.UtcNow:dd.MM.yyyy HH:mm}] Bu kart {targetCustomer.FullName} ({targetCustomer.CustomerCode}) ile birleştirilerek arşivlendi.";
+                    sourceCustomer.Notes = string.IsNullOrWhiteSpace(sourceCustomer.Notes) ? sourceNote : $"{sourceCustomer.Notes}\n{sourceNote}";
+                    _unitOfWork.Repository<Customer>().Update(sourceCustomer);
+
+                    return Result.Success();
+                }, cancellationToken);
             }
             catch (Exception ex)
             {
-                await _unitOfWork.RollbackAsync(cancellationToken);
                 return Result.Failure($"Müşteri birleştirme işlemi başarısız: {ex.Message}");
             }
         }

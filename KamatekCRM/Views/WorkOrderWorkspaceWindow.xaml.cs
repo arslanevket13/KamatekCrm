@@ -17,6 +17,8 @@ namespace KamatekCrm.Views
     {
         private readonly WorkOrderWorkspaceViewModel _viewModel;
         private readonly Action<WorkstationDataChangedEvent> _onDataChanged;
+        private bool _isCloseConfirmed;
+        private bool _isClosePromptOpen;
 
         public WorkOrderWorkspaceWindow(WorkOrderWorkspaceViewModel viewModel)
         {
@@ -29,6 +31,7 @@ namespace KamatekCrm.Views
 
             _viewModel.RequestClose += OnCloseRequested;
             _viewModel.RequestBrowsePhotos += OnRequestBrowsePhotos;
+            Closing += OnWindowClosing;
             Closed += OnWindowClosed;
 
             SendToScreenButton.Visibility = MonitorHelper.HasMultipleMonitors
@@ -84,12 +87,55 @@ namespace KamatekCrm.Views
             Close();
         }
 
+        private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+        {
+            System.Windows.Input.Keyboard.ClearFocus();
+
+            if (_isCloseConfirmed || !_viewModel.IsDirty)
+            {
+                return;
+            }
+
+            e.Cancel = true;
+            if (_isClosePromptOpen)
+            {
+                return;
+            }
+
+            _isClosePromptOpen = true;
+            _ = Dispatcher.InvokeAsync(async () =>
+            {
+                try
+                {
+                    var dialogService = App.ServiceProvider?.GetService(typeof(KamatekCrm.Shared.Services.IDialogService))
+                        as KamatekCrm.Shared.Services.IDialogService;
+                    bool confirm = dialogService == null || await dialogService.ShowConfirmationAsync(
+                        "İş emri çalışma alanında kaydedilmemiş değişiklikler var. Pencereyi kapatmak istiyor musunuz?",
+                        "Kaydedilmemiş Değişiklikler");
+                    if (confirm)
+                    {
+                        _isCloseConfirmed = true;
+                        Close();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Error(ex, "WorkOrderWorkspaceWindow kapatma onayı hatası.");
+                }
+                finally
+                {
+                    _isClosePromptOpen = false;
+                }
+            });
+        }
+
         private void OnWindowClosed(object? sender, EventArgs e)
         {
             EventAggregator.Instance.Unsubscribe(_onDataChanged);
             EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob"));
             _viewModel.RequestClose -= OnCloseRequested;
             _viewModel.RequestBrowsePhotos -= OnRequestBrowsePhotos;
+            Closing -= OnWindowClosing;
             Closed -= OnWindowClosed;
         }
     }

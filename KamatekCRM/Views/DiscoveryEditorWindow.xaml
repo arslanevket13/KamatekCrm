@@ -4,15 +4,17 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:converters="clr-namespace:KamatekCrm.Converters"
+        xmlns:components="clr-namespace:KamatekCrm.Components"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         mc:Ignorable="d"
         Title="Keşif Raporu"
-        Width="1060" Height="660"
+        Width="1060" Height="680"
         MinWidth="800" MinHeight="500"
+        ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         AutomationProperties.Name="Keşif raporu düzenleme"
         Style="{DynamicResource PremiumWindowStyle}"
-        Background="{DynamicResource SurfacePageBrush}">
+        Background="{DynamicResource DsCanvasBrush}">
 
     <Window.InputBindings>
         <KeyBinding Key="Esc" Command="{Binding CancelCommand}"/>
@@ -39,17 +41,22 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Text="{Binding HeaderTitle}" FontSize="20" FontWeight="Bold"
-                           Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                <TextBlock Text="{Binding HeaderSubtitle}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                           Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                <TextBlock Text="{Binding HeaderSubtitle}" FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}"
                            TextTrimming="CharacterEllipsis" MaxWidth="640"/>
+                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                    <ui:SymbolIcon Symbol="Location20" FontSize="12" Foreground="{DynamicResource DsTextMutedBrush}" Margin="0,0,4,0"/>
+                    <TextBlock Text="{Binding CustomerAddress}" FontSize="11.5" Foreground="{DynamicResource DsTextMutedBrush}"
+                               TextTrimming="CharacterEllipsis" MaxWidth="620"/>
+                </StackPanel>
             </StackPanel>
-            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                <ui:Button Content="➕ Stoktan Malzeme" Command="{Binding AddMaterialFromStockCommand}" Appearance="Primary"
-                           Height="38" Padding="14,0" Margin="0,0,8,0" Cursor="Hand" FontSize="12"/>
-                <ui:Button Content="➕ Özel Malzeme" Command="{Binding AddCustomMaterialCommand}" Appearance="Secondary"
-                           Height="38" Padding="14,0" Margin="0,0,8,0" Cursor="Hand" FontSize="12"/>
-                <ui:Button Content="➕ Ziyaret Ekle" Command="{Binding AddVisitCommand}" Appearance="Secondary"
-                           Height="38" Padding="14,0" Cursor="Hand" FontSize="12"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button Icon="{ui:SymbolIcon Add20}" Content="Stoktan Malzeme" Command="{Binding AddMaterialFromStockCommand}" Appearance="Primary"
+                           Height="36" Padding="14,0" Margin="0,0,8,0" Cursor="Hand" FontSize="12"/>
+                <ui:Button Icon="{ui:SymbolIcon Add20}" Content="Özel Malzeme" Command="{Binding AddCustomMaterialCommand}" Appearance="Secondary"
+                           Height="36" Padding="14,0" Margin="0,0,8,0" Cursor="Hand" FontSize="12"/>
+                <ui:Button Icon="{ui:SymbolIcon CalendarAdd20}" Content="Ziyaret Ekle" Command="{Binding AddVisitCommand}" Appearance="Secondary"
+                           Height="36" Padding="14,0" Cursor="Hand" FontSize="12"/>
             </StackPanel>
         </Grid>
 
@@ -68,11 +75,11 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                    <Border Grid.Row="0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                    <Border Grid.Row="0" Background="{DynamicResource DsSurfaceBrush}"
+                            BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
-                            <TextBlock Text="📋 TEKNİK RAPOR" FontSize="13" FontWeight="Bold"
-                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,10"/>
+                            <TextBlock Text="TEKNİK RAPOR &amp; PERSONEL ATAMASI" FontSize="12" FontWeight="Bold"
+                                       Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,10"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
@@ -81,38 +88,86 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Teknik Tespit Notları (sahadaki durum, altyapı, güzergah)" FontSize="11"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <ui:TextBox Text="{Binding TechnicalNotes, UpdateSourceTrigger=PropertyChanged}"
-                                                AcceptsReturn="True" MinHeight="110" Margin="0,2,0,8" HorizontalAlignment="Stretch"/>
-                                    <TextBlock Text="Tahmini İşçilik (saat)" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                               Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                    <components:SmartNoteEditor Text="{Binding TechnicalNotes, UpdateSourceTrigger=PropertyChanged}"
+                                                                Placeholder="Saha tespitlerini, kablo güzergahını ve altyapı notlarını yazın..."
+                                                                MaxAutoHeight="160" Margin="0,4,0,8"/>
+                                    <TextBlock Text="Tahmini İşçilik (saat)" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
                                     <ui:NumberBox Value="{Binding EstimatedLaborHours}" Minimum="0" HorizontalAlignment="Stretch"
-                                                  Height="38" Margin="0,2,0,0"/>
+                                                  Height="36" Margin="0,2,0,0"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Önerilen Çözüm / Keşif Sonucu" FontSize="11"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <ui:TextBox Text="{Binding RecommendedSolution, UpdateSourceTrigger=PropertyChanged}"
-                                                AcceptsReturn="True" MinHeight="110" Margin="0,2,0,8" HorizontalAlignment="Stretch"/>
-                                    <TextBlock Text="Keşfi Yapan Teknisyen" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                    <ui:TextBox Text="{Binding TechnicianName}" Margin="0,2,0,0"/>
+                                               Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                    <components:SmartNoteEditor Text="{Binding RecommendedSolution, UpdateSourceTrigger=PropertyChanged}"
+                                                                Placeholder="Önerilen sistem, kapsam ve keşif sonucunu yazın..."
+                                                                MaxAutoHeight="160" Margin="0,4,0,8"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="140"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Keşif Teknisyeni" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                            <ComboBox ItemsSource="{Binding Technicians}" SelectedItem="{Binding SelectedTechnician}"
+                                                      DisplayMemberPath="FullName" IsEditable="True" Text="{Binding TechnicianName}"
+                                                      Height="36" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Planlanan Tarih" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                            <DatePicker SelectedDate="{Binding ScheduledVisitDate, UpdateSourceTrigger=PropertyChanged}"
+                                                        Height="36" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </StackPanel>
                             </Grid>
+
+                            <!-- SmartAlertEngine Çakışma Uyarısı + Boş Slot Önerisi -->
+                            <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="6"
+                                    Background="{DynamicResource DsDangerBgBrush}"
+                                    BorderBrush="{DynamicResource DsDangerBorderBrush}" BorderThickness="1"
+                                    Visibility="{Binding HasScheduleConflict, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="Warning20" FontSize="14" Foreground="{DynamicResource DsDangerBrush}" Margin="0,0,6,0"/>
+                                        <TextBlock Text="{Binding ConflictWarningText}" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource DsDangerBrush}" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                    <ItemsControl ItemsSource="{Binding SuggestedFreeSlots}" Margin="0,6,0,0">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Content="{Binding StringFormat='Boş Slot: {0:dd.MM HH:mm}'}"
+                                                        Command="{Binding DataContext.ApplySuggestedSlotCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Style="{DynamicResource DsButtonGhost}"
+                                                        Padding="8,3" Margin="0,0,6,0" FontSize="11" Cursor="Hand"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
                         </StackPanel>
                     </Border>
 
-                    <Border Grid.Row="1" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
+                    <Border Grid.Row="1" Background="{DynamicResource DsSurfaceBrush}"
+                            BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Text="📦 TAHMİNİ MALZEMELER (teklife kopyalanır)" FontSize="13" FontWeight="Bold"
-                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                            <TextBlock Grid.Row="0" Text="TAHMİNİ MALZEMELER (teklife kopyalanır)" FontSize="12" FontWeight="Bold"
+                                       Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,8"/>
                             <DataGrid Grid.Row="1" ItemsSource="{Binding Materials}" AutoGenerateColumns="False"
                                       CanUserAddRows="False" CanUserDeleteRows="False"
                                       HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                                      HorizontalGridLinesBrush="{DynamicResource BorderSubtleBrush}"
+                                      HorizontalGridLinesBrush="{DynamicResource DsDividerBrush}"
                                       Background="Transparent" BorderThickness="0" RowHeaderWidth="0" MinRowHeight="34"
                                       AlternatingRowBackground="{DynamicResource AlternatingRowBrush}"
                                       VirtualizingPanel.IsVirtualizing="True"
@@ -125,9 +180,9 @@
                                     <DataGridTemplateColumn Header="" Width="40">
                                         <DataGridTemplateColumn.CellTemplate>
                                             <DataTemplate>
-                                                <ui:Button Content="🗑" Command="{Binding DataContext.RemoveMaterialCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                <ui:Button Icon="{ui:SymbolIcon Delete20}" Command="{Binding DataContext.RemoveMaterialCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
                                                            CommandParameter="{Binding}" Height="26" Width="26" Padding="0" FontSize="11"
-                                                           ToolTip="Malzemeyi Sil" Foreground="{DynamicResource ThemeError}" Cursor="Hand"/>
+                                                           ToolTip="Malzemeyi Sil" Foreground="{DynamicResource DsDangerBrush}" Cursor="Hand"/>
                                             </DataTemplate>
                                         </DataGridTemplateColumn.CellTemplate>
                                     </DataGridTemplateColumn>
@@ -136,20 +191,20 @@
                         </Grid>
                     </Border>
 
-                    <Border Grid.Row="2" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+                    <Border Grid.Row="2" Background="{DynamicResource DsSurfaceBrush}"
+                            BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
                             <DockPanel Grid.Row="0" Margin="0,0,0,8">
-                                <TextBlock Text="🖼️ FOTOĞRAF / BELGE EKLERİ" FontSize="13" FontWeight="Bold"
-                                           Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="FOTOĞRAF / BELGE EKLERİ" FontSize="12" FontWeight="Bold"
+                                           Foreground="{DynamicResource DsTextPrimaryBrush}" VerticalAlignment="Center"/>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                                     <TextBlock Text="{Binding PhotoSummary}" FontSize="11"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                                    <ui:Button Content="➕ Dosya Ekle" Command="{Binding AddPhotosCommand}" Appearance="Secondary"
+                                               Foreground="{DynamicResource DsTextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                    <ui:Button Icon="{ui:SymbolIcon Add20}" Content="Dosya Ekle" Command="{Binding AddPhotosCommand}" Appearance="Secondary"
                                                Height="30" Padding="10,0" Cursor="Hand" FontSize="11"/>
                                 </StackPanel>
                             </DockPanel>
@@ -177,10 +232,10 @@
                                                         </Style>
                                                     </Image.Style>
                                                 </Image>
-                                                <TextBlock Text="📄" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                           ToolTip="{Binding}" Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
+                                                <ui:SymbolIcon Symbol="Document24" FontSize="26" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               ToolTip="{Binding}" Foreground="{DynamicResource DsTextSecondaryBrush}">
+                                                    <ui:SymbolIcon.Style>
+                                                        <Style TargetType="ui:SymbolIcon">
                                                             <Setter Property="Visibility" Value="Visible"/>
                                                             <Style.Triggers>
                                                                 <DataTrigger Binding="{Binding Converter={StaticResource FileIsImage}}" Value="True">
@@ -188,8 +243,8 @@
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
+                                                    </ui:SymbolIcon.Style>
+                                                </ui:SymbolIcon>
                                                 <Button Content="✕" Command="{Binding DataContext.RemovePhotoCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                         CommandParameter="{Binding}" Width="22" Height="22" Padding="0" FontSize="10"
                                                         HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0"
@@ -211,18 +266,18 @@
                             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14" Margin="0,0,0,12">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,8">
-                                <TextBlock Text="🚶 ÇOKLU KEŞİF ZİYARETLERİ" FontSize="13" FontWeight="Bold"
-                                           Foreground="{DynamicResource TextHeadingBrush}"/>
+                                <TextBlock Text="ÇOKLU KEŞİF ZİYARETLERİ" FontSize="12" FontWeight="Bold"
+                                           Foreground="{DynamicResource DsTextPrimaryBrush}"/>
                                 <TextBlock DockPanel.Dock="Right" Text="{Binding Visits.Count, StringFormat='{}{0} ziyaret'}" FontSize="11"
-                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                                           Foreground="{DynamicResource DsTextSecondaryBrush}" VerticalAlignment="Center"/>
                             </DockPanel>
 
                             <ItemsControl ItemsSource="{Binding Visits}" MaxHeight="300">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
                                         <Border CornerRadius="6" Padding="8" Margin="0,0,0,6"
-                                                Background="{DynamicResource SurfacePageBrush}"
-                                                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                                                Background="{DynamicResource DsCanvasBrush}"
+                                                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
                                             <Grid>
                                                 <Grid.RowDefinitions>
                                                     <RowDefinition Height="Auto"/>
@@ -236,22 +291,22 @@
                                                     </Grid.ColumnDefinitions>
                                                     <DatePicker SelectedDate="{Binding VisitDate, UpdateSourceTrigger=PropertyChanged}"
                                                                    Height="32" Margin="0,0,6,0" FontSize="11"/>
-                                                    <ui:Button Grid.Column="1" Content="🗑" Command="{Binding DataContext.RemoveVisitCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    <ui:Button Grid.Column="1" Icon="{ui:SymbolIcon Delete20}" Command="{Binding DataContext.RemoveVisitCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                                CommandParameter="{Binding}" Height="28" Width="28" Padding="0" FontSize="11"
-                                                               Foreground="{DynamicResource ThemeError}" Cursor="Hand" ToolTip="Ziyareti Sil"/>
+                                                               Foreground="{DynamicResource DsDangerBrush}" Cursor="Hand" ToolTip="Ziyareti Sil"/>
                                                 </Grid>
                                                 <ui:TextBox Grid.Row="1" Text="{Binding TechnicianName, UpdateSourceTrigger=PropertyChanged}"
                                                             Margin="0,4,0,0" Height="32" FontSize="11" PlaceholderText="Teknisyen"/>
-                                                <ui:TextBox Grid.Row="2" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
-                                                            Margin="0,4,0,0" AcceptsReturn="True" MinHeight="52" FontSize="11"
-                                                            PlaceholderText="Ziyaret notu"/>
+                                                <components:SmartNoteEditor Grid.Row="2" Text="{Binding Notes, UpdateSourceTrigger=PropertyChanged}"
+                                                                            Margin="0,4,0,0" MaxAutoHeight="100"
+                                                                            Placeholder="Ziyaret notu"/>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
-                            <TextBlock Text="Ziyaret yok — '➕ Ziyaret Ekle' ile ilk ziyareti kaydedin." FontSize="11"
-                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            <TextBlock Text="Ziyaret yok — 'Ziyaret Ekle' ile ilk ziyareti kaydedin." FontSize="11"
+                                       Foreground="{DynamicResource DsTextSecondaryBrush}"
                                        Visibility="{Binding HasNoVisits, Converter={StaticResource BoolToVis}}"/>
                         </StackPanel>
                     </Border>
@@ -271,8 +326,8 @@
                             </Style>
                         </Border.Style>
                         <StackPanel>
-                            <TextBlock Text="✅ KEŞİF TAMAMLAMA DOĞRULAMASI" FontSize="13" FontWeight="Bold"
-                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                            <TextBlock Text="KEŞİF TAMAMLAMA DOĞRULAMASI" FontSize="12" FontWeight="Bold"
+                                       Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,8"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
@@ -339,9 +394,9 @@
             <ui:Button HorizontalAlignment="Left" Content="İptal (Esc)" Command="{Binding CancelCommand}"
                        Appearance="Secondary" Height="40" Padding="20,0" Cursor="Hand"/>
             <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-                <ui:Button Content="💾 Kaydet (Ctrl+S)" Command="{Binding SaveCommand}"
+                <ui:Button Icon="{ui:SymbolIcon Save20}" Content="Kaydet (Ctrl+S)" Command="{Binding SaveCommand}"
                            Appearance="Secondary" Height="40" Padding="22,0" Margin="0,0,10,0" Cursor="Hand"/>
-                <ui:Button Content="✅ Keşifi Tamamla" Command="{Binding CompleteCommand}"
+                <ui:Button Icon="{ui:SymbolIcon Checkmark20}" Content="Keşifi Tamamla" Command="{Binding CompleteCommand}"
                            IsEnabled="{Binding IsReadyToComplete}" ToolTip="Doğrulama tamamlanınca keşfi tamamlar"
                            ToolTipService.ShowOnDisabled="True"
                            Appearance="Success" Height="40" Padding="24,0" Cursor="Hand"/>

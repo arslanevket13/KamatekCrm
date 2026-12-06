@@ -48,6 +48,7 @@
         <Geometry x:Key="BellIcon">M21,19V20H3V19L5,17V11C5,7.9 7.03,5.17 10,4.29C10,4.19 10,4.1 10,4A2,2 0 0,1 12,2A2,2 0 0,1 14,4C14,4.1 14,4.19 14,4.29C16.97,5.17 19,7.9 19,11V17L21,19M14,21A2,2 0 0,1 12,23A2,2 0 0,1 10,21</Geometry>
         <Geometry x:Key="SunIcon">M12,7A5,5 0 0,1 17,12A5,5 0 0,1 12,17A5,5 0 0,1 7,12A5,5 0 0,1 12,7M12,9A3,3 0 0,0 9,12A3,3 0 0,0 12,15A3,3 0 0,0 15,12A3,3 0 0,0 12,9M12,2L14.39,5.42C13.65,5.15 12.84,5 12,5C11.16,5 10.35,5.15 9.61,5.42L12,2M3.34,7L7.5,5.29C7.24,6.05 7.06,6.86 7,7.7L3.34,7M3.34,17L7,16.3C7.06,17.14 7.24,17.95 7.5,18.71L3.34,17M20.65,17L16.5,18.71C16.76,17.95 16.94,17.14 17,16.3L20.65,17M20.65,7L17,7.7C16.94,6.86 16.76,6.05 16.5,5.29L20.65,7M12,22L9.61,18.58C10.35,18.85 11.16,19 12,19C12.84,19 13.65,18.85 14.39,18.58L12,22Z</Geometry>
         <Geometry x:Key="MoonIcon">M17.75,3.42L16.33,4.84L14.92,3.43L16.33,2L17.75,3.42M21.66,4.14L20.25,2.71L18.83,4.14L20.25,5.55L21.66,4.14M12,4A9,9 0 0,0 3,13A9,9 0 0,0 6.2,19.46L5.57,21.33L7.24,20.8L8.71,21.43L9.34,19.57C10.26,19.91 11.26,20.08 12.28,20.08C16.72,20.08 20.28,16.52 20.28,12.08C20.28,9.04 18.08,6.4 15.14,5.26L14.09,7.43C15.69,8.16 16.83,9.88 16.83,12C16.83,14.67 14.67,16.83 12,16.83C10.5,16.83 9.14,16.21 8.24,15.15L8.06,15.36L6.54,16.88L8.06,18.4L9.58,16.88L9.37,16.7C10.43,17.6 11.65,18.16 12.97,18.16C15.8,18.16 18.16,15.8 18.16,12.97C18.16,11.65 17.6,10.43 16.7,9.37L16.88,9.15L15.36,7.63L16.88,6.11L18.4,7.63L18.6,7.42C19.64,8.32 20.43,9.54 20.73,10.93L21.91,10.44C21.54,8.65 20.54,7.07 19.11,6.05L18.5,8.22C19.32,8.78 19.97,9.57 20.38,10.5L21.26,10.03C21.65,10.88 21.79,11.83 21.65,12.76C21.35,14.88 19.79,16.6 17.75,17.5L18.21,19.58C21.1,18.24 22.92,15.15 22.5,11.82C22.23,9.69 21.03,7.83 19.27,6.65L18.73,8.63C19.73,9.35 20.47,10.52 20.72,11.82C20.91,13.42 20.16,14.96 18.84,15.96L19.41,18.03C21.45,16.58 22.75,14.17 22.75,11.46C22.75,7.92 20.96,4.85 18.1,3.45L17.75,3.42Z</Geometry>
+        <Geometry x:Key="GlassIcon">M19,9L20.25,6.25L23,5L20.25,3.75L19,1L17.75,3.75L15,5L17.75,6.25L19,9M11.5,9.5L9,4L6.5,9.5L1,12L6.5,14.5L9,20L11.5,14.5L17,12L11.5,9.5M19,15L17.75,17.75L15,19L17.75,20.25L19,23L20.25,20.25L23,19L20.25,17.75L19,15Z</Geometry>
         <Geometry x:Key="RefreshIcon">M17.65,6.35C16.2,4.9 14.21,4 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20C15.73,20 18.84,17.45 19.73,14H17.65C16.83,16.33 14.61,18 12,18A6,6 0 0,1 6,12A6,6 0 0,1 12,6C13.66,6 15.14,6.69 16.22,7.78L13,11H20V4L17.65,6.35Z</Geometry>
         <Geometry x:Key="CloseIcon">M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z</Geometry>
         <Geometry x:Key="BackIcon">M20,11H7.83L13.42,5.41L12,4L4,12L12,20L13.41,18.59L7.83,13H20V11Z</Geometry>
@@ -228,7 +229,13 @@
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,6,0,0">
                     <StackPanel>
                         <!-- ANA MENÜ -->
-                        <Button Command="{Binding NavigateToDashboardCommand}" ToolTip="Ana Sayfa">
+                        <Button Command="{Binding NavigateToDashboardCommand}" ToolTip="Ana Sayfa (Sağ tık: 2. Ekranda Aç)">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="2. Ekranda Yeni Pencerede Aç"
+                                              Command="{Binding OpenModuleInSecondMonitorCommand}" CommandParameter="Dashboard"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
                                     <Style.Triggers>
@@ -250,7 +257,13 @@
                         <TextBlock Text="GÜNLÜK OPERASYON" Style="{DynamicResource NavigationSectionHeader}"
                                    Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
 
-                        <Button Command="{Binding NavigateToServiceJobsCommand}" ToolTip="İş Emirleri (F3: Yeni)">
+                        <Button Command="{Binding NavigateToServiceJobsCommand}" ToolTip="İş Emirleri (F3: Yeni • Sağ tık: 2. Ekranda Aç)">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="2. Ekranda Yeni Pencerede Aç"
+                                              Command="{Binding OpenModuleInSecondMonitorCommand}" CommandParameter="ServiceJobs"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
                                     <Style.Triggers>
@@ -284,7 +297,13 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Command="{Binding NavigateToCustomerInteractionsCommand}" ToolTip="İletişim &amp; Talepler (F2: Yeni)">
+                        <Button Command="{Binding NavigateToCustomerInteractionsCommand}" ToolTip="İletişim &amp; Talepler (F2: Yeni • Sağ tık: 2. Ekranda Aç)">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="2. Ekranda Yeni Pencerede Aç"
+                                              Command="{Binding OpenModuleInSecondMonitorCommand}" CommandParameter="CustomerInteractions"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
                                     <Style.Triggers>
@@ -306,7 +325,13 @@
                         <TextBlock Text="CRM &amp; STOK" Style="{DynamicResource NavigationSectionHeader}"
                                    Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
                         
-                        <Button Command="{Binding NavigateToCustomersCommand}" ToolTip="Müşteriler">
+                        <Button Command="{Binding NavigateToCustomersCommand}" ToolTip="Müşteriler (Sağ tık: 2. Ekranda Aç)">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="2. Ekranda Yeni Pencerede Aç"
+                                              Command="{Binding OpenModuleInSecondMonitorCommand}" CommandParameter="Customers"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
                                     <Style.Triggers>
@@ -340,7 +365,13 @@
                             </StackPanel>
                         </Button>
                         
-                        <Button Command="{Binding NavigateToProductsCommand}" ToolTip="Stoklar">
+                        <Button Command="{Binding NavigateToProductsCommand}" ToolTip="Stoklar (Sağ tık: 2. Ekranda Aç)">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="2. Ekranda Yeni Pencerede Aç"
+                                              Command="{Binding OpenModuleInSecondMonitorCommand}" CommandParameter="Products"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
                                     <Style.Triggers>
@@ -452,7 +483,13 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Command="{Binding NavigateToSuppliersCommand}" ToolTip="Tedarikçiler">
+                        <Button Command="{Binding NavigateToSuppliersCommand}" ToolTip="Tedarikçiler (Sağ tık: 2. Ekranda Aç)">
+                            <Button.ContextMenu>
+                                <ContextMenu>
+                                    <MenuItem Header="2. Ekranda Yeni Pencerede Aç"
+                                              Command="{Binding OpenModuleInSecondMonitorCommand}" CommandParameter="Suppliers"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
                             <Button.Style>
                                 <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
                                     <Style.Triggers>
@@ -597,174 +634,44 @@
                     </StackPanel>
                 </ScrollViewer>
 
-                <!-- Footer -->
-                <Border Grid.Row="2" Padding="8,12" Background="{DynamicResource SidebarBgBrush}">
+                <!-- Footer: kompakt gezinme, arama ve hesap erişimi -->
+                <Border Grid.Row="2" Padding="8,8" Background="{DynamicResource SidebarBgBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0">
                     <StackPanel>
-                        <Button Command="{Binding ToggleDarkModeCommand}" Style="{StaticResource GlassNavButton}" ToolTip="Tema Değiştir (Ctrl+D)">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center">
-                                    <Path.Style>
-                                        <Style TargetType="Path">
-                                            <Setter Property="Data" Value="{StaticResource MoonIcon}"/>
-                                            <Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsDarkMode}" Value="True">
-                                                    <Setter Property="Data" Value="{StaticResource SunIcon}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Path.Style>
-                                </Path>
-                                <TextBlock Text=" Tema Değiştir" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-                        </Button>
+                        <!-- Compact history pair + breadcrumb -->
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Command="{Binding GoBackCommand}" Style="{StaticResource GlassIconButton}"
+                                    Width="28" Height="28" Padding="0" Margin="0,0,4,0" ToolTip="Geri (Alt+Sol Ok)" AutomationProperties.Name="Geri">
+                                <Path Data="{StaticResource BackIcon}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="14" Height="14" Stretch="Uniform"/>
+                            </Button>
+                            <Button Command="{Binding GoForwardCommand}" Style="{StaticResource GlassIconButton}"
+                                    Width="28" Height="28" Padding="0" Margin="0,0,4,0" ToolTip="İleri (Alt+Sağ Ok)" AutomationProperties.Name="İleri">
+                                <Path Data="{StaticResource ForwardIcon}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="14" Height="14" Stretch="Uniform"/>
+                            </Button>
+                            <TextBlock Text="{Binding CurrentViewTitle, TargetNullValue='Çalışma Alanı'}" VerticalAlignment="Center" Margin="4,0,0,0"
+                                       FontSize="11.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" MaxWidth="124"
+                                       Foreground="{DynamicResource TextFillColorPrimaryBrush}"
+                                       Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+                        </WrapPanel>
 
-                        <Button Command="{Binding NavigateToSettingsCommand}" ToolTip="Ayarlar"
-                                Visibility="{Binding CanAccessSettings, Converter={StaticResource BoolToVis}}">
-                            <Button.Style>
-                                <Style TargetType="Button" BasedOn="{StaticResource GlassNavButton}">
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding CurrentViewName}" Value="Settings">
-                                            <Setter Property="Foreground" Value="{DynamicResource SidebarActiveFgBrush}"/>
-                                            <Setter Property="FontWeight" Value="SemiBold"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Button.Style>
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource SettingsIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text=" Ayarlar" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-                        </Button>
-
-                        <Button Command="{Binding LogoutCommand}" Style="{StaticResource GlassNavButton}" ToolTip="Çıkış Yap">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Data="{StaticResource LogoutIcon}" Fill="{DynamicResource ThemeError}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
-                                <TextBlock Text=" Çıkış Yap" Foreground="{DynamicResource ThemeError}" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                            </StackPanel>
-                        </Button>
-                        <TextBlock Text="v2.0.0" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" Margin="0,12,0,4" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
-        </Border>
-
-        <!-- ==================== MAIN CONTENT ==================== -->
-        <Grid Grid.Column="1">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-            </Grid.RowDefinitions>
-            
-            <!-- Background Gradient -->
-            <Border Grid.RowSpan="2">
-                <Border.Background>
-                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                        <GradientStop Color="{DynamicResource SurfacePageColorValue}" Offset="0"/>
-                        <GradientStop Color="{DynamicResource SurfaceCardColorValue}" Offset="1"/>
-                    </LinearGradientBrush>
-                </Border.Background>
-            </Border>
-            
-            <!-- Glass Header Bar -->
-            <Border Grid.Row="0" Height="58" Padding="16,0" CornerRadius="14" Margin="12,12,12,6" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Left: Navigation Controls & Breadcrumb -->
-                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                        <!-- History Back -->
-                        <Button Command="{Binding GoBackCommand}" Style="{StaticResource GlassIconButton}" ToolTip="Geri (Alt+Sol Arrow)">
-                            <Path Data="{StaticResource BackIcon}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="16" Height="16" Stretch="Uniform"/>
-                        </Button>
-                        
-                        <!-- History Forward -->
-                        <Button Command="{Binding GoForwardCommand}" Style="{StaticResource GlassIconButton}" Margin="4,0,10,0" ToolTip="İleri (Alt+Sağ Arrow)">
-                            <Path Data="{StaticResource ForwardIcon}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="16" Height="16" Stretch="Uniform"/>
-                        </Button>
-
-                        <Path Data="{StaticResource HomeIcon}" Fill="{DynamicResource TextFillColorSecondaryBrush}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"/>
-                        <TextBlock Text=" / " Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="6,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="{Binding CurrentViewTitle, TargetNullValue='Çalışma Alanı'}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" MaxWidth="220" ToolTip="{Binding CurrentViewTitle}"
-                                   AutomationProperties.HeadingLevel="Level2"/>
-                    </StackPanel>
-
-                    <!-- Center / Right Status & Search & User Profile -->
-                    <!-- Single-line StackPanel: ASLA alt satıra düşmez, taşmayı sol sütun text-trimming yönetir -->
-                    <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-
-                        <!-- Top-Bar Quick-Launch Strip (F2 / F3 / F4) -->
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                            <ui:Button Content="+ Talep" Appearance="Secondary" Height="30" Padding="9,0" FontSize="11"
-                                       Margin="0,0,6,0" ToolTip="Yeni İletişim Talebi (F2)"
-                                       Command="{Binding QuickNewInteractionCommand}"/>
-                            <ui:Button Content="+ İş Emri" Appearance="Primary" Height="30" Padding="9,0" FontSize="11"
-                                       Margin="0,0,6,0" ToolTip="Yeni İş Emri (F3)"
-                                       Command="{Binding QuickNewServiceJobCommand}"/>
-                            <ui:Button Content="+ Teklif" Appearance="Secondary" Height="30" Padding="9,0" FontSize="11"
-                                       ToolTip="Yeni Proje Teklifi (F4)"
-                                       Command="{Binding QuickNewProjectQuoteCommand}"/>
-                        </StackPanel>
-                        
-                        <!-- Server Connection Status Pill -->
-                        <Border CornerRadius="12" Padding="10,4" Margin="0,0,10,0" Background="{DynamicResource SurfacePageBrush}">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <Ellipse Width="8" Height="8" Margin="0,0,6,0">
-                                    <Ellipse.Style>
-                                        <Style TargetType="Ellipse">
-                                            <Setter Property="Fill" Value="{DynamicResource ThemeSuccess}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsConnectionLost}" Value="True">
-                                                    <Setter Property="Fill" Value="{DynamicResource ThemeError}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Ellipse.Style>
-                                </Ellipse>
-                                <TextBlock FontSize="11" FontWeight="Medium">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="Text" Value="Çevrimiçi"/>
-                                            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsConnectionLost}" Value="True">
-                                                    <Setter Property="Text" Value="Bağlantı Kopuk"/>
-                                                    <Setter Property="Foreground" Value="{DynamicResource ThemeError}"/>
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                            </StackPanel>
-                        </Border>
-
-                        <!-- Quick Interaction Add Button -->
-                        <ui:Button Command="{Binding OpenQuickInteractionAddCommand}" Content="Görüşme Kaydet" Icon="{ui:SymbolIcon CallAdd24}" ToolTip="Hızlı Görüşme / Talep Kaydı" Margin="0,0,8,0" Height="34" Padding="10,0" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnPrimaryBrush}" FontWeight="SemiBold"/>
-
-                        <!-- Quick Add Button -->
-                        <Button Command="{Binding OpenQuickAddCommand}" Style="{StaticResource GlassIconButton}" ToolTip="Hızlı Ekle (Ctrl+K)" Margin="0,0,10,0">
-                            <Path Data="{StaticResource PlusIcon}" Fill="{DynamicResource ThemePrimary}" Width="18" Height="18" Stretch="Uniform"/>
-                        </Button>
-
-                        <!-- Search Box - Spotlight Style -->
-                        <Border x:Name="SearchHost" Width="210" CornerRadius="8" Background="{DynamicResource ControlBgBrush}" BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" Margin="0,0,10,0" Padding="8,0">
+                        <!-- Global arama (Ctrl+F) -->
+                        <Border x:Name="SearchHost" Height="30" CornerRadius="8" Background="{DynamicResource ControlBgBrush}"
+                                BorderBrush="{DynamicResource BorderStrongBrush}" BorderThickness="1" Margin="0,6,0,0" Padding="6,0"
+                                Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto"/>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                
-                                <Path Grid.Column="0" Data="{StaticResource SearchIcon}" Fill="{DynamicResource TextSecondaryBrush}" Width="14" Height="14" Stretch="Uniform" VerticalAlignment="Center" Margin="6,0,8,0"/>
-                                
+
+                                <Path Grid.Column="0" Data="{StaticResource SearchIcon}" Fill="{DynamicResource TextSecondaryBrush}"
+                                      Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center" Margin="2,0,6,0"/>
+
                                 <TextBox Grid.Column="1" x:Name="GlobalSearchBox"
                                          Text="{Binding SearchViewModel.SearchQuery, UpdateSourceTrigger=PropertyChanged}"
                                          Background="Transparent" BorderThickness="0" MinHeight="0"
-                                         VerticalAlignment="Center" Height="36" FontSize="13" Padding="0,6"
+                                         VerticalAlignment="Center" FontSize="12" Padding="0,4"
                                          ToolTip="Global arama (Ctrl+F)"
                                          AutomationProperties.Name="Global arama"
                                          Foreground="{DynamicResource TextPrimaryBrush}">
@@ -772,31 +679,28 @@
                                         <KeyBinding Key="Escape" Command="{Binding SearchViewModel.ClearCommand}"/>
                                     </TextBox.InputBindings>
                                 </TextBox>
-                                
+
                                 <Button Grid.Column="2" Command="{Binding SearchViewModel.ClearCommand}"
                                         Style="{StaticResource BtnGhost}"
                                         Visibility="{Binding SearchViewModel.HasResults, Converter={StaticResource BoolToVis}}"
                                         AutomationProperties.Name="Aramayı temizle"
-                                        Padding="0" Width="28" Height="28" Cursor="Hand">
-                                    <Path Data="{StaticResource CloseIcon}" Fill="{DynamicResource TextSecondaryBrush}" Width="10" Height="10" Stretch="Uniform"/>
+                                        Padding="0" Width="22" Height="22" Cursor="Hand">
+                                    <Path Data="{StaticResource CloseIcon}" Fill="{DynamicResource TextSecondaryBrush}" Width="9" Height="9" Stretch="Uniform"/>
                                 </Button>
 
                                 <!-- Global Search Results -->
                                 <Popup x:Name="SearchResultsPopup"
                                        IsOpen="{Binding SearchViewModel.ShowResults, Mode=TwoWay}"
                                        StaysOpen="False"
-                                       Placement="Bottom"
+                                       Placement="Right"
                                        PlacementTarget="{Binding ElementName=SearchHost}"
-                                       HorizontalOffset="-80"
-                                       VerticalOffset="6"
+                                       HorizontalOffset="8"
+                                       VerticalOffset="-40"
                                        AllowsTransparency="True"
                                        PopupAnimation="Fade">
-                                    <Border Width="420" MaxHeight="420" CornerRadius="12"
+                                    <Border Width="400" MaxHeight="400" CornerRadius="12"
                                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                             BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
-                                        <Border.Effect>
-                                            <DropShadowEffect BlurRadius="24" Opacity="0.28" ShadowDepth="6"/>
-                                        </Border.Effect>
                                         <Grid>
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto"/>
@@ -813,7 +717,7 @@
                                             </Border>
 
                                             <Grid Grid.Row="1">
-                                                <ScrollViewer MaxHeight="360" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                                <ScrollViewer MaxHeight="340" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                                     <ItemsControl ItemsSource="{Binding SearchViewModel.Results}" Margin="6">
                                                         <ItemsControl.ItemTemplate>
                                                             <DataTemplate>
@@ -859,182 +763,149 @@
                             </Grid>
                         </Border>
 
-                        <!-- Notification Bell -->
-                        <Grid Margin="0,0,12,0" VerticalAlignment="Center">
-                            <Button Command="{Binding ToggleNotificationsCommand}" Background="Transparent" BorderThickness="0" Padding="8" Cursor="Hand" ToolTip="Bildirimler">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="bg" Background="Transparent" CornerRadius="8" Padding="8">
-                                            <Grid>
-                                                <Path Data="{StaticResource BellIcon}" Fill="{DynamicResource TextFillColorSecondaryBrush}" Width="18" Height="18" Stretch="Uniform"/>
-                                                <Border Background="{DynamicResource ThemeError}" CornerRadius="9" Width="16" Height="16" 
-                                                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-4,-4,0"
-                                                        Visibility="{Binding NotificationCount, Converter={StaticResource IntToVis}}">
-                                                    <TextBlock Text="{Binding NotificationCount}" Foreground="{DynamicResource TextOnPrimaryBrush}" FontSize="9" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                            </Grid>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="bg" Property="Background" Value="{DynamicResource HoverOverlayBrush}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Button.Template>
+                        <!-- Compact tool row: tema, ayarlar, tanılama, çıkış -->
+                        <WrapPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button Command="{Binding ToggleDarkModeCommand}" Style="{StaticResource GlassIconButton}"
+                                    Width="28" Height="28" Padding="0" Margin="0,0,4,0"
+                                    ToolTip="Tema Değiştir (Ctrl+D) — Açık / Koyu / Glassmorphism"
+                                    AutomationProperties.Name="Tema Değiştir">
+                                <Path Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center">
+                                    <Path.Style>
+                                        <Style TargetType="Path">
+                                            <Setter Property="Data" Value="{StaticResource SunIcon}"/>
+                                            <Setter Property="Fill" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CurrentThemeName}" Value="MidnightDark">
+                                                    <Setter Property="Data" Value="{StaticResource MoonIcon}"/>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding CurrentThemeName}" Value="Glassmorphism">
+                                                    <Setter Property="Data" Value="{StaticResource GlassIcon}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Path.Style>
+                                </Path>
                             </Button>
 
-                            <Popup IsOpen="{Binding IsNotificationsOpen, Mode=TwoWay}" StaysOpen="False" Placement="Bottom" AllowsTransparency="True">
-                                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="16" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" Width="360" MaxHeight="450" Margin="0,8,0,0">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="24" Opacity="0.3" ShadowDepth="6"/>
-                                    </Border.Effect>
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="Auto"/>
-                                            <RowDefinition Height="*"/>
-                                        </Grid.RowDefinitions>
-                                        <Border Padding="16,12" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1">
-                                            <DockPanel>
-                                                <TextBlock Text="Bildirimler" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                                <Button Command="{Binding RefreshNotificationsCommand}" HorizontalAlignment="Right" Cursor="Hand" Style="{StaticResource GlassIconButton}" Width="28" Height="28"
-                                                        AutomationProperties.Name="Bildirimleri yenile" ToolTip="Bildirimleri yenile">
-                                                    <Path Data="{StaticResource RefreshIcon}" Fill="{DynamicResource TextFillColorSecondaryBrush}" Width="14" Height="14" Stretch="Uniform"/>
-                                                </Button>
-                                            </DockPanel>
-                                        </Border>
-                                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" MaxHeight="350">
-                                            <ItemsControl ItemsSource="{Binding Notifications}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Border Padding="14,12" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1">
-                                                            <StackPanel>
-                                                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
-                                                                <TextBlock Text="{Binding Message}" TextWrapping="Wrap" Margin="0,4,0,8" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                                                <Button Content="{Binding ActionLabel}" Height="26" FontSize="11" HorizontalAlignment="Right" Padding="12,0"
-                                                                        Background="{DynamicResource ThemePrimary}" Foreground="{DynamicResource TextOnPrimaryBrush}" BorderThickness="0"
-                                                                        Command="{Binding ActionCommand}"/>
-                                                            </StackPanel>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                    </Grid>
-                                </Border>
-                            </Popup>
-                        </Grid>
-
-                        <!-- User Profile Interactive Card -->
-                        <Grid>
-                            <Button Command="{Binding ToggleUserProfileCommand}" Background="Transparent" BorderThickness="0" Padding="0" Cursor="Hand">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border x:Name="profileBg" Background="{DynamicResource SurfacePageBrush}" CornerRadius="20" Padding="4,4,14,4">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Border Background="{DynamicResource ThemePrimary}" CornerRadius="16" Width="30" Height="30" Margin="0,0,10,0">
-                                                    <Path Data="{StaticResource UserIcon}" Fill="{DynamicResource TextOnPrimaryBrush}" Width="14" Height="14" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                </Border>
-                                                <StackPanel VerticalAlignment="Center">
-                                                    <TextBlock Text="{Binding CurrentUserName}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontWeight="SemiBold" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                                                    <TextBlock Text="{Binding CurrentUserRole}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="10"/>
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="profileBg" Property="Background" Value="{DynamicResource HoverOverlayBrush}"/>
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
-                                    </ControlTemplate>
-                                </Button.Template>
+                            <Button Command="{Binding NavigateToSettingsCommand}" Style="{StaticResource GlassIconButton}"
+                                    Width="28" Height="28" Padding="0" Margin="0,0,4,0" ToolTip="Ayarlar"
+                                    AutomationProperties.Name="Ayarlar"
+                                    Visibility="{Binding CanAccessSettings, Converter={StaticResource BoolToVis}}">
+                                <Path Data="{StaticResource SettingsIcon}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="16" Height="16" Stretch="Uniform"/>
                             </Button>
 
-                            <Popup IsOpen="{Binding IsUserProfileOpen, Mode=TwoWay}" StaysOpen="False" Placement="Bottom" AllowsTransparency="True">
-                                <Border Padding="16" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="16" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" Width="240" Margin="0,8,0,0">
-                                    <Border.Effect>
-                                        <DropShadowEffect BlurRadius="24" Opacity="0.3" ShadowDepth="6"/>
-                                    </Border.Effect>
-                                    <StackPanel>
-                                        <!-- Profile Header -->
-                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
-                                            <Border Background="{DynamicResource ThemePrimary}" CornerRadius="20" Width="40" Height="40" Margin="0,0,12,0">
-                                                <Path Data="{StaticResource UserIcon}" Fill="{DynamicResource TextOnPrimaryBrush}" Width="20" Height="20" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                            </Border>
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding CurrentUserName}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontWeight="Bold" FontSize="14"/>
-                                                <TextBlock Text="{Binding CurrentUserRole}" Foreground="{DynamicResource ThemePrimary}" FontSize="11" FontWeight="SemiBold"/>
-                                            </StackPanel>
-                                        </StackPanel>
+                            <Button Command="{Binding OpenDevCenterCommand}" Style="{StaticResource GlassIconButton}"
+                                    Width="28" Height="28" Padding="0" Margin="0,0,4,0" ToolTip="Geliştirici Tanılama Merkezi"
+                                    AutomationProperties.Name="Tanılama Merkezi"
+                                    Visibility="{Binding IsDevCenterAvailable, Converter={StaticResource BoolToVis}}">
+                                <Path Data="{StaticResource BugDiagnosticIcon}" Fill="{DynamicResource TextFillColorPrimaryBrush}" Width="16" Height="16" Stretch="Uniform"/>
+                            </Button>
 
-                                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderDefaultBrush}" Margin="0,4,0,10"/>
+                            <Button Command="{Binding LogoutCommand}" Style="{StaticResource GlassIconButton}"
+                                    Width="28" Height="28" Padding="0" ToolTip="Çıkış Yap"
+                                    AutomationProperties.Name="Çıkış Yap">
+                                <Path Data="{StaticResource LogoutIcon}" Fill="{DynamicResource ThemeError}" Width="16" Height="16" Stretch="Uniform"/>
+                            </Button>
+                        </WrapPanel>
 
-                                        <!-- Quick Actions inside User Menu -->
-                                        <Button Command="{Binding ToggleDarkModeCommand}" Style="{StaticResource GlassNavButton}" Margin="0,2">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Path Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center">
-                                                    <Path.Style>
-                                                        <Style TargetType="Path">
-                                                            <Setter Property="Data" Value="{StaticResource MoonIcon}"/>
-                                                            <Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsDarkMode}" Value="True">
-                                                                    <Setter Property="Data" Value="{StaticResource SunIcon}"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Path.Style>
-                                                </Path>
-                                                <TextBlock Text=" Koyu/Açık Tema" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12"/>
-                                            </StackPanel>
-                                        </Button>
+                        <!-- Sunucu bağlantı durumu -->
+                        <StackPanel Orientation="Horizontal" Margin="2,8,0,0" ToolTip="Sunucu Bağlantı Durumu"
+                                    Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}">
+                            <Ellipse Width="7" Height="7" Margin="0,0,6,0" VerticalAlignment="Center">
+                                <Ellipse.Style>
+                                    <Style TargetType="Ellipse">
+                                        <Setter Property="Fill" Value="{DynamicResource ThemeSuccess}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsConnectionLost}" Value="True">
+                                                <Setter Property="Fill" Value="{DynamicResource ThemeError}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Ellipse.Style>
+                            </Ellipse>
+                            <TextBlock FontSize="10.5" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="Çevrimiçi"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsConnectionLost}" Value="True">
+                                                <Setter Property="Text" Value="Bağlantı Kopuk"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource ThemeError}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
 
-                                        <Button Command="{Binding NavigateToSettingsCommand}" Style="{StaticResource GlassNavButton}" Margin="0,2"
-                                                Visibility="{Binding CanAccessSettings, Converter={StaticResource BoolToVis}}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Path Data="{StaticResource SettingsIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"/>
-                                                <TextBlock Text=" Sistem Ayarları" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12"/>
-                                            </StackPanel>
-                                        </Button>
+                        <!-- Compact user profile info -->
+                        <StackPanel Orientation="Horizontal" Margin="2,8,0,0"
+                                    Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}">
+                            <Border Background="{DynamicResource ThemePrimary}" CornerRadius="12" Width="24" Height="24" Margin="0,0,8,0">
+                                <Path Data="{StaticResource UserIcon}" Fill="{DynamicResource TextOnPrimaryBrush}" Width="12" Height="12"
+                                      Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding CurrentUserName}" FontSize="11.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextFillColorPrimaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="140"/>
+                                <TextBlock Text="{Binding CurrentUserRole}" FontSize="10"
+                                           Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" MaxWidth="140"/>
+                            </StackPanel>
+                        </StackPanel>
 
-                                        <Button Command="{Binding OpenDevCenterCommand}" Style="{StaticResource GlassNavButton}" Margin="0,2"
-                                                Visibility="{Binding IsDevCenterAvailable, Converter={StaticResource BoolToVis}}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Path Data="{StaticResource BugDiagnosticIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"/>
-                                                <TextBlock Text=" Tanılama Merkezi" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12"/>
-                                            </StackPanel>
-                                        </Button>
-
-                                        <Border BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderDefaultBrush}" Margin="0,8,0,8"/>
-
-                                        <Button Command="{Binding LogoutCommand}" Style="{StaticResource GlassNavButton}" Margin="0,2">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Path Data="{StaticResource LogoutIcon}" Fill="{DynamicResource ThemeError}" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"/>
-                                                <TextBlock Text=" Oturumu Kapat" Foreground="{DynamicResource ThemeError}" VerticalAlignment="Center" Margin="8,0,0,0" FontSize="12" FontWeight="SemiBold"/>
-                                            </StackPanel>
-                                        </Button>
-                                    </StackPanel>
-                                </Border>
-                            </Popup>
-                        </Grid>
+                        <TextBlock Text="v2.0.0" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" Margin="0,8,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
                     </StackPanel>
-                </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ==================== MAIN CONTENT ==================== -->
+        <Grid Grid.Column="1">
+            <!-- Background Gradient -->
+            <Border>
+                <Border.Background>
+                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                        <GradientStop Color="{DynamicResource SurfacePageColorValue}" Offset="0"/>
+                        <GradientStop Color="{DynamicResource SurfaceCardColorValue}" Offset="1"/>
+                    </LinearGradientBrush>
+                </Border.Background>
             </Border>
 
-            <!-- Main Dynamic View Area -->
-            <ContentControl Grid.Row="1" Content="{Binding CurrentView}" Margin="0">
-                <ContentControl.Triggers>
-                    <EventTrigger RoutedEvent="ContentControl.Loaded">
-                        <BeginStoryboard Storyboard="{StaticResource FadeIn}"/>
-                    </EventTrigger>
-                </ContentControl.Triggers>
-            </ContentControl>
+            <!-- Main Dynamic View Area — Tek Otoriter Zero-Loss Sekme Barındırıcısı -->
+            <Grid Margin="0" Background="{DynamicResource DsCanvasBrush}">
+                <ItemsControl ItemsSource="{Binding WorkspaceTabs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <Grid/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemContainerStyle>
+                        <Style TargetType="ContentPresenter">
+                            <Setter Property="Visibility" Value="{Binding IsVisibleInMainWindow, Converter={StaticResource BoolToVis}}"/>
+                            <Setter Property="IsHitTestVisible" Value="{Binding IsVisibleInMainWindow}"/>
+                            <Setter Property="Panel.ZIndex" Value="0"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsVisibleInMainWindow}" Value="True">
+                                    <Setter Property="Panel.ZIndex" Value="10"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ItemsControl.ItemContainerStyle>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <ContentPresenter Content="{Binding ViewModel}"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
         </Grid>
 
         <!-- Connection Lost Overlay -->
         <Border Grid.ColumnSpan="2" Panel.ZIndex="999"
                 Background="{DynamicResource DisabledOverlayBrush}"
                 Visibility="{Binding IsConnectionLost, Converter={StaticResource BoolToVis}}"
-                IsHitTestVisible="True">
+                IsHitTestVisible="{Binding IsConnectionLost}">
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
                 <ui:ProgressRing IsIndeterminate="True" Width="64" Height="64" Foreground="{DynamicResource ThemePrimary}" Margin="0,0,0,24"/>
                 <TextBlock Text="Ana sunucu ile bağlantı kesildi. Yeniden bağlanılıyor..." 

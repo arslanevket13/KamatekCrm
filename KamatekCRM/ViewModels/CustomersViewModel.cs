@@ -43,7 +43,7 @@ namespace KamatekCrm.ViewModels
 
         // Filtreleme i�in
         private string _searchText = string.Empty;
-        private System.Threading.CancellationTokenSource? _searchCts;
+        private readonly Helpers.DebouncedSearchController _debouncedSearch = new(220);
         private ICollectionView? _customersView;
 
         // Müşteri tipi filtreleme
@@ -83,27 +83,14 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _searchText, value))
                 {
-                    // Arama metni değişince sayfa 1'e dön ve yenile
-                    _searchCts?.Cancel();
-                    _searchCts = new System.Threading.CancellationTokenSource();
-                    var token = _searchCts.Token;
-                    DebouncedSearchAsync(token).SafeFireAndForget("CustomersViewModel.DebouncedSearchAsync");
+                    _debouncedSearch.TriggerAsync(async token =>
+                    {
+                        if (token.IsCancellationRequested) return;
+                        CurrentPage = 1;
+                        await RefreshDataAsync();
+                    }).SafeFireAndForget("CustomersViewModel.DebouncedSearch220ms");
                 }
             }
-        }
-
-        private async Task DebouncedSearchAsync(System.Threading.CancellationToken token)
-        {
-            try
-            {
-                await Task.Delay(300, token);
-                if (!token.IsCancellationRequested)
-                {
-                    CurrentPage = 1;
-                    await RefreshDataAsync();
-                }
-            }
-            catch (System.OperationCanceledException catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "CustomersViewModel.cs"); }
         }
 
         public CustomerType? SelectedTypeFilter
@@ -150,7 +137,10 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _selectedCustomer, value))
                 {
+                    IsInspectorOpen = value != null;
                     OnPropertyChanged(nameof(HasSelectedCustomer));
+                    OnPropertyChanged(nameof(InspectorTitle));
+                    OnPropertyChanged(nameof(InspectorSubtitle));
                     OpenCustomerProfileCommand?.NotifyCanExecuteChanged();
                     DeleteCustomerCommand?.NotifyCanExecuteChanged();
                     CreateQuoteForCustomerCommand?.NotifyCanExecuteChanged();
@@ -399,7 +389,36 @@ namespace KamatekCrm.ViewModels
         private readonly ICustomerAppService _customerAppService;
         private readonly ICustomerReadService _customerReadService;
         private readonly IQuotationLauncher _quotationLauncher;
+        private readonly IWorkspaceTabLauncher? _tabLauncher;
         private readonly KamatekCrm.Shared.Services.IDialogService _dialogService;
+        private readonly ISavedViewService? _savedViewService;
+
+        public ObservableCollection<SavedViewDto> SavedViews { get; } = new();
+
+        private SavedViewDto? _selectedSavedView;
+        public SavedViewDto? SelectedSavedView
+        {
+            get => _selectedSavedView;
+            set
+            {
+                if (SetProperty(ref _selectedSavedView, value) && value is not null)
+                {
+                    ApplySavedView(value);
+                }
+            }
+        }
+
+        private bool _isInspectorOpen;
+        public bool IsInspectorOpen
+        {
+            get => _isInspectorOpen;
+            set => SetProperty(ref _isInspectorOpen, value);
+        }
+
+        public string InspectorTitle => SelectedCustomer?.FullName ?? "Müşteri Önizleme";
+        public string InspectorSubtitle => SelectedCustomer is null
+            ? string.Empty
+            : $"{SelectedCustomer.CustomerCode} • {SelectedCustomer.PhoneNumber}";
 
         public CustomersViewModel(
             NavigationService navigationService,
@@ -409,16 +428,20 @@ namespace KamatekCrm.ViewModels
             ICustomerAppService customerAppService,
             ICustomerReadService customerReadService,
             IQuotationLauncher quotationLauncher,
-            KamatekCrm.Shared.Services.IDialogService dialogService)
+            KamatekCrm.Shared.Services.IDialogService dialogService,
+            ISavedViewService? savedViewService = null,
+            IWorkspaceTabLauncher? tabLauncher = null)
         {
             _navigationService = navigationService;
             _logger = logger;
             _toastService = toastService;
             _loadingService = loadingService;
+            _tabLauncher = tabLauncher;
             _customerAppService = customerAppService;
             _customerReadService = customerReadService;
             _quotationLauncher = quotationLauncher;
             _dialogService = dialogService;
+            _savedViewService = savedViewService;
             Customers = new ObservableCollection<Customer>();
             Cities = new ObservableCollection<City>();
             Districts = new ObservableCollection<District>();
@@ -429,7 +452,81 @@ namespace KamatekCrm.ViewModels
             _logger.LogInformation("CustomersViewModel initialized");
 
             LoadCities();
+            LoadSavedViewsAsync().SafeFireAndForget("CustomersViewModel.LoadSavedViewsAsync");
             RefreshDataAsync().SafeFireAndForget("CustomersViewModel.RefreshDataAsync");
+        }
+
+        private async Task LoadSavedViewsAsync()
+        {
+            if (_savedViewService is null) return;
+            var res = await _savedViewService.GetByModuleAsync("Customers", App.CurrentUser?.Username);
+            if (res.IsSuccess && res.Value is not null)
+            {
+                SavedViews.Clear();
+                foreach (var v in res.Value) SavedViews.Add(v);
+            }
+        }
+
+        private void ApplySavedView(SavedViewDto view)
+        {
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(string.IsNullOrWhiteSpace(view.FilterJson) ? "{}" : view.FilterJson);
+                if (doc.RootElement.TryGetProperty("search", out var s)) SearchText = s.GetString() ?? string.Empty;
+                if (doc.RootElement.TryGetProperty("type", out var t) && t.ValueKind == System.Text.Json.JsonValueKind.Number)
+                {
+                    SelectedTypeFilter = (CustomerType)t.GetInt32();
+                }
+                else
+                {
+                    SelectedTypeFilter = null;
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "SavedView filtresi ayrıştırılamadı. ViewId={ViewId}", view.Id);
+            }
+        }
+
+        [RelayCommand]
+        private async Task SaveCurrentViewAsync()
+        {
+            if (_savedViewService is null) return;
+            var name = await _dialogService.ShowInputAsync("Bu filtre görünümü için bir ad girin:", "Görünümü Kaydet");
+            if (string.IsNullOrWhiteSpace(name)) return;
+
+            var filterJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                search = SearchText,
+                type = SelectedTypeFilter.HasValue ? (int?)SelectedTypeFilter.Value : null
+            });
+
+            var res = await _savedViewService.SaveAsync(new SaveViewRequest(
+                null, "Customers", name.Trim(), App.CurrentUser?.Username ?? "Sistem",
+                filterJson, "Id", true, "[]", false, true));
+
+            if (res.IsFailure)
+            {
+                _toastService.ShowError(res.Error);
+                return;
+            }
+
+            _toastService.ShowSuccess($"Görünüm kaydedildi: {name.Trim()}");
+            await LoadSavedViewsAsync();
+        }
+
+        [RelayCommand]
+        private void CloseInspector()
+        {
+            IsInspectorOpen = false;
+        }
+
+        [RelayCommand(CanExecute = nameof(IsCustomerSelected))]
+        private async Task ExpandSelectedCustomerToTabAsync()
+        {
+            if (SelectedCustomer is null) return;
+            IsInspectorOpen = false;
+            await OpenCustomerProfile(SelectedCustomer);
         }
 
         protected override async Task RefreshDataAsync()
@@ -714,19 +811,8 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void OpenAddCustomerWindow()
         {
-            var window = new Views.CustomerAddWindow();
-            window.Owner = System.Windows.Application.Current.MainWindow;
-            
-            var vm = (ViewModels.CustomerAddViewModel)window.DataContext;
-            vm.RequestClose += success =>
-            {
-                if (success)
-                {
-                    RefreshDataAsync().SafeFireAndForget("CustomersViewModel.RefreshDataAsync");
-                }
-            };
-            
-            window.ShowDialog();
+            _tabLauncher?.OpenAddCustomerTab(onSaved: () =>
+                RefreshDataAsync().SafeFireAndForget("CustomersViewModel.RefreshDataAsync"));
         }
 
         [RelayCommand]
@@ -775,7 +861,7 @@ namespace KamatekCrm.ViewModels
 
             try
             {
-                await _quotationLauncher.ShowAsync(customer.Id, modal: true);
+                await _quotationLauncher.ShowAsync(customer.Id);
             }
             catch (Exception ex)
             {

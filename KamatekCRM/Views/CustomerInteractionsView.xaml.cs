@@ -29,18 +29,51 @@ namespace KamatekCrm.Views
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
         {
-            if (DataContext is CustomerInteractionsViewModel vm)
+            if (DataContext is not CustomerInteractionsViewModel vm) return;
+
+            var isCtrl = (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control;
+            var isAlt = (Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt;
+            var isInputFocused = Keyboard.FocusedElement is System.Windows.Controls.Primitives.TextBoxBase
+                or ComboBox
+                or ComboBoxItem;
+
+            if (isCtrl && e.Key == Key.N)
             {
-                if (e.Key == Key.N && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+                vm.OpenNewDrawer();
+                e.Handled = true;
+            }
+            else if (isCtrl && e.Key == Key.R)
+            {
+                if (vm.LoadInteractionsCommand.CanExecute(null))
+                    vm.LoadInteractionsCommand.Execute(null);
+                e.Handled = true;
+            }
+            else if (isCtrl && e.Key == Key.Enter && vm.HasSelectedInteraction)
+            {
+                if (vm.AddThreadEntryCommand.CanExecute(null))
                 {
-                    vm.OpenNewDrawer();
+                    vm.AddThreadEntryCommand.Execute(null);
                     e.Handled = true;
                 }
-                else if (e.Key == Key.Escape && vm.IsDrawerOpen)
-                {
-                    vm.CloseDrawer();
-                    e.Handled = true;
-                }
+            }
+            else if (e.Key == Key.Escape)
+            {
+                if (vm.IsConvertMenuOpen) { vm.IsConvertMenuOpen = false; e.Handled = true; }
+                else if (vm.IsOutcomePopoverOpen) { vm.IsOutcomePopoverOpen = false; e.Handled = true; }
+                else if (vm.IsSnoozePopoverOpen) { vm.IsSnoozePopoverOpen = false; e.Handled = true; }
+                else if (vm.IsEscalationPopoverOpen) { vm.IsEscalationPopoverOpen = false; e.Handled = true; }
+                else if (vm.IsClosurePopoverOpen) { vm.IsClosurePopoverOpen = false; e.Handled = true; }
+                else if (vm.IsDrawerOpen) { vm.CloseDrawer(); e.Handled = true; }
+            }
+            else if ((e.Key == Key.Down && (!isInputFocused || isAlt)) && !vm.IsDrawerOpen)
+            {
+                vm.SelectNextInteraction();
+                e.Handled = true;
+            }
+            else if ((e.Key == Key.Up && (!isInputFocused || isAlt)) && !vm.IsDrawerOpen)
+            {
+                vm.SelectPreviousInteraction();
+                e.Handled = true;
             }
         }
     }

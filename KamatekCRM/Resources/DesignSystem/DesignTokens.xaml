@@ -1,0 +1,56 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+
+    <!-- ═══════════════════════════════════════════════════════════════════
+         KAMATEK CRM — CENTRAL DESIGN SYSTEM: STRUCTURAL TOKENS
+         Yalnızca boşluk, köşe yarıçapı, kenarlık ve kontrol ölçüleri.
+         Renk ve fırça tanımları 3 tema sözlüğünde (Theme.*.xaml) eşittir.
+    ═══════════════════════════════════════════════════════════════════ -->
+
+    <!-- ─────────── FONT FAMILIES ─────────── -->
+    <FontFamily x:Key="DsFontFamily">Segoe UI Variable, Segoe UI, Arial</FontFamily>
+    <FontFamily x:Key="DsIconFontFamily">Segoe Fluent Icons, Segoe MDL2 Assets</FontFamily>
+
+    <!-- ─────────── SPACING SCALE (4px BASE GRID) ─────────── -->
+    <Thickness x:Key="DsSpaceXs">4</Thickness>
+    <Thickness x:Key="DsSpaceSm">8</Thickness>
+    <Thickness x:Key="DsSpaceMd">12</Thickness>
+    <Thickness x:Key="DsSpaceLg">16</Thickness>
+    <Thickness x:Key="DsSpaceXl">20</Thickness>
+    <Thickness x:Key="DsSpace2Xl">24</Thickness>
+
+    <Thickness x:Key="DsPagePadding">20,16</Thickness>
+    <Thickness x:Key="DsSurfacePadding">16</Thickness>
+    <Thickness x:Key="DsCompactFieldPadding">10,5</Thickness>
+    <Thickness x:Key="DsNotePadding">10,8</Thickness>
+    <Thickness x:Key="DsChipPadding">10,5</Thickness>
+
+    <!-- ─────────── BORDER & HAIRLINE DIVIDERS ─────────── -->
+    <Thickness x:Key="DsBorderHairline">1</Thickness>
+    <Thickness x:Key="DsDividerBottom">0,0,0,1</Thickness>
+    <Thickness x:Key="DsDividerTop">0,1,0,0</Thickness>
+
+    <!-- ─────────── CORNER RADIUS ─────────── -->
+    <CornerRadius x:Key="DsRadiusFilter">5</CornerRadius>
+    <CornerRadius x:Key="DsRadiusSm">6</CornerRadius>
+    <CornerRadius x:Key="DsRadiusMd">8</CornerRadius>
+    <CornerRadius x:Key="DsRadiusLg">10</CornerRadius>
+    <CornerRadius x:Key="DsRadiusPill">999</CornerRadius>
+
+    <!-- ─────────── CONTROL DIMENSIONS ─────────── -->
+    <sys:Double x:Key="DsControlHeightCompact">32</sys:Double>
+    <sys:Double x:Key="DsControlHeightDefault">34</sys:Double>
+    <sys:Double x:Key="DsChipHeight">30</sys:Double>
+    <sys:Double x:Key="DsNoteMinHeight">58</sys:Double>
+    <sys:Double x:Key="DsNoteMaxHeight">220</sys:Double>
+
+    <!-- ─────────── TYPE SCALE ─────────── -->
+    <sys:Double x:Key="DsFontSizePageTitle">20</sys:Double>
+    <sys:Double x:Key="DsFontSizeSection">14</sys:Double>
+    <sys:Double x:Key="DsFontSizeBody">13</sys:Double>
+    <sys:Double x:Key="DsFontSizeSecondary">12</sys:Double>
+    <sys:Double x:Key="DsFontSizeLabel">11</sys:Double>
+    <sys:Double x:Key="DsFontSizeMicro">10.5</sys:Double>
+
+</ResourceDictionary>

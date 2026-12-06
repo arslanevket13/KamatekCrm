@@ -384,6 +384,7 @@ namespace KamatekCrm.ViewModels
             }
 
             InlineMaterialQty = 1;
+            IsDirty = true;
         }
 
         [RelayCommand]
@@ -391,6 +392,7 @@ namespace KamatekCrm.ViewModels
         {
             if (row is null) return;
             InlineDiscoveryMaterials.Remove(row);
+            IsDirty = true;
         }
 
         [RelayCommand]
@@ -413,6 +415,7 @@ namespace KamatekCrm.ViewModels
 
             if (added > 0)
             {
+                IsDirty = true;
                 _toastService.ShowSuccess($"'{kit.Name}' paketinden {added} kalem keşif listesine eklendi.");
             }
         }
@@ -427,6 +430,7 @@ namespace KamatekCrm.ViewModels
                 if (!string.IsNullOrWhiteSpace(path) && !InlineDiscoveryPhotos.Contains(path))
                 {
                     InlineDiscoveryPhotos.Add(path);
+                    IsDirty = true;
                 }
             }
         }
@@ -438,6 +442,7 @@ namespace KamatekCrm.ViewModels
                 if (!string.IsNullOrWhiteSpace(path) && !InlineDiscoveryPhotos.Contains(path))
                 {
                     InlineDiscoveryPhotos.Add(path);
+                    IsDirty = true;
                 }
             }
         }
@@ -446,7 +451,10 @@ namespace KamatekCrm.ViewModels
         private void RemoveInlinePhoto(string? path)
         {
             if (string.IsNullOrWhiteSpace(path)) return;
-            InlineDiscoveryPhotos.Remove(path);
+            if (InlineDiscoveryPhotos.Remove(path))
+            {
+                IsDirty = true;
+            }
         }
 
         [RelayCommand]
@@ -455,6 +463,7 @@ namespace KamatekCrm.ViewModels
             var ok = await PersistInlineDiscoveryCoreAsync();
             if (ok)
             {
+                IsDirty = false;
                 _toastService.ShowSuccess("Keşif taslağı kaydedildi.");
                 await InitializeAsync();
             }
@@ -465,6 +474,7 @@ namespace KamatekCrm.ViewModels
         {
             var saved = await PersistInlineDiscoveryCoreAsync();
             if (!saved) return;
+            IsDirty = false;
 
             var actor = CurrentActor();
             if (_workspace?.JobStatus is JobStatus.Pending or JobStatus.DiscoveryRequest or JobStatus.PendingDiscovery)
@@ -500,6 +510,7 @@ namespace KamatekCrm.ViewModels
             else if (ActiveTabIndex == 0)
             {
                 await PersistSubTasksAsync();
+                IsDirty = false;
                 _toastService.ShowSuccess("Alt görevler kaydedildi.");
             }
         }

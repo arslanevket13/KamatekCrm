@@ -27,6 +27,9 @@ namespace KamatekCrm.Shared.Models
         public decimal GrandTotal { get; set; }
         
         public string TermsAndConditions { get; set; } = string.Empty;
+
+        public int RevisionNumber { get; set; } = 1;
+        public int? ParentQuoteId { get; set; }
         
         public virtual ICollection<QuoteLine> Lines { get; set; } = new List<QuoteLine>();
     }

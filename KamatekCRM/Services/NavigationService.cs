@@ -67,8 +67,17 @@ namespace KamatekCrm.Services
                     CurrentView = mainContentVm;
                 }
 
-                // Alt sayfayı MainContentViewModel'in içindeki CurrentView'e yerleştir (Sidebar korunur)
-                mainContentVm.CurrentView = viewModel;
+                // Alt sayfayı Zero-Loss Sekme Motoru + MainContentViewModel içine yerleştir (Sidebar ve yarım formlar korunur)
+                var (title, icon) = WorkspaceTabEngine.ResolveTabMeta(viewModel);
+                var tabKey = viewModel is CustomerDetailViewModel
+                    ? $"Detail:{viewModel.GetType().Name}:{viewModel.GetHashCode()}"
+                    : $"Module:{viewModel.GetType().Name}";
+                var isClosable = viewModel is not DashboardViewModel;
+                var tab = WorkspaceTabEngine.Instance.RegisterExistingInstance(tabKey, title, icon, viewModel, isClosable);
+                if (!tab.IsDetached)
+                {
+                    mainContentVm.CurrentView = tab.ViewModel;
+                }
             }
         }
 

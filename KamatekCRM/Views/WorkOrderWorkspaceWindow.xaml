@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:components="clr-namespace:KamatekCrm.Components"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         mc:Ignorable="d"
         Title="{Binding JobNumber, StringFormat='İş Emri Çalışma Alanı — {0}'}"
@@ -11,7 +12,7 @@
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         Style="{DynamicResource PremiumWindowStyle}"
-        Background="{DynamicResource SurfacePageBrush}">
+        Background="{DynamicResource DsCanvasBrush}">
 
     <Window.InputBindings>
         <KeyBinding Key="Esc" Command="{Binding CloseCommand}"/>
@@ -23,10 +24,10 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
 
         <Style x:Key="CockpitCard" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource SurfaceCardBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource DsSurfaceBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DsDividerBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="CornerRadius" Value="8"/>
             <Setter Property="Padding" Value="14"/>
             <Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
@@ -366,17 +367,15 @@
                                         </StackPanel>
                                     </Grid>
 
-                                    <TextBlock Text="Teknik Tespitler *" FontSize="11" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4"/>
-                                    <ui:TextBox Text="{Binding InlineDiscoveryTechnicalNotes, UpdateSourceTrigger=PropertyChanged}"
-                                                PlaceholderText="Saha tespiti, altyapı durumu, kablo metrajı..."
-                                                Height="78" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto" Margin="0,0,0,10"/>
+                                    <TextBlock Text="Teknik Tespitler *" Style="{StaticResource DsFieldLabel}"/>
+                                    <components:SmartNoteEditor Text="{Binding InlineDiscoveryTechnicalNotes, UpdateSourceTrigger=PropertyChanged}"
+                                                                Placeholder="Saha tespiti, altyapı durumu, kablo metrajı..."
+                                                                MinHeight="68" MaxAutoHeight="220" Margin="0,0,0,10"/>
 
-                                    <TextBlock Text="Önerilen Çözüm *" FontSize="11" FontWeight="SemiBold"
-                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4"/>
-                                    <ui:TextBox Text="{Binding InlineDiscoveryRecommendedSolution, UpdateSourceTrigger=PropertyChanged}"
-                                                PlaceholderText="Müşteriye sunulacak sistem çözümü ve kapsam..."
-                                                Height="72" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+                                    <TextBlock Text="Önerilen Çözüm *" Style="{StaticResource DsFieldLabel}"/>
+                                    <components:SmartNoteEditor Text="{Binding InlineDiscoveryRecommendedSolution, UpdateSourceTrigger=PropertyChanged}"
+                                                                Placeholder="Müşteriye sunulacak sistem çözümü ve kapsam..."
+                                                                MinHeight="64" MaxAutoHeight="200"/>
                                 </StackPanel>
                             </Border>
 

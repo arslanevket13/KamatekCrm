@@ -6,7 +6,7 @@ namespace KamatekCrm.Services;
 
 public interface IQuotationLauncher
 {
-    Task ShowAsync(int? customerId = null, bool modal = true);
+    Task ShowAsync(int? customerId = null);
 }
 
 public sealed class QuotationLauncher : IQuotationLauncher
@@ -18,14 +18,29 @@ public sealed class QuotationLauncher : IQuotationLauncher
         _serviceProvider = serviceProvider;
     }
 
-    public async Task ShowAsync(int? customerId = null, bool modal = true)
+    public async Task ShowAsync(int? customerId = null)
     {
+        var tabLauncher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
+        if (tabLauncher is not null)
+        {
+            await tabLauncher.OpenQuotationTabAsync(customerId);
+            return;
+        }
+
+        var registryKey = customerId.HasValue ? $"Quotation:Customer:{customerId.Value}" : $"Quotation:{Guid.NewGuid():N}";
+        if (customerId.HasValue && WorkstationWindowRegistry.TryActivate(registryKey)) return;
+
+        bool hasSavedPlacement = WindowPlacementService.HasSavedPlacement(registryKey);
         var window = _serviceProvider.GetRequiredService<QuotationWindow>();
-        window.Owner = System.Windows.Application.Current?.MainWindow;
+        WindowPlacementService.Attach(window, registryKey);
+        WorkstationWindowRegistry.Register(registryKey, window);
         if (customerId.HasValue && window.DataContext is QuotationViewModel viewModel)
             await viewModel.SelectCustomerByIdAsync(customerId.Value);
 
-        if (modal) window.ShowDialog();
-        else window.Show();
+        window.Show();
+        if (!hasSavedPlacement && Helpers.MonitorHelper.HasMultipleMonitors)
+        {
+            Helpers.MonitorHelper.SendToNextMonitor(window, maximize: false);
+        }
     }
 }

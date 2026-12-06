@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <NoWarn>CS8602;CS8604;CS8625</NoWarn>
     <ImplicitUsings>enable</ImplicitUsings>
+    <RazorLangVersion>Latest</RazorLangVersion>
     <RootNamespace>KamatekCrm.API</RootNamespace>
   </PropertyGroup>
 

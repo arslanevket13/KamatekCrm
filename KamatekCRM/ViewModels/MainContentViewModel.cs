@@ -63,7 +63,8 @@ namespace KamatekCrm.ViewModels
                 {
                     OnPropertyChanged(nameof(SidebarWidth));
                     OnPropertyChanged(nameof(ShowSidebarText));
-                    // Tercihi kaydet
+                    // Tercihi kaydet (hem yerel JSON yerleşimi hem kullanıcı ayarları)
+                    UserLayoutPersistenceService.SetSidebarCollapsed(value);
                     Properties.Settings.Default.SidebarCollapsed = value;
                     Properties.Settings.Default.Save();
                 }
@@ -73,16 +74,87 @@ namespace KamatekCrm.ViewModels
         /// <summary>
         /// Sidebar genişliği (Collapsed: 60, Expanded: 250)
         /// </summary>
-        public double SidebarWidth => IsSidebarCollapsed ? 65 : 250;
+        /// <summary>
+        /// Sol ray genişliği (Daraltılmış ikon modu: 52px → ekranın %90+ alanı çalışma tuvaline kalır)
+        /// </summary>
+        public double SidebarWidth => IsSidebarCollapsed ? 52 : 200;
+
+        /// <summary>
+        /// Zero-Loss açık çalışma sekmeleri (ViewModel, yarım form ve scroll konumu bellekte korunur)
+        /// </summary>
+        public System.Collections.ObjectModel.ObservableCollection<WorkspaceTabItem> WorkspaceTabs => WorkspaceTabEngine.Instance.Tabs;
+
+        [RelayCommand]
+        private void ActivateTab(WorkspaceTabItem? tab)
+        {
+            if (tab is null) return;
+            WorkspaceTabEngine.Instance.Activate(tab);
+            if (!ReferenceEquals(CurrentView, tab.ViewModel))
+            {
+                CurrentView = tab.ViewModel;
+            }
+        }
+
+        [RelayCommand]
+        private void CloseTab(WorkspaceTabItem? tab)
+        {
+            WorkspaceTabEngine.Instance.Close(tab);
+            if (WorkspaceTabEngine.Instance.ActiveTab is not null)
+            {
+                CurrentView = WorkspaceTabEngine.Instance.ActiveTab.ViewModel;
+            }
+        }
+
+        [RelayCommand]
+        private void TearOffTab(WorkspaceTabItem? tab)
+        {
+            WorkspaceTabEngine.Instance.TearOff(tab);
+            if (WorkspaceTabEngine.Instance.ActiveTab is not null)
+            {
+                CurrentView = WorkspaceTabEngine.Instance.ActiveTab.ViewModel;
+            }
+        }
 
         /// <summary>
         /// Sidebar metin gösterilsin mi?
         /// </summary>
         public bool ShowSidebarText => !IsSidebarCollapsed;
 
+        private string _currentThemeName = "PremiumLight";
+        /// <summary>
+        /// Aktif tema adı (PremiumLight, MidnightDark, Glassmorphism).
+        /// </summary>
+        public string CurrentThemeName
+        {
+            get => _currentThemeName;
+            private set
+            {
+                if (SetProperty(ref _currentThemeName, value))
+                {
+                    OnPropertyChanged(nameof(CurrentThemeDisplayName));
+                    OnPropertyChanged(nameof(ThemeButtonLabel));
+                    var dark = value is "MidnightDark" or "Glassmorphism";
+                    if (_isDarkMode != dark)
+                    {
+                        _isDarkMode = dark;
+                        OnPropertyChanged(nameof(IsDarkMode));
+                    }
+                }
+            }
+        }
+
+        public string CurrentThemeDisplayName => CurrentThemeName switch
+        {
+            "MidnightDark" => "Koyu Tema",
+            "Glassmorphism" => "Glassmorphism",
+            _ => "Açık Tema"
+        };
+
+        public string ThemeButtonLabel => $" Tema: {CurrentThemeDisplayName}";
+
         private bool _isDarkMode;
         /// <summary>
-        /// Dark mode aktif mi?
+        /// Koyu tonlu tema (MidnightDark veya Glassmorphism) aktif mi?
         /// </summary>
         public bool IsDarkMode
         {
@@ -299,9 +371,16 @@ namespace KamatekCrm.ViewModels
             SearchViewModel.ResultSelected += OnSearchResultSelected;
             _notificationService = _serviceProvider.GetRequiredService<NotificationService>();
 
-            // Kayıtlı tercihleri yükle
-            _isSidebarCollapsed = Properties.Settings.Default.SidebarCollapsed;
-            _isDarkMode = Properties.Settings.Default.IsDarkMode;
+            // Kayıtlı tercihleri yükle ve ThemeService ile senkronize et
+            _isSidebarCollapsed = UserLayoutPersistenceService.GetSidebarCollapsed(
+                Properties.Settings.Default.SidebarCollapsed);
+            var activeTheme = string.IsNullOrWhiteSpace(ThemeService.CurrentThemeName)
+                ? "PremiumLight"
+                : ThemeService.CurrentThemeName;
+            _currentThemeName = activeTheme;
+            _isDarkMode = activeTheme is "MidnightDark" or "Glassmorphism";
+
+            ThemeService.ThemeChanged += OnThemeServiceChanged;
 
             // 4. Bağlantı Kopma / Geri Gelme Eventlerini Dinleme (UI Overlay için)
 
@@ -413,23 +492,24 @@ namespace KamatekCrm.ViewModels
         private void SetCurrentViewWithHistory(object nextView)
         {
             var previousView = CurrentView;
-            bool pushedToHistory = false;
 
             if (!_isNavigatingHistory && previousView != null && previousView.GetType() != nextView.GetType())
             {
                 PushToBackStack(previousView);
-                pushedToHistory = true;
                 ClearAndDisposeForwardStack();
                 NotifyHistoryCommands();
             }
 
             CurrentView = nextView;
 
-            // Geçmiş yığınına alınmayan eski görünüm güvenli şekilde serbest bırakılır
-            if (!pushedToHistory && previousView != null && !ReferenceEquals(previousView, nextView) && previousView is IDisposable oldDisposable)
-            {
-                oldDisposable.Dispose();
-            }
+            // WorkspaceTabs tek otoriter görünüm barındırıcısıdır: SetCurrentViewWithHistory ile açılan
+            // ekranlar (örn. CustomerDetailViewModel) da mutlaka canlı sekmeye kaydedilip etkinleştirilir.
+            var (title, icon) = WorkspaceTabEngine.ResolveTabMeta(nextView);
+            var tabKey = nextView is CustomerDetailViewModel
+                ? $"Detail:{nextView.GetType().Name}:{nextView.GetHashCode()}"
+                : $"Module:{nextView.GetType().Name}";
+            var isClosable = nextView is not DashboardViewModel && nextView is not CustomerInteractionsViewModel;
+            WorkspaceTabEngine.Instance.RegisterExistingInstance(tabKey, title, icon, nextView, isClosable);
         }
 
         /// <summary>
@@ -442,12 +522,69 @@ namespace KamatekCrm.ViewModels
 
             try
             {
-                var vm = _serviceProvider.GetRequiredService<TViewModel>();
-                SetCurrentViewWithHistory(vm);
+                var tabKey = $"Module:{typeof(TViewModel).Name}";
+                var isDashboard = typeof(TViewModel) == typeof(DashboardViewModel);
+                var isInbox = typeof(TViewModel) == typeof(CustomerInteractionsViewModel);
+                var tab = WorkspaceTabEngine.Instance.OpenOrActivate(
+                    tabKey,
+                    typeof(TViewModel).Name.Replace("ViewModel", ""),
+                    "\uE8A5",
+                    () => _serviceProvider.GetRequiredService<TViewModel>(),
+                    isClosable: !isDashboard && !isInbox,
+                    isPinned: isInbox);
+
+                var (title, icon) = WorkspaceTabEngine.ResolveTabMeta(tab.ViewModel);
+                tab.Title = title;
+                tab.IconGlyph = icon;
+                if (!tab.IsDetached)
+                {
+                    CurrentView = tab.ViewModel;
+                }
             }
             catch (Exception ex)
             {
-                _toastService.ShowError($"Sayfa yüklenemedi: {ex.Message}");
+                Serilog.Log.Error(ex, "Sekme yüklenemedi: {ViewModel}", typeof(TViewModel).Name);
+                _toastService.ShowError($"Sayfa yüklenemedi: {ex.GetBaseException().Message}");
+            }
+        }
+
+        /// <summary>
+        /// Sol menüde sağ tık → "2. Ekranda Yeni Pencerede Aç" aksiyonu:
+        /// Modülü MainWindow'dan bağımsız olarak diğer monitörde açar; MainWindow tamamen özgür kalır.
+        /// </summary>
+        [RelayCommand]
+        private void OpenModuleInSecondMonitor(string? moduleKey)
+        {
+            if (string.IsNullOrWhiteSpace(moduleKey)) return;
+            try
+            {
+                (string TabKey, string Title, string Icon, Func<object> Factory, bool IsClosable, bool IsPinned)? spec = moduleKey switch
+                {
+                    "Dashboard" => ($"Module:{typeof(DashboardViewModel).Name}", "Ana Sayfa", "\uE80F", () => _serviceProvider.GetRequiredService<DashboardViewModel>(), false, false),
+                    "ServiceJobs" => ($"Module:{typeof(ServiceJobViewModel).Name}", "İş Emirleri", "\uE90F", () => _serviceProvider.GetRequiredService<ServiceJobViewModel>(), true, false),
+                    "CustomerInteractions" => ($"Module:{typeof(CustomerInteractionsViewModel).Name}", "İletişim Kutusu", "\uE717", () => _serviceProvider.GetRequiredService<CustomerInteractionsViewModel>(), false, true),
+                    "Customers" => ($"Module:{typeof(CustomersViewModel).Name}", "Müşteriler", "\uE716", () => _serviceProvider.GetRequiredService<CustomersViewModel>(), true, false),
+                    "Products" => ($"Module:{typeof(ProductViewModel).Name}", "Stoklar", "\uE7B8", () => _serviceProvider.GetRequiredService<ProductViewModel>(), true, false),
+                    "Finance" => ($"Module:{typeof(FinanceViewModel).Name}", "Finans", "\uE8C7", () => _serviceProvider.GetRequiredService<FinanceViewModel>(), true, false),
+                    "Suppliers" => ($"Module:{typeof(SuppliersViewModel).Name}", "Tedarikçiler", "\uE7BF", () => _serviceProvider.GetRequiredService<SuppliersViewModel>(), true, false),
+                    _ => null
+                };
+                if (spec is null) return;
+
+                WorkspaceTabEngine.Instance.OpenAndTearOff(
+                    spec.Value.TabKey,
+                    spec.Value.Title,
+                    spec.Value.Icon,
+                    spec.Value.Factory,
+                    isClosable: spec.Value.IsClosable,
+                    isPinned: spec.Value.IsPinned,
+                    isTransientForm: false,
+                    forceSendToNextMonitor: true);
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Modül 2. ekranda açılamadı: {ModuleKey}", moduleKey);
+                _toastService.ShowError("Modül yeni pencerede açılamadı.");
             }
         }
 
@@ -464,6 +601,8 @@ namespace KamatekCrm.ViewModels
                 var previous = _backStack.Last!.Value;
                 _backStack.RemoveLast();
                 CurrentView = previous;
+                var prevTab = WorkspaceTabEngine.Instance.Tabs.FirstOrDefault(t => ReferenceEquals(t.ViewModel, previous));
+                if (prevTab is not null) WorkspaceTabEngine.Instance.Activate(prevTab);
                 _isNavigatingHistory = false;
                 NotifyHistoryCommands();
             }
@@ -479,7 +618,10 @@ namespace KamatekCrm.ViewModels
                 {
                     PushToBackStack(CurrentView);
                 }
-                CurrentView = _forwardStack.Pop();
+                var next = _forwardStack.Pop();
+                CurrentView = next;
+                var nextTab = WorkspaceTabEngine.Instance.Tabs.FirstOrDefault(t => ReferenceEquals(t.ViewModel, next));
+                if (nextTab is not null) WorkspaceTabEngine.Instance.Activate(nextTab);
                 _isNavigatingHistory = false;
                 NotifyHistoryCommands();
             }
@@ -496,14 +638,32 @@ namespace KamatekCrm.ViewModels
         [RelayCommand] private void NavigateToFieldJobList() => NavigateTo<FieldJobListViewModel>();
         [RelayCommand] private void NavigateToRoutePlanning() => NavigateTo<RoutePlanningViewModel>();
         [RelayCommand] private void ToggleSidebar() => IsSidebarCollapsed = !IsSidebarCollapsed;
-        [RelayCommand] private void ToggleDarkMode() => IsDarkMode = !IsDarkMode;
+        [RelayCommand] private void ToggleDarkMode() => ThemeService.CycleNextTheme();
+
+        private void OnThemeServiceChanged(object? sender, string themeName)
+        {
+            var dispatcher = System.Windows.Application.Current?.Dispatcher;
+            if (dispatcher != null && !dispatcher.CheckAccess())
+            {
+                dispatcher.Invoke(() => CurrentThemeName = themeName);
+            }
+            else
+            {
+                CurrentThemeName = themeName;
+            }
+        }
         [RelayCommand] private void ToggleNotifications() => IsNotificationsOpen = !IsNotificationsOpen;
         [RelayCommand] private void GoToSettings() => NavigateToSettings();
 
         [RelayCommand]
         private void OpenQuickInteractionAdd()
         {
-            // Sol panel artık ana ekranda gömülü olduğu için modal yerine doğrudan ekrana yönlendir
+            var launcher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
+            if (launcher is not null)
+            {
+                launcher.OpenQuickInteractionTab();
+                return;
+            }
             NavigateTo<CustomerInteractionsViewModel>();
         }
 
@@ -697,7 +857,7 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private async Task OpenQuotation()
         {
-            await _quotationLauncher.ShowAsync(modal: false);
+            await _quotationLauncher.ShowAsync();
         }
 
         [RelayCommand]

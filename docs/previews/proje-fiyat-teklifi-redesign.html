@@ -1,0 +1,853 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>KamatekCRM — Gate A Revizyon: Proje &amp; Fiyat Teklifi (Daire/Blok Malzeme Sihirbazı)</title>
+<style>
+  :root, [data-theme="light"] {
+    --canvas: #F3F5F8;
+    --sidebar: #FFFFFF;
+    --surface: #FFFFFF;
+    --surface-subtle: #F8FAFC;
+    --surface-hover: #F1F5F9;
+    --border: #E2E8F0;
+    --border-strong: #CBD5E1;
+    --text-heading: #0F172A;
+    --text-primary: #1E293B;
+    --text-secondary: #475569;
+    --text-muted: #64748B;
+    --accent: #2563EB;
+    --accent-hover: #1D4ED8;
+    --accent-subtle: #EFF6FF;
+    --accent-border: #BFDBFE;
+    --success: #059669;
+    --success-bg: #ECFDF5;
+    --success-fg: #047857;
+    --success-border: #A7F3D0;
+    --warning: #D97706;
+    --warning-bg: #FFFBEB;
+    --warning-fg: #B45309;
+    --warning-border: #FDE68A;
+    --danger: #DC2626;
+    --danger-bg: #FEF2F2;
+    --danger-fg: #B91C1C;
+    --danger-border: #FECACA;
+    --neutral-active: #1E293B;
+    --tab-bar: #E8EDF4;
+  }
+
+  [data-theme="dark"] {
+    --canvas: #0D1117;
+    --sidebar: #11161E;
+    --surface: #161B22;
+    --surface-subtle: #1C222B;
+    --surface-hover: #222936;
+    --border: #2A3241;
+    --border-strong: #3B4659;
+    --text-heading: #F1F5F9;
+    --text-primary: #E2E8F0;
+    --text-secondary: #94A3B8;
+    --text-muted: #64748B;
+    --accent: #3B82F6;
+    --accent-hover: #2563EB;
+    --accent-subtle: rgba(59, 130, 246, 0.14);
+    --accent-border: rgba(59, 130, 246, 0.35);
+    --success: #10B981;
+    --success-bg: rgba(16, 185, 129, 0.14);
+    --success-fg: #34D399;
+    --success-border: rgba(16, 185, 129, 0.35);
+    --warning: #F59E0B;
+    --warning-bg: rgba(245, 158, 11, 0.14);
+    --warning-fg: #FBBF24;
+    --warning-border: rgba(245, 158, 11, 0.35);
+    --danger: #EF4444;
+    --danger-bg: rgba(239, 68, 68, 0.14);
+    --danger-fg: #F87171;
+    --danger-border: rgba(239, 68, 68, 0.35);
+    --neutral-active: #334155;
+    --tab-bar: #0A0D12;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI Variable', 'Segoe UI', -apple-system, sans-serif;
+    background: var(--canvas);
+    color: var(--text-primary);
+    font-size: 12.5px;
+    height: 100vh;
+    display: flex;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  body.sim-1366 { align-items: center; justify-content: center; background: #080B10; }
+  body.sim-1366 #app-frame {
+    width: 1366px; height: 768px;
+    border: 1px solid var(--border-strong); border-radius: 6px;
+    overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+  #app-frame { width: 100%; height: 100%; display: flex; background: var(--canvas); }
+
+  /* 200px Left Sidebar */
+  .sidebar {
+    width: 200px; flex-shrink: 0; background: var(--sidebar);
+    border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; padding: 12px 8px; gap: 3px;
+  }
+  .sb-brand { font-size: 13.5px; font-weight: 800; color: var(--text-heading); padding: 4px 10px 12px; display: flex; align-items: center; gap: 7px; }
+  .sb-dot { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+  .sb-item { height: 31px; padding: 0 10px; border-radius: 5px; display: flex; align-items: center; font-size: 12px; font-weight: 600; color: var(--text-secondary); }
+  .sb-item.active { background: var(--accent-subtle); color: var(--accent); }
+
+  .main-area { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+  /* Tab Bar */
+  .tab-bar {
+    height: 36px; background: var(--tab-bar); border-bottom: 1px solid var(--border);
+    display: flex; align-items: flex-end; padding: 0 10px; gap: 4px; flex-shrink: 0;
+  }
+  .ws-tab {
+    height: 30px; padding: 0 12px; border-radius: 5px 5px 0 0;
+    border: 1px solid transparent; border-bottom: none;
+    background: transparent; color: var(--text-secondary);
+    font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; cursor: pointer;
+  }
+  .ws-tab.active { background: var(--canvas); color: var(--text-heading); border-color: var(--border); }
+  .tab-right { margin-left: auto; display: flex; align-items: center; gap: 5px; height: 36px; }
+
+  .ctrl-btn {
+    height: 25px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-primary);
+    font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+  .ctrl-btn.active { background: var(--accent); border-color: var(--accent); color: #FFF; }
+
+  .tab-panel { display: none; flex: 1; min-height: 0; flex-direction: column; }
+  .tab-panel.active { display: flex; }
+
+  .btn {
+    height: 30px; padding: 0 10px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-primary);
+    font-size: 11.5px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--surface-hover); border-color: var(--border-strong); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #FFF; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-sm { height: 26px; padding: 0 8px; font-size: 11px; }
+
+  .input, .select {
+    height: 30px; padding: 0 8px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-primary);
+    font-family: inherit; font-size: 12px; outline: none;
+  }
+  .input:focus, .select:focus { border-color: var(--accent); }
+
+  .badge {
+    display: inline-flex; align-items: center; padding: 2px 6px; border-radius: 4px;
+    font-size: 10.5px; font-weight: 700; border: 1px solid transparent; white-space: nowrap;
+  }
+  .b-neutral { background: var(--surface-subtle); color: var(--text-secondary); border-color: var(--border); }
+  .b-accent { background: var(--accent-subtle); color: var(--accent); border-color: var(--accent-border); }
+  .b-success { background: var(--success-bg); color: var(--success-fg); border-color: var(--success-border); }
+  .b-warning { background: var(--warning-bg); color: var(--warning-fg); border-color: var(--warning-border); }
+  .b-danger { background: var(--danger-bg); color: var(--danger-fg); border-color: var(--danger-border); }
+  .rbac-hidden { display: none !important; }
+
+  /* ═══ TAB 1: PROJE & TEKLİFLER LIST ═══ */
+  .page-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 10px 14px; gap: 8px; }
+  .cmd-header { display: flex; align-items: center; gap: 8px; }
+  .page-title { font-size: 16px; font-weight: 700; color: var(--text-heading); white-space: nowrap; }
+  .count-pill { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); color: var(--text-secondary); }
+  .search-wrap { flex: 1; min-width: 170px; max-width: 320px; position: relative; }
+  .search-wrap input { width: 100%; }
+  .header-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .chip-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .f-chip {
+    height: 27px; padding: 0 9px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface); color: var(--text-secondary); font-size: 11.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .f-chip .cnt { font-size: 10.5px; font-weight: 700; padding: 1px 5px; border-radius: 4px; background: var(--surface-subtle); }
+  .f-chip.active { color: #FFF; }
+  .f-chip.active .cnt { background: rgba(255,255,255,0.22); color: #FFF; }
+  .f-chip.t-neutral.active { background: var(--neutral-active); border-color: var(--neutral-active); }
+  .f-chip.t-accent.active { background: var(--accent); border-color: var(--accent); }
+  .f-chip.t-success.active { background: var(--success); border-color: var(--success); }
+  .f-chip.t-warning.active { background: var(--warning); border-color: var(--warning); }
+  .f-chip.t-danger.active { background: var(--danger); border-color: var(--danger); }
+
+  .grid-card { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .tbl-wrap { flex: 1; overflow-y: auto; }
+  table.tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
+  .tbl th { position: sticky; top: 0; background: var(--surface-subtle); border-bottom: 1px solid var(--border); padding: 7px 9px; text-align: left; font-size: 10.5px; font-weight: 700; text-transform: uppercase; color: var(--text-muted); }
+  .tbl tbody tr { height: 40px; border-bottom: 1px solid var(--border); cursor: pointer; }
+  .tbl tbody tr:hover { background: var(--surface-hover); }
+  .tbl td { padding: 5px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* ═══ TAB 2: 3-ZONE APARTMENT/BLOCK PROJECT MATERIAL WIZARD ═══ */
+  .wiz-shell { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .wiz-top {
+    padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+  }
+  .wiz-steps { display: flex; align-items: center; gap: 4px; }
+  .step-btn {
+    height: 28px; padding: 0 10px; border-radius: 5px;
+    border: 1px solid var(--border); background: var(--surface-subtle); color: var(--text-secondary);
+    font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .step-btn .snum {
+    width: 17px; height: 17px; border-radius: 4px; background: var(--border); color: var(--text-heading);
+    font-size: 10px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .step-btn.active { background: var(--accent); border-color: var(--accent); color: #FFF; }
+  .step-btn.active .snum { background: rgba(255,255,255,0.25); color: #FFF; }
+
+  .wiz-grid {
+    flex: 1; min-height: 0;
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr) 290px;
+    gap: 10px;
+    padding: 10px 12px;
+    overflow: hidden;
+  }
+
+  /* Zone 1: Left Structural Tree (220px) */
+  .tree-pane {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .pane-head {
+    padding: 9px 10px; background: var(--surface-subtle); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 700; color: var(--text-heading);
+  }
+  .tree-scroll { flex: 1; overflow-y: auto; padding: 7px; display: flex; flex-direction: column; gap: 3px; }
+  .t-node {
+    padding: 6px 8px; border-radius: 5px; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11.5px; font-weight: 600; color: var(--text-primary);
+    border: 1px solid transparent;
+  }
+  .t-node:hover { background: var(--surface-hover); }
+  .t-node.active { background: var(--accent-subtle); color: var(--accent); border-color: var(--accent-border); }
+  .t-node.indent-1 { margin-left: 12px; font-size: 11.5px; }
+  .t-node.indent-2 { margin-left: 24px; font-size: 11px; color: var(--text-secondary); }
+  .t-node.override { border-left: 3px solid var(--warning); background: var(--warning-bg); color: var(--warning-fg); }
+  .tree-foot { padding: 7px; border-top: 1px solid var(--border); display: grid; grid-template-columns: 1fr 1fr; gap: 5px; background: var(--surface-subtle); }
+
+  /* Zone 2: Center Engineering Studio */
+  .center-pane {
+    overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding-right: 2px;
+  }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; }
+  .card-title { font-size: 12.5px; font-weight: 700; color: var(--text-heading); margin-bottom: 9px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .g4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .fld label { display: block; font-size: 10.5px; font-weight: 600; color: var(--text-secondary); margin-bottom: 3px; }
+  .fld .input, .fld .select { width: 100%; }
+
+  .sys-chip {
+    padding: 6px 10px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface-subtle); color: var(--text-primary);
+    font-size: 11.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .sys-chip.on { background: var(--accent); border-color: var(--accent); color: #FFF; }
+
+  .mini-tbl { width: 100%; border-collapse: collapse; font-size: 11.5px; }
+  .mini-tbl th { text-align: left; padding: 6px 7px; font-size: 10px; text-transform: uppercase; color: var(--text-muted); border-bottom: 1px solid var(--border); background: var(--surface-subtle); }
+  .mini-tbl td { padding: 6px 7px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  .qty-btn { width: 21px; height: 21px; border-radius: 4px; border: 1px solid var(--border); background: var(--surface-subtle); color: var(--text-primary); font-weight: 700; cursor: pointer; }
+
+  .tier-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+  .tier-card {
+    padding: 9px 10px; border-radius: 5px; border: 1px solid var(--border);
+    background: var(--surface-subtle); cursor: pointer;
+  }
+  .tier-card.active { border-color: var(--accent); background: var(--accent-subtle); box-shadow: inset 0 0 0 1px var(--accent); }
+
+  /* Zone 3: Right Sticky Live Metraj & Per-Unit Rail (290px) */
+  .rail-pane {
+    display: flex; flex-direction: column; gap: 8px; overflow-y: auto;
+  }
+  .unit-kpi {
+    padding: 10px 12px; border-radius: 6px;
+    background: var(--accent-subtle); border: 1px solid var(--accent-border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .fin-row { display: flex; justify-content: space-between; font-size: 11.5px; padding: 3px 0; color: var(--text-secondary); }
+
+  .wiz-footer {
+    height: 46px; padding: 0 12px; background: var(--surface); border-top: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; flex-shrink: 0;
+  }
+  .toast {
+    position: fixed; right: 16px; bottom: 56px; background: var(--text-heading); color: var(--surface);
+    padding: 8px 12px; border-radius: 5px; font-size: 12px; font-weight: 600;
+    opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 99;
+  }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body class="sim-1366">
+<div id="app-frame">
+  <!-- 200px LEFT SIDEBAR -->
+  <aside class="sidebar">
+    <div class="sb-brand"><span class="sb-dot"></span><span>KamatekCRM</span></div>
+    <div class="sb-item">Kontrol Paneli</div>
+    <div class="sb-item">İletişim &amp; Talepler</div>
+    <div class="sb-item">İş Emirleri</div>
+    <div class="sb-item active">Proje &amp; Teklifler</div>
+    <div class="sb-item">Müşteriler &amp; Cari</div>
+    <div class="sb-item">Stok &amp; Depo</div>
+    <div class="sb-item">Yönetici Gündemi</div>
+  </aside>
+
+  <div class="main-area">
+    <!-- LIVE TAB BAR -->
+    <div class="tab-bar">
+      <button class="ws-tab" id="tList" onclick="switchTab('list')">
+        <span>Proje &amp; Teklifler</span><span class="count-pill tabular">6</span>
+      </button>
+      <button class="ws-tab active" id="tWiz" onclick="switchTab('wizard')">
+        <span>Proje Malzeme Sihirbazı · Yıldız Sitesi (R2)</span>
+      </button>
+      <div class="tab-right">
+        <button class="ctrl-btn active" id="btnRbac" onclick="toggleRbac()">Yönetici (Kâr Açık)</button>
+        <button class="ctrl-btn active" id="btn1366" onclick="toggle1366()">1366×768 + Sidebar</button>
+        <button class="ctrl-btn" id="btnTheme" onclick="toggleTheme()">Koyu Tema</button>
+      </div>
+    </div>
+
+    <!-- ═══ TAB 1: PROJE & TEKLİFLER LIST ═══ -->
+    <div class="tab-panel" id="panel-list">
+      <div class="page-wrap">
+        <div class="cmd-header">
+          <h1 class="page-title">Proje &amp; Teklifler</h1>
+          <span class="count-pill tabular">6 kayıt</span>
+          <div class="search-wrap"><input class="input" placeholder="Teklif #, site/proje adı veya müşteri ara..." /></div>
+          <div class="header-right">
+            <button class="btn" onclick="showToast('2. monitöre koparıldı.')">2. Ekran</button>
+            <button class="btn btn-primary" onclick="switchTab('wizard')">+ Yeni Proje Sihirbazı</button>
+          </div>
+        </div>
+        <div class="chip-group">
+          <button class="f-chip t-neutral active">Tümü <span class="cnt tabular">6</span></button>
+          <button class="f-chip t-neutral">Taslak <span class="cnt tabular">1</span></button>
+          <button class="f-chip t-accent">Gönderildi <span class="cnt tabular">2</span></button>
+          <button class="f-chip t-warning">Revizyon <span class="cnt tabular">1</span></button>
+          <button class="f-chip t-success">Onaylandı <span class="cnt tabular">2</span></button>
+          <button class="f-chip t-danger">Reddedildi <span class="cnt tabular">0</span></button>
+        </div>
+        <div class="grid-card">
+          <div class="tbl-wrap">
+            <table class="tbl">
+              <thead>
+                <tr>
+                  <th style="width:94px;">Kod</th>
+                  <th style="width:28%;">Proje / Site</th>
+                  <th style="width:18%;">Yapı</th>
+                  <th style="width:13%;">Durum</th>
+                  <th style="width:14%; text-align:right;">Toplam</th>
+                  <th style="width:13%; text-align:right;">Daire Başı</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr onclick="switchTab('wizard')">
+                  <td class="tabular" style="font-weight:700; color:var(--accent);">PRJ-2026-084</td>
+                  <td style="font-weight:600;">Yıldız Sitesi Diyafon + CCTV Revizyonu</td>
+                  <td class="tabular">2 Blok · 64 Daire</td>
+                  <td><span class="badge b-accent">Gönderildi (R2)</span></td>
+                  <td class="tabular" style="text-align:right; font-weight:700;" id="listRowTotal">0 ₺</td>
+                  <td class="tabular" style="text-align:right; color:var(--accent); font-weight:700;" id="listRowUnit">0 ₺</td>
+                </tr>
+                <tr onclick="switchTab('wizard')">
+                  <td class="tabular" style="font-weight:700; color:var(--accent);">PRJ-2026-083</td>
+                  <td style="font-weight:600;">Koru Park Rezidans Yangın &amp; Geçiş</td>
+                  <td class="tabular">3 Blok · 96 Daire</td>
+                  <td><span class="badge b-success">Onaylandı (R1)</span></td>
+                  <td class="tabular" style="text-align:right; font-weight:700;">482.000 ₺</td>
+                  <td class="tabular" style="text-align:right; color:var(--accent); font-weight:700;">5.021 ₺</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ═══ TAB 2: 3-ZONE APARTMENT / BLOCK PROJECT MATERIAL WIZARD ═══ -->
+    <div class="tab-panel active" id="panel-wizard">
+      <div class="wiz-shell">
+        <!-- Top Wizard Step Bar -->
+        <div class="wiz-top">
+          <div class="wiz-steps">
+            <button class="step-btn active" id="st1" onclick="setStep(1)"><span class="snum">1</span> Bina &amp; Daire Yapısı</button>
+            <button class="step-btn" id="st2" onclick="setStep(2)"><span class="snum">2</span> Daire / Mahal Şablonu</button>
+            <button class="step-btn" id="st3" onclick="setStep(3)"><span class="snum">3</span> Otomatik Altyapı &amp; Kablo</button>
+            <button class="step-btn" id="st4" onclick="setStep(4)"><span class="snum">4</span> Birleştirilmiş BOQ &amp; Paket</button>
+          </div>
+          <div style="margin-left:auto; display:flex; align-items:center; gap:6px;">
+            <button class="btn btn-sm" onclick="showToast('Son işlem geri alındı (Ctrl+Z).')">Geri Al</button>
+            <button class="btn btn-sm" onclick="showToast('Proje Sihirbazı 2. monitöre koparıldı.')">2. Ekran</button>
+          </div>
+        </div>
+
+        <!-- 3-ZONE BODY -->
+        <div class="wiz-grid">
+          <!-- ZONE 1: LEFT STRUCTURAL TREE (220px) -->
+          <aside class="tree-pane">
+            <div class="pane-head">
+              <span>Yapı Ağacı</span>
+              <span class="badge b-accent tabular" id="treeUnitBadge">64 Daire</span>
+            </div>
+            <div class="tree-scroll" id="treeList"></div>
+            <div class="tree-foot">
+              <button class="btn btn-sm" onclick="addBlock()">+ Blok</button>
+              <button class="btn btn-sm" onclick="addOverride()">+ İstisna</button>
+            </div>
+          </aside>
+
+          <!-- ZONE 2: CENTER ENGINEERING STUDIO -->
+          <main class="center-pane">
+            <!-- STEP 1: BINA & DAIRE YAPISI + SISTEM KATMANLARI -->
+            <div id="step-1">
+              <div class="card" style="margin-bottom:10px;">
+                <div class="card-title">
+                  <span>Proje Kimliği &amp; Müşteri (250ms İlk 30 Arama)</span>
+                  <span class="badge b-neutral">Revizyon R2</span>
+                </div>
+                <div class="g2">
+                  <div class="fld"><label>Proje / Site Adı *</label><input class="input" value="Yıldız Sitesi Diyafon + CCTV Revizyonu" /></div>
+                  <div class="fld"><label>Müşteri / Site Yönetimi *</label><input class="input" value="Yıldız Sitesi Yönetimi · Kadıköy" /></div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-bottom:10px;">
+                <div class="card-title">
+                  <span>Bina &amp; Daire Geometrisi (Canlı Çarpan Motoru)</span>
+                  <span class="badge b-accent tabular" id="geoSummary">2 Blok × 8 Kat × 4 Daire = 64 Daire</span>
+                </div>
+                <div class="g4">
+                  <div class="fld"><label>Blok Sayısı</label><input type="number" class="input tabular" id="inBlocks" value="2" min="1" max="20" oninput="recalcAll()" /></div>
+                  <div class="fld"><label>Kat / Blok</label><input type="number" class="input tabular" id="inFloors" value="8" min="1" max="40" oninput="recalcAll()" /></div>
+                  <div class="fld"><label>Daire / Kat</label><input type="number" class="input tabular" id="inFlats" value="4" min="1" max="16" oninput="recalcAll()" /></div>
+                  <div class="fld"><label>Kablo Fire Payı (%)</label><input type="number" class="input tabular" id="inWaste" value="10" min="0" max="30" oninput="recalcAll()" /></div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title"><span>Çoklu Sistem Katmanları (Tek Binada Aktif Sistemler)</span></div>
+                <div style="display:flex; flex-wrap:wrap; gap:6px;" id="sysChips"></div>
+                <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+                  <button class="btn btn-primary" onclick="setStep(2)">Adım 2: Daire Ürün Şablonlarına Geç →</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- STEP 2: DAIRE / MAHAL URUN ESLESTIRME + OVERRIDE -->
+            <div id="step-2" style="display:none;">
+              <div class="card" style="margin-bottom:10px;">
+                <div class="card-title">
+                  <span id="tplHeading">Standart Daire Şablonu (×63 Daireye Çarpılır)</span>
+                  <div style="display:flex; gap:6px;">
+                    <button class="btn btn-sm" onclick="showToast('Şablon tüm benzer dairelere uygulandı!')">Tüm Benzer Dairelere Çoğalt</button>
+                    <button class="btn btn-sm btn-primary" onclick="addTemplateItem()">+ Ürün Ekle</button>
+                  </div>
+                </div>
+                <table class="mini-tbl">
+                  <thead>
+                    <tr>
+                      <th>Ürün / Ekipman</th>
+                      <th style="width:86px;">Daire Başı</th>
+                      <th style="width:76px; text-align:right;">Toplam Adet</th>
+                      <th class="rbac-col" style="width:82px; text-align:right;">Alış</th>
+                      <th style="width:86px; text-align:right;">Satış</th>
+                      <th style="width:32px;"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="tplTbody"></tbody>
+                </table>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>Tekil Daire İstisnaları (Override) &amp; Ortak Alanlar</span>
+                  <button class="btn btn-sm" onclick="addOverride()">+ Tekil Daire İstisnası Ekle</button>
+                </div>
+                <div id="overrideList" style="display:flex; flex-direction:column; gap:6px;"></div>
+                <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+                  <button class="btn btn-primary" onclick="setStep(3)">Adım 3: Otomatik Altyapı &amp; Kablo Metrajı →</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- STEP 3: OTOMATIK ALTYAPI & KABLO METRAJI -->
+            <div id="step-3" style="display:none;">
+              <div class="card">
+                <div class="card-title">
+                  <span>Otomatik Altyapı, Dağıtıcı ve Kablo Metrajı (Auto-BOQ)</span>
+                  <span class="badge b-success">Geometriden Otomatik Hesaplandı</span>
+                </div>
+                <table class="mini-tbl">
+                  <thead>
+                    <tr>
+                      <th>Altyapı Kalemi</th>
+                      <th>Hesap Kuralı</th>
+                      <th style="width:80px; text-align:right;">Miktar</th>
+                      <th style="width:94px; text-align:right;">Satır Tutarı</th>
+                    </tr>
+                  </thead>
+                  <tbody id="infraTbody"></tbody>
+                </table>
+                <div style="margin-top:10px; display:flex; justify-content:flex-end;">
+                  <button class="btn btn-primary" onclick="setStep(4)">Adım 4: Birleştirilmiş BOQ &amp; Paket Kıyaslama →</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- STEP 4: BIRLESTIRILMIS BOQ & PAKET KIYASLAMA -->
+            <div id="step-4" style="display:none;">
+              <div class="card" style="margin-bottom:10px;">
+                <div class="card-title"><span>Alternatif Paket Kıyaslama (Tek Tıkla Geçiş)</span></div>
+                <div class="tier-grid" id="tierCards"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>Birleştirilmiş Proje Malzeme Listesi (Consolidated BOQ)</span>
+                  <span class="badge b-neutral tabular" id="boqCountBadge">0 kalem</span>
+                </div>
+                <table class="mini-tbl">
+                  <thead>
+                    <tr>
+                      <th>Malzeme / Kalem</th>
+                      <th style="width:74px; text-align:right;">Toplam</th>
+                      <th style="width:88px; text-align:right;">Birim Satış</th>
+                      <th style="width:98px; text-align:right;">Satır Toplam</th>
+                    </tr>
+                  </thead>
+                  <tbody id="boqTbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </main>
+
+          <!-- ZONE 3: RIGHT STICKY METRAJ & DAİRE BAŞINA MALİYET RAIL (290px) -->
+          <aside class="rail-pane">
+            <!-- Per-Apartment KPI Card -->
+            <div class="unit-kpi">
+              <div>
+                <div style="font-size:10px; font-weight:800; color:var(--accent); text-transform:uppercase;">DAİRE BAŞINA TUTAR</div>
+                <div class="tabular" style="font-size:11px; color:var(--text-secondary);" id="railGeo">2 Blok · 64 Daire (KDV Dahil)</div>
+              </div>
+              <div class="tabular" style="font-size:19px; font-weight:800; color:var(--accent);" id="railPerUnit">0 ₺</div>
+            </div>
+
+            <!-- Financial & Profitability Card -->
+            <div class="card">
+              <div class="card-title"><span>Proje Finansal Özeti</span></div>
+              <div class="g2" style="margin-bottom:8px;">
+                <div class="fld"><label>İskonto (%)</label><input type="number" class="input tabular" id="inDisc" value="5" min="0" max="40" oninput="recalcAll()" /></div>
+                <div class="fld"><label>KDV (%)</label>
+                  <select class="select tabular" id="inKdv" onchange="recalcAll()">
+                    <option value="20" selected>%20</option><option value="10">%10</option><option value="0">%0</option>
+                  </select>
+                </div>
+              </div>
+              <div class="fin-row"><span>Daire &amp; Mahal Ekipman</span><strong class="tabular" id="rEquip">0 ₺</strong></div>
+              <div class="fin-row"><span>Altyapı &amp; Kablo Metraj</span><strong class="tabular" id="rInfra">0 ₺</strong></div>
+              <div class="fin-row"><span>İstisna / Ortak Alan</span><strong class="tabular" id="rExtra">0 ₺</strong></div>
+              <div class="fin-row"><span>İskonto</span><span class="tabular" id="rDisc">0 ₺</span></div>
+              <div class="fin-row"><span>KDV</span><span class="tabular" id="rKdv">0 ₺</span></div>
+
+              <div style="margin-top:7px; padding:8px 10px; border-radius:5px; background:var(--surface-subtle); border:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+                <span style="font-size:11px; font-weight:700; color:var(--text-heading);">PROJE TOPLAMI</span>
+                <strong class="tabular" style="font-size:16px; color:var(--text-heading);" id="rGrand">0 ₺</strong>
+              </div>
+
+              <!-- RBAC-Guarded Profit & Margin -->
+              <div class="rbac-col" id="rProfitBox" style="margin-top:7px; padding:7px 9px; border-radius:5px; background:var(--success-bg); border:1px solid var(--success-border); display:flex; justify-content:space-between; font-size:11.5px; color:var(--success-fg); font-weight:700;">
+                <span>Net Kâr &amp; Marj</span>
+                <span class="tabular" id="rProfit">0 ₺ (%0)</span>
+              </div>
+              <div id="rRbacMsg" style="display:none; margin-top:7px; padding:6px 8px; border-radius:5px; background:var(--surface-subtle); border:1px solid var(--border); font-size:10.5px; color:var(--text-muted);">
+                Maliyet ve kâr bilgisi yalnızca Yönetici rolüne açıktır.
+              </div>
+            </div>
+
+            <!-- Quick Actions -->
+            <div class="card" style="padding:10px; display:flex; flex-direction:column; gap:6px;">
+              <button class="btn btn-primary" style="width:100%;" onclick="showToast('Revizyon R2 olarak kaydedildi (Ctrl+S).')">Revizyon Kaydet (R2 · Ctrl+S)</button>
+              <div class="g2">
+                <button class="btn btn-sm" onclick="showToast('Birleştirilmiş BOQ PDF oluşturuldu (Ctrl+P).')">BOQ PDF</button>
+                <button class="btn btn-sm" onclick="showToast('Onaylı projeden Kurulum İş Emri oluşturuldu!')">İş Emrine Dönüştür</button>
+              </div>
+            </div>
+          </aside>
+        </div>
+
+        <div class="wiz-footer">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <button class="btn btn-sm" onclick="switchTab('list')">← Proje Listesine Dön (Esc)</button>
+            <span style="font-size:11.5px; color:var(--success-fg); font-weight:600;" id="wizStatus">Sihirbaz hazır · Tüm çarpanlar ve metrajlar güncel.</span>
+          </div>
+          <span class="tabular" style="font-size:11px; color:var(--text-muted);">Ctrl+S Kaydet · Ctrl+Z Geri Al · Ctrl+P BOQ PDF</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  const systems = [
+    { id:'intercom', name:'Görüntülü Diyafon', on:true },
+    { id:'cctv', name:'CCTV & Kamera', on:true },
+    { id:'fire', name:'Yangın Algılama', on:false },
+    { id:'access', name:'Kartlı Geçiş', on:true },
+    { id:'sat', name:'Merkezi Uydu', on:false }
+  ];
+
+  let unitTemplate = [
+    { name:'7" IP Görüntülü Diyafon Monitör', qty:1, cost:2150, price:3250 },
+    { name:'Daire İçi Zil & Montaj Aksesuarı', qty:1, cost:180, price:340 }
+  ];
+
+  let overrides = [
+    { id:'ov1', label:'Blok A · Daire 14 (Dubleks İstisnası)', item:'+1 Ek 7" IP Monitör', qty:1, cost:2150, price:3250 },
+    { id:'ov2', label:'Ortak Alan · Otopark & Lobi CCTV', item:'8x 4MP IP Kamera + 1x NVR', qty:1, cost:18400, price:27800 }
+  ];
+
+  let activeTier = 'standard'; // eco (-15%), standard (0%), premium (+22%)
+  let activeStep = 1;
+  let selectedTreeKey = 'tpl-std';
+  let isAdmin = true;
+
+  function fmt(n) { return Math.round(n).toLocaleString('tr-TR') + ' ₺'; }
+
+  function tierMult() { return activeTier === 'eco' ? 0.85 : activeTier === 'premium' ? 1.22 : 1.0; }
+
+  function getGeo() {
+    const blocks = Math.max(1, Number(document.getElementById('inBlocks').value || 1));
+    const floors = Math.max(1, Number(document.getElementById('inFloors').value || 1));
+    const flats = Math.max(1, Number(document.getElementById('inFlats').value || 1));
+    const waste = Math.max(0, Number(document.getElementById('inWaste').value || 10));
+    const totalFlats = blocks * floors * flats;
+    return { blocks, floors, flats, waste, totalFlats };
+  }
+
+  function calcInfra(geo) {
+    const items = [];
+    const on = id => systems.find(s => s.id === id)?.on;
+    if (on('intercom')) {
+      const switchers = Math.ceil(geo.totalFlats / 4);
+      const psus = Math.ceil(geo.totalFlats / 16);
+      const cableMeters = Math.ceil((geo.blocks * geo.floors * 14 + geo.totalFlats * 18) * (1 + geo.waste / 100));
+      items.push({ name:'Blok Giriş IP Zil Paneli', rule:`${geo.blocks} blok × 1 adet`, qty:geo.blocks, unit:'ad', cost:6400, price:9800 });
+      items.push({ name:'4 Port Kat Dağıtıcı Switch', rule:`${geo.totalFlats} daire / 4`, qty:switchers, unit:'ad', cost:1150, price:1850 });
+      items.push({ name:'Merkezi Güç Kaynağı (24V)', rule:`${geo.totalFlats} daire / 16`, qty:psus, unit:'ad', cost:950, price:1550 });
+      items.push({ name:'CAT6 / DT8 Sistem Kablosu', rule:`Geometri + %${geo.waste} fire`, qty:cableMeters, unit:'m', cost:17, price:29 });
+    }
+    if (on('cctv')) {
+      const cams = geo.blocks * 4;
+      items.push({ name:'Blok Çevre 4MP IP Kamera', rule:`${geo.blocks} blok × 4 kamera`, qty:cams, unit:'ad', cost:1650, price:2450 });
+    }
+    if (on('access')) {
+      items.push({ name:'Blok Kapısı Kartlı/Şifreli Okuyucu', rule:`${geo.blocks} blok × 1 giriş`, qty:geo.blocks, unit:'ad', cost:1400, price:2300 });
+    }
+    if (on('fire')) {
+      const dets = geo.blocks * geo.floors * 2;
+      items.push({ name:'Ortak Alan Optik Duman Dedektörü', rule:`${geo.blocks} blok × ${geo.floors} kat × 2`, qty:dets, unit:'ad', cost:420, price:740 });
+    }
+    if (on('sat')) {
+      const ms = Math.ceil(geo.totalFlats / 16);
+      items.push({ name:'Merkezi Multiswitch (16 Çıkış)', rule:`${geo.totalFlats} daire / 16`, qty:ms, unit:'ad', cost:2400, price:3800 });
+    }
+    return items;
+  }
+
+  function recalcAll() {
+    const geo = getGeo();
+    const mult = tierMult();
+    document.getElementById('geoSummary').textContent = `${geo.blocks} Blok × ${geo.floors} Kat × ${geo.flats} Daire = ${geo.totalFlats} Daire`;
+    document.getElementById('treeUnitBadge').textContent = `${geo.totalFlats} Daire`;
+    document.getElementById('tplHeading').textContent = `Standart Daire Şablonu (×${geo.totalFlats} Daireye Çarpılır)`;
+
+    // Render Tree
+    let treeHtml = `<div class="t-node ${selectedTreeKey==='root'?'active':''}" onclick="selectTree('root',1)"><span>Yıldız Sitesi (Kök)</span><span class="tabular">${geo.blocks}B</span></div>`;
+    for (let b = 0; b < geo.blocks; b++) {
+      const letter = String.fromCharCode(65 + b);
+      const bFlats = geo.floors * geo.flats;
+      treeHtml += `<div class="t-node indent-1 ${selectedTreeKey==='blk-'+letter?'active':''}" onclick="selectTree('blk-${letter}',2)"><span>Blok ${letter} (${geo.floors} Kat)</span><span class="tabular">${bFlats}D</span></div>`;
+    }
+    treeHtml += `<div class="t-node indent-1 ${selectedTreeKey==='tpl-std'?'active':''}" onclick="selectTree('tpl-std',2)"><span>Standart Daire Şablonu</span><span class="tabular">×${geo.totalFlats}</span></div>`;
+    treeHtml += `<div class="t-node indent-1 ${selectedTreeKey==='infra'?'active':''}" onclick="selectTree('infra',3)"><span>Ortak Alan &amp; Altyapı</span><span class="badge b-accent">Oto</span></div>`;
+    overrides.forEach(o => {
+      treeHtml += `<div class="t-node indent-2 override" onclick="selectTree('${o.id}',2)"><span>${o.label.split('(')[0].trim()}</span><span>+1</span></div>`;
+    });
+    document.getElementById('treeList').innerHTML = treeHtml;
+
+    // Render System Chips
+    document.getElementById('sysChips').innerHTML = systems.map(s => `
+      <button class="sys-chip ${s.on?'on':''}" onclick="toggleSys('${s.id}')">${s.on?'✓ ':''}${s.name}</button>
+    `).join('');
+
+    // Render Step 2 Template Table
+    let equipSale = 0, equipCost = 0;
+    document.getElementById('tplTbody').innerHTML = unitTemplate.map((it, idx) => {
+      const totQty = it.qty * geo.totalFlats;
+      const lineSale = totQty * it.price * mult;
+      const lineCost = totQty * it.cost;
+      equipSale += lineSale; equipCost += lineCost;
+      return `<tr>
+        <td style="font-weight:600;">${it.name}</td>
+        <td><button class="qty-btn" onclick="chgTplQty(${idx},-1)">-</button> <strong class="tabular" style="margin:0 4px;">${it.qty}</strong> <button class="qty-btn" onclick="chgTplQty(${idx},1)">+</button></td>
+        <td class="tabular" style="text-align:right; font-weight:700; color:var(--accent);">${totQty}</td>
+        <td class="tabular rbac-col ${isAdmin?'':'rbac-hidden'}" style="text-align:right; color:var(--text-muted);">${fmt(it.cost)}</td>
+        <td class="tabular" style="text-align:right; font-weight:700;">${fmt(it.price * mult)}</td>
+        <td><button class="qty-btn" onclick="unitTemplate.splice(${idx},1); recalcAll();">✕</button></td>
+      </tr>`;
+    }).join('');
+
+    // Render Overrides
+    let extraSale = 0, extraCost = 0;
+    document.getElementById('overrideList').innerHTML = overrides.map((o, i) => {
+      extraSale += o.price * o.qty * mult; extraCost += o.cost * o.qty;
+      return `<div style="display:flex; justify-content:space-between; align-items:center; padding:7px 9px; border-radius:5px; background:var(--surface-subtle); border:1px solid var(--border);">
+        <div><strong style="font-size:11.5px;">${o.label}</strong> <span style="color:var(--text-secondary);">· ${o.item}</span></div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <strong class="tabular">${fmt(o.price * o.qty * mult)}</strong>
+          <button class="qty-btn" onclick="overrides.splice(${i},1); recalcAll();">✕</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    // Render Step 3 Infra
+    const infra = calcInfra(geo);
+    let infraSale = 0, infraCost = 0;
+    document.getElementById('infraTbody').innerHTML = infra.map(it => {
+      const ls = it.qty * it.price * mult;
+      const lc = it.qty * it.cost;
+      infraSale += ls; infraCost += lc;
+      return `<tr>
+        <td style="font-weight:600;">${it.name}</td>
+        <td style="color:var(--text-secondary);">${it.rule}</td>
+        <td class="tabular" style="text-align:right; font-weight:700;">${it.qty} ${it.unit}</td>
+        <td class="tabular" style="text-align:right; font-weight:700;">${fmt(ls)}</td>
+      </tr>`;
+    }).join('');
+
+    // Totals
+    const sub = equipSale + infraSale + extraSale;
+    const totalCost = equipCost + infraCost + extraCost;
+    const discPct = Math.max(0, Number(document.getElementById('inDisc').value || 0));
+    const discAmt = sub * discPct / 100;
+    const net = sub - discAmt;
+    const kdvPct = Number(document.getElementById('inKdv').value || 20);
+    const kdvAmt = net * kdvPct / 100;
+    const grand = net + kdvAmt;
+    const perUnit = grand / geo.totalFlats;
+    const profit = net - totalCost;
+    const margin = net > 0 ? Math.round(profit / net * 100) : 0;
+
+    // Render Step 4 Tiers & BOQ
+    const baseGrand = grand / mult;
+    const tiers = [
+      { k:'eco', t:'Ekonomik Paket (-%15)', sub:'Temel donanım seti', val: baseGrand * 0.85 },
+      { k:'standard', t:'Standart Paket (Önerilen)', sub:'Dengeli fiyat / garanti', val: baseGrand },
+      { k:'premium', t:'Premium Paket (+%22)', sub:'IP ColorVu + 3 Yıl SLA', val: baseGrand * 1.22 }
+    ];
+    document.getElementById('tierCards').innerHTML = tiers.map(tr => `
+      <div class="tier-card ${activeTier===tr.k?'active':''}" onclick="activeTier='${tr.k}'; recalcAll();">
+        <div style="font-size:11.5px; font-weight:700; color:var(--text-heading);">${tr.t}</div>
+        <div style="font-size:10.5px; color:var(--text-muted); margin:2px 0 6px;">${tr.sub}</div>
+        <div class="tabular" style="font-size:14px; font-weight:800; color:var(--accent);">${fmt(tr.val)}</div>
+        <div class="tabular" style="font-size:10.5px; color:var(--text-secondary);">Daire başı: ${fmt(tr.val / geo.totalFlats)}</div>
+      </div>
+    `).join('');
+
+    const allBoq = [
+      ...unitTemplate.map(i => ({ name:i.name, qty:`${i.qty * geo.totalFlats} ad`, unitPrice:i.price*mult, total:i.qty*geo.totalFlats*i.price*mult })),
+      ...infra.map(i => ({ name:i.name, qty:`${i.qty} ${i.unit}`, unitPrice:i.price*mult, total:i.qty*i.price*mult })),
+      ...overrides.map(o => ({ name:`${o.item} (${o.label.split('(')[0].trim()})`, qty:`${o.qty} set`, unitPrice:o.price*mult, total:o.qty*o.price*mult }))
+    ];
+    document.getElementById('boqCountBadge').textContent = `${allBoq.length} konsolide kalem`;
+    document.getElementById('boqTbody').innerHTML = allBoq.map(b => `
+      <tr>
+        <td style="font-weight:600;">${b.name}</td>
+        <td class="tabular" style="text-align:right; font-weight:700;">${b.qty}</td>
+        <td class="tabular" style="text-align:right;">${fmt(b.unitPrice)}</td>
+        <td class="tabular" style="text-align:right; font-weight:700;">${fmt(b.total)}</td>
+      </tr>
+    `).join('');
+
+    // Right Rail
+    document.getElementById('railGeo').textContent = `${geo.blocks} Blok · ${geo.totalFlats} Daire (KDV Dahil)`;
+    document.getElementById('railPerUnit').textContent = fmt(perUnit);
+    document.getElementById('rEquip').textContent = fmt(equipSale);
+    document.getElementById('rInfra').textContent = fmt(infraSale);
+    document.getElementById('rExtra').textContent = fmt(extraSale);
+    document.getElementById('rDisc').textContent = '-' + fmt(discAmt);
+    document.getElementById('rKdv').textContent = fmt(kdvAmt);
+    document.getElementById('rGrand').textContent = fmt(grand);
+    document.getElementById('rProfit').textContent = `${fmt(profit)} (%${margin})`;
+    document.getElementById('listRowTotal').textContent = fmt(grand);
+    document.getElementById('listRowUnit').textContent = fmt(perUnit);
+  }
+
+  function setStep(n) {
+    activeStep = n;
+    for (let i = 1; i <= 4; i++) {
+      document.getElementById('step-' + i).style.display = i === n ? 'block' : 'none';
+      document.getElementById('st' + i).classList.toggle('active', i === n);
+    }
+  }
+
+  function selectTree(key, step) { selectedTreeKey = key; setStep(step); recalcAll(); }
+  function toggleSys(id) { const s = systems.find(x=>x.id===id); if(s){ s.on = !s.on; recalcAll(); } }
+  function chgTplQty(idx, d) { unitTemplate[idx].qty = Math.max(1, unitTemplate[idx].qty + d); recalcAll(); }
+  function addBlock() { const el = document.getElementById('inBlocks'); el.value = Number(el.value||1)+1; recalcAll(); showToast('Yeni blok eklendi; tüm metrajlar güncellendi.'); }
+  function addTemplateItem() { unitTemplate.push({ name:'Daire İçi Yangın Dedektörü', qty:1, cost:390, price:690 }); recalcAll(); showToast('Daire şablonuna ürün eklendi.'); }
+  function addOverride() { overrides.push({ id:'ov'+Date.now(), label:`Blok B · Daire ${10 + overrides.length} (İstisna)`, item:'+1 Ek Şifreli Kapı Kilidi', qty:1, cost:950, price:1650 }); setStep(2); recalcAll(); showToast('Tekil daire istisnası eklendi.'); }
+
+  function switchTab(t) {
+    document.getElementById('tList').classList.toggle('active', t==='list');
+    document.getElementById('tWiz').classList.toggle('active', t==='wizard');
+    document.getElementById('panel-list').classList.toggle('active', t==='list');
+    document.getElementById('panel-wizard').classList.toggle('active', t==='wizard');
+  }
+
+  function toggleTheme() {
+    const h = document.documentElement;
+    const dk = h.getAttribute('data-theme') === 'dark';
+    h.setAttribute('data-theme', dk ? 'light' : 'dark');
+    document.getElementById('btnTheme').textContent = dk ? 'Koyu Tema' : 'Açık Tema';
+  }
+  function toggle1366() {
+    document.body.classList.toggle('sim-1366');
+    document.getElementById('btn1366').classList.toggle('active', document.body.classList.contains('sim-1366'));
+  }
+  function toggleRbac() {
+    isAdmin = !isAdmin;
+    document.getElementById('btnRbac').textContent = isAdmin ? 'Yönetici (Kâr Açık)' : 'Personel (Kâr Gizli)';
+    document.querySelectorAll('.rbac-col').forEach(el => el.classList.toggle('rbac-hidden', !isAdmin));
+    document.getElementById('rRbacMsg').style.display = isAdmin ? 'none' : 'block';
+    recalcAll();
+  }
+  let tt;
+  function showToast(m) {
+    const el = document.getElementById('toast');
+    el.textContent = m; el.classList.add('show');
+    clearTimeout(tt); tt = setTimeout(()=>el.classList.remove('show'), 2500);
+  }
+
+  recalcAll();
+</script>
+</body>
+</html>

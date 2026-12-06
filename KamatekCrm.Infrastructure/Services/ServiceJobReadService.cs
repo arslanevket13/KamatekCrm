@@ -3,6 +3,7 @@ using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.Infrastructure.Extensions;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models.WorkOrders;
 using Microsoft.EntityFrameworkCore;
@@ -74,12 +75,17 @@ public sealed class ServiceJobReadService : IServiceJobReadService
 
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var query = context.ServiceJobs.AsNoTracking().AsQueryable();
-        string searchText = request.SearchText?.Trim().ToLower() ?? string.Empty;
-        if (searchText.Length > 0)
+        string trimmedSearch = request.SearchText?.Trim() ?? string.Empty;
+        if (trimmedSearch.Length > 0)
         {
-            query = query.Where(item => item.Description.ToLower().Contains(searchText) ||
-                                        item.Customer.FullName.ToLower().Contains(searchText) ||
-                                        item.Customer.PhoneNumber.Contains(searchText));
+            string ilikePattern = $"%{trimmedSearch}%";
+            bool hasIdMatch = int.TryParse(trimmedSearch.TrimStart('#'), out int parsedJobId);
+            query = query.Where(item =>
+                (hasIdMatch && item.Id == parsedJobId) ||
+                EF.Functions.ILike(item.Description, ilikePattern) ||
+                EF.Functions.ILike(item.Customer.FullName, ilikePattern) ||
+                EF.Functions.ILike(item.Customer.PhoneNumber, ilikePattern) ||
+                (item.SerialNumber != null && EF.Functions.ILike(item.SerialNumber, ilikePattern)));
         }
         if (request.Status.HasValue) query = query.Where(item => item.Status == request.Status.Value);
         if (request.IsSlaBreachedOnly)

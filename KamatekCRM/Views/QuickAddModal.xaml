@@ -58,9 +58,6 @@
             CornerRadius="16" 
             BorderBrush="{DynamicResource ThemeBorder}"
             BorderThickness="1">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="40" Opacity="0.3" ShadowDepth="10" Direction="270"/>
-        </Border.Effect>
 
         <Grid>
             <Grid.RowDefinitions>

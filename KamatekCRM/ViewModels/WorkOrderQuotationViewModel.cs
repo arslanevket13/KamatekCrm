@@ -4,11 +4,14 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
+using KamatekCrm.ApplicationCore.Events;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.Helpers;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Services;
 using KamatekCrm.Services;
@@ -113,6 +116,13 @@ namespace KamatekCrm.ViewModels
         }
     }
 
+    /// <summary>İki teklif revizyonu arasındaki malzeme ve fiyat farkı satırı.</summary>
+    public sealed record QuotationRevisionDiffRow(
+        string ProductName,
+        string ChangeBadge,
+        string Detail,
+        decimal PriceDelta);
+
     /// <summary>
     /// İş emri teklif düzenleme ekranı: malzeme ekleme (stok/özel/hizmet), satır
     /// silme/çoğaltma/sıralama, satır bazlı KDV, işçilik, nakliye, açıklamalar,
@@ -126,8 +136,54 @@ namespace KamatekCrm.ViewModels
         private readonly PdfService _pdfService;
         private readonly IDialogService _dialogService;
         private readonly IToastService _toastService;
+        private readonly IWorkOrderIntelligenceService? _intelligenceService;
+        private readonly IDomainEventBus? _eventBus;
+        private readonly DebouncedSearchController _productSearchDebouncer = new(220);
 
         private WorkOrderQuotationDto _quotation = null!;
+
+        // ── Hızlı Trigram Ürün Arama + Malzeme Kiti + Revizyon Farkı ──
+        public ObservableCollection<QuotationProductLookupDto> QuickProductSearchResults { get; } = new();
+        public ObservableCollection<QuickMaterialKitDto> AvailableKits { get; } = new();
+        public ObservableCollection<QuotationRevisionDiffRow> RevisionDiffs { get; } = new();
+
+        private string _productSearchText = string.Empty;
+        public string ProductSearchText
+        {
+            get => _productSearchText;
+            set
+            {
+                if (SetProperty(ref _productSearchText, value))
+                {
+                    _productSearchDebouncer.TriggerAsync(SearchProductsInlineAsync)
+                        .SafeFireAndForget("WorkOrderQuotationViewModel.SearchProductsInline");
+                }
+            }
+        }
+
+        public bool HasQuickProductResults => QuickProductSearchResults.Count > 0;
+
+        private QuickMaterialKitDto? _selectedKit;
+        public QuickMaterialKitDto? SelectedKit
+        {
+            get => _selectedKit;
+            set
+            {
+                if (SetProperty(ref _selectedKit, value))
+                {
+                    ApplySelectedKitCommand.NotifyCanExecuteChanged();
+                }
+            }
+        }
+
+        private string _revisionDiffSummary = string.Empty;
+        public string RevisionDiffSummary
+        {
+            get => _revisionDiffSummary;
+            private set => SetProperty(ref _revisionDiffSummary, value);
+        }
+
+        public bool HasRevisionDiff => RevisionDiffs.Count > 0;
         private ServiceJobDocumentDto _jobDocument = null!;
 
         public event Action? RequestClose;
@@ -198,7 +254,9 @@ namespace KamatekCrm.ViewModels
             IServiceJobCommandService commandService,
             PdfService pdfService,
             IDialogService dialogService,
-            IToastService toastService)
+            IToastService toastService,
+            IWorkOrderIntelligenceService? intelligenceService = null,
+            IDomainEventBus? eventBus = null)
         {
             _jobId = jobId;
             _readService = readService;
@@ -206,8 +264,12 @@ namespace KamatekCrm.ViewModels
             _pdfService = pdfService;
             _dialogService = dialogService;
             _toastService = toastService;
+            _intelligenceService = intelligenceService;
+            _eventBus = eventBus;
 
             Items.CollectionChanged += (_, _) => RecalculateTotals();
+            QuickProductSearchResults.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasQuickProductResults));
+            RevisionDiffs.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasRevisionDiff));
         }
 
         public async Task<bool> InitializeAsync()
@@ -239,6 +301,19 @@ namespace KamatekCrm.ViewModels
             else if (revisions.IsFailure)
             {
                 _toastService.ShowError(revisions.Error);
+            }
+
+            if (_intelligenceService != null)
+            {
+                var kitsRes = await _intelligenceService.GetQuickMaterialKitsAsync();
+                AvailableKits.Clear();
+                if (kitsRes.IsSuccess && kitsRes.Value != null)
+                {
+                    foreach (var kit in kitsRes.Value)
+                    {
+                        AvailableKits.Add(kit);
+                    }
+                }
             }
 
             bool isJobTerminal = workflow.Value.JobStatus is JobStatus.Completed or JobStatus.Delivered or JobStatus.Cancelled;
@@ -520,7 +595,16 @@ namespace KamatekCrm.ViewModels
                 return;
             }
 
-            _toastService.ShowSuccess($"Revizyon {result.Value.RevisionNumber} oluşturuldu; düzenlemeye hazır.");
+            _eventBus?.Publish(new QuoteRevisedEvent(
+                QuoteId: result.Value.NewQuotationId,
+                ServiceJobId: _jobId,
+                NewRevisionNumber: result.Value.RevisionNumber,
+                NewTotalAmount: TotalAmount,
+                Reason: "Yeni teklif revizyonu oluşturuldu",
+                Actor: App.CurrentUser?.Username ?? "Sistem",
+                OccurredAtUtc: DateTime.UtcNow));
+
+            _toastService.ShowSuccess($"Revizyon {result.Value.RevisionNumber} oluşturuldu; önceki sürüm salt okunur arşivlendi.");
             await InitializeAsync();
         }
 
@@ -635,6 +719,157 @@ namespace KamatekCrm.ViewModels
             UpdateBanner();
             ApplyQuotation(result.Value);
             SaveCommand.NotifyCanExecuteChanged();
+            await CompareWithCurrentRevisionAsync(result.Value);
+        }
+
+        private async Task SearchProductsInlineAsync(CancellationToken ct)
+        {
+            var term = _productSearchText?.Trim() ?? string.Empty;
+            if (term.Length < 3)
+            {
+                Application.Current?.Dispatcher.Invoke(() => QuickProductSearchResults.Clear());
+                return;
+            }
+
+            try
+            {
+                var res = await _readService.SearchProductsAsync(term, 15, ct);
+                if (ct.IsCancellationRequested) return;
+                Application.Current?.Dispatcher.Invoke(() =>
+                {
+                    QuickProductSearchResults.Clear();
+                    if (res.IsSuccess && res.Value != null)
+                    {
+                        foreach (var p in res.Value)
+                        {
+                            QuickProductSearchResults.Add(p);
+                        }
+                    }
+                });
+            }
+            catch (OperationCanceledException)
+            {
+                // Debounce iptali normal akış
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Hızlı teklif ürün araması başarısız oldu.");
+            }
+        }
+
+        [RelayCommand]
+        private void AddQuickProduct(QuotationProductLookupDto? product)
+        {
+            if (!IsEditable || product == null) return;
+            var row = new QuotationItemRow(
+                sourceId: null,
+                productId: product.Id,
+                productName: product.ProductName,
+                quantity: 1m,
+                unitPrice: product.SalePrice,
+                discountPercent: 0m,
+                taxPercent: TaxRate);
+            row.PropertyChanged += (_, _) => RecalculateTotals();
+            Items.Add(row);
+            ProductSearchText = string.Empty;
+            QuickProductSearchResults.Clear();
+            _toastService.ShowSuccess($"{product.ProductName} teklife eklendi.");
+        }
+
+        private bool CanApplySelectedKit() => IsEditable && SelectedKit != null;
+
+        [RelayCommand(CanExecute = nameof(CanApplySelectedKit))]
+        private void ApplySelectedKit()
+        {
+            if (!IsEditable || SelectedKit == null) return;
+            foreach (var kitItem in SelectedKit.Items)
+            {
+                var row = new QuotationItemRow(
+                    sourceId: null,
+                    productId: kitItem.ProductId,
+                    productName: kitItem.ProductName,
+                    quantity: kitItem.Quantity,
+                    unitPrice: kitItem.UnitPrice,
+                    discountPercent: 0m,
+                    taxPercent: TaxRate);
+                row.PropertyChanged += (_, _) => RecalculateTotals();
+                Items.Add(row);
+            }
+            _toastService.ShowSuccess($"'{SelectedKit.Name}' paketi ({SelectedKit.Items.Count} kalem) teklife eklendi.");
+        }
+
+        [RelayCommand]
+        private async Task CompareSelectedRevisionAsync(QuotationRevisionSummaryDto? revision)
+        {
+            if (revision == null)
+            {
+                _toastService.ShowInfo("Karşılaştırmak için bir revizyon seçin.");
+                return;
+            }
+
+            var targetRes = await _readService.GetQuotationByIdAsync(revision.Id);
+            if (targetRes.IsFailure || targetRes.Value == null)
+            {
+                _toastService.ShowError(targetRes.Error ?? "Revizyon yüklenemedi.");
+                return;
+            }
+
+            await CompareWithCurrentRevisionAsync(targetRes.Value);
+        }
+
+        private async Task CompareWithCurrentRevisionAsync(WorkOrderQuotationDto otherRevision)
+        {
+            RevisionDiffs.Clear();
+            var currentRes = await _readService.GetQuotationByIdAsync(_currentQuotationId);
+            if (currentRes.IsFailure || currentRes.Value == null)
+            {
+                RevisionDiffSummary = string.Empty;
+                return;
+            }
+
+            var current = currentRes.Value;
+            if (current.Id == otherRevision.Id)
+            {
+                RevisionDiffSummary = "Güncel revizyon seçili; fark görmek için önceki bir revizyon seçin.";
+                return;
+            }
+
+            var oldMap = otherRevision.Items
+                .GroupBy(i => i.ProductName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => (Qty: g.Sum(x => x.Quantity), Total: g.Sum(x => x.LineTotal)), StringComparer.OrdinalIgnoreCase);
+
+            var newMap = current.Items
+                .GroupBy(i => i.ProductName, StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => (Qty: g.Sum(x => x.Quantity), Total: g.Sum(x => x.LineTotal)), StringComparer.OrdinalIgnoreCase);
+
+            foreach (var kv in newMap)
+            {
+                if (!oldMap.TryGetValue(kv.Key, out var oldVal))
+                {
+                    RevisionDiffs.Add(new QuotationRevisionDiffRow(kv.Key, "EKLENDİ", $"Miktar: {kv.Value.Qty:N0}", kv.Value.Total));
+                }
+                else if (oldVal.Qty != kv.Value.Qty || oldVal.Total != kv.Value.Total)
+                {
+                    var delta = FinancialCalculator.RoundMoney(kv.Value.Total - oldVal.Total);
+                    RevisionDiffs.Add(new QuotationRevisionDiffRow(
+                        kv.Key,
+                        "DEĞİŞTİ",
+                        $"Miktar {oldVal.Qty:N0} → {kv.Value.Qty:N0}",
+                        delta));
+                }
+            }
+
+            foreach (var kv in oldMap)
+            {
+                if (!newMap.ContainsKey(kv.Key))
+                {
+                    RevisionDiffs.Add(new QuotationRevisionDiffRow(kv.Key, "ÇIKARILDI", $"Eski miktar: {kv.Value.Qty:N0}", -kv.Value.Total));
+                }
+            }
+
+            var totalDelta = FinancialCalculator.RoundMoney(current.TotalAmount - otherRevision.TotalAmount);
+            var sign = totalDelta >= 0 ? "+" : string.Empty;
+            RevisionDiffSummary = $"v{otherRevision.RevisionNumber} → v{current.RevisionNumber} Farkı: {sign}{totalDelta:N2} ₺ ({RevisionDiffs.Count} kalem değişikliği)";
         }
 
         [RelayCommand]

@@ -4,11 +4,18 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:helpers="clr-namespace:KamatekCrm.Helpers"
+             xmlns:components="clr-namespace:KamatekCrm.Components"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
              mc:Ignorable="d"
              d:DesignHeight="820" d:DesignWidth="1440"
+             Focusable="True"
              helpers:AnimationHelper.EntranceAnimation="SlideInFromBottom"
-             Background="{DynamicResource SurfacePageBrush}">
+             Background="{DynamicResource DsCanvasBrush}">
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding OpenNewJobFormCommand}"/>
+        <KeyBinding Key="R" Modifiers="Ctrl" Command="{Binding RefreshListCommand}"/>
+    </UserControl.InputBindings>
 
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
@@ -153,200 +160,138 @@
             <RowDefinition Height="*"/>    <!-- Row 3: Kanban / Table / Field Calendar -->
         </Grid.RowDefinitions>
 
-        <!-- ════════ ROW 0: HEADER & 3-MODE VIEW SWITCHER ════════ -->
-        <Grid Grid.Row="0" Margin="0,0,0,10">
+        <!-- ════════ ROW 0: SINGLE-ROW 1366-SAFE COMMAND HEADER ════════ -->
+        <Grid Grid.Row="0" Margin="0,0,0,8">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*" MinWidth="160"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                <ui:SymbolIcon Symbol="Wrench24" FontSize="22" Foreground="{DynamicResource AccentPrimaryBrush}" Margin="0,0,10,0"/>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="İş Emri Komuta Merkezi" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                    <TextBlock Text="Keşif, teklif, montaj ve tahsilat süreçlerini tek ekrandan yönetin" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                </StackPanel>
+            <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                <ui:SymbolIcon Symbol="Wrench24" FontSize="20" Foreground="{DynamicResource AccentPrimaryBrush}" Margin="0,0,8,0"/>
+                <TextBlock Text="İş Emirleri" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                <Border Background="{DynamicResource DsSurfaceBrush}" BorderBrush="{DynamicResource DsDividerBrush}"
+                        BorderThickness="1" CornerRadius="5" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding TotalFilteredCount, StringFormat='{}{0} kayıt'}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                </Border>
             </StackPanel>
 
             <!-- 3-Mode View Switcher -->
-            <Border Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center"
+            <Border Grid.Column="1" VerticalAlignment="Center" Margin="0,0,10,0"
                     Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
-                    BorderThickness="1" CornerRadius="8" Padding="3">
+                    BorderThickness="1" CornerRadius="5" Padding="2">
                 <StackPanel Orientation="Horizontal">
-                    <Button Content="Süreç Panosu" Style="{StaticResource ViewSwitcherButtonStyle}"
-                            Tag="{Binding IsKanbanView}" Command="{Binding SetViewModeCommand}" CommandParameter="Kanban"/>
-                    <Button Content="Akıllı Liste" Style="{StaticResource ViewSwitcherButtonStyle}"
-                            Tag="{Binding IsTableView}" Command="{Binding SetViewModeCommand}" CommandParameter="Table" Margin="2,0"/>
+                    <Button Content="Tablo" Style="{StaticResource ViewSwitcherButtonStyle}"
+                            Tag="{Binding IsTableView}" Command="{Binding SetViewModeCommand}" CommandParameter="Table"/>
+                    <Button Content="Kanban" Style="{StaticResource ViewSwitcherButtonStyle}"
+                            Tag="{Binding IsKanbanView}" Command="{Binding SetViewModeCommand}" CommandParameter="Kanban" Margin="2,0"/>
                     <Button Content="Saha Takvimi" Style="{StaticResource ViewSwitcherButtonStyle}"
                             Tag="{Binding IsCalendarView}" Command="{Binding SetViewModeCommand}" CommandParameter="Calendar"/>
                 </StackPanel>
             </Border>
 
+            <!-- Search with inline clear × button -->
+            <Grid Grid.Column="2" Margin="0,0,10,0" VerticalAlignment="Center">
+                <ui:TextBox PlaceholderText="İş emri #, müşteri, telefon veya açıklama ara..."
+                            Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                            Icon="{ui:SymbolIcon Search24}" Height="34" Padding="32,0,28,0"/>
+                <ui:Button HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0"
+                           Icon="{ui:SymbolIcon Dismiss16}" Appearance="Transparent" Height="24" Width="24" Padding="0"
+                           ToolTip="Aramayı Temizle" Command="{Binding ClearSearchCommand}"
+                           Visibility="{Binding SearchText, Converter={StaticResource NullToVis}}"/>
+            </Grid>
+
             <!-- Primary Actions -->
-            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                <ui:Button Content="Yeni İş Emri" Icon="{ui:SymbolIcon Add24}"
-                           Command="{Binding OpenNewJobFormCommand}"
-                           Appearance="Primary" Height="36" Padding="14,0" Margin="0,0,8,0" Cursor="Hand"/>
-                <ui:Button Content="Yenile" Icon="{ui:SymbolIcon ArrowClockwise24}"
+            <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button Content="Önizleme" Icon="{ui:SymbolIcon PanelRight24}"
+                           Command="{Binding TogglePeekCommand}"
+                           Appearance="Secondary" Height="34" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                           ToolTip="Sağ Önizleme Panelini Aç/Kapat"/>
+                <ui:Button Icon="{ui:SymbolIcon ArrowClockwise24}" ToolTip="Yenile (Ctrl+R)"
                            Command="{Binding RefreshListCommand}"
-                           Appearance="Secondary" Height="36" Padding="12,0" Margin="0,0,8,0" Cursor="Hand"/>
+                           Appearance="Secondary" Height="34" Width="34" Padding="0" Margin="0,0,6,0" Cursor="Hand"/>
                 <ui:Button Icon="{ui:SymbolIcon WindowNew24}" ToolTip="Yeni Pencerede Aç (Çoklu Monitör)"
-                           Appearance="Secondary" Height="36" Width="36" Padding="0" Cursor="Hand"
+                           Appearance="Secondary" Height="34" Width="34" Padding="0" Margin="0,0,6,0" Cursor="Hand"
                            Click="PopOutButton_Click"/>
+                <ui:Button Content="Yeni İş Emri" Icon="{ui:SymbolIcon Add24}"
+                           Command="{Binding OpenNewJobFormCommand}" ToolTip="Yeni İş Emri (Ctrl+N)"
+                           Appearance="Primary" Height="34" Padding="12,0" Cursor="Hand"/>
             </StackPanel>
         </Grid>
 
-        <!-- ════════ ROW 1: 5 CLICKABLE SMART-FILTER KPI CARDS ════════ -->
-        <Grid Grid.Row="1" Margin="0,0,0,10">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="8"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-
-            <!-- 1. Bugün Yapılacaklar -->
-            <Border Grid.Column="0" Style="{StaticResource RadarKpiCardStyle}" Tag="{Binding IsRadarTodayActive}">
-                <Border.InputBindings>
-                    <MouseBinding Gesture="LeftClick" Command="{Binding SelectRadarFilterCommand}" CommandParameter="Today"/>
-                </Border.InputBindings>
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="Bugün Yapılacaklar" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Text="{Binding RadarTodayCount}" FontSize="22" FontWeight="Bold"
-                                   Foreground="{DynamicResource AccentPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
-                    </StackPanel>
-                    <ui:SymbolIcon Symbol="CalendarToday24" FontSize="20" Foreground="{DynamicResource AccentPrimaryBrush}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.75"/>
-                </Grid>
-            </Border>
-
-            <!-- 2. Teknisyen Bekleyen -->
-            <Border Grid.Column="2" Style="{StaticResource RadarKpiCardStyle}" Tag="{Binding IsRadarUnassignedActive}">
-                <Border.InputBindings>
-                    <MouseBinding Gesture="LeftClick" Command="{Binding SelectRadarFilterCommand}" CommandParameter="Unassigned"/>
-                </Border.InputBindings>
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="Teknisyen Bekleyen" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Text="{Binding RadarUnassignedCount}" FontSize="22" FontWeight="Bold"
-                                   Foreground="{DynamicResource WarningBrush}" Typography.NumeralAlignment="Tabular"/>
-                    </StackPanel>
-                    <ui:SymbolIcon Symbol="PersonAlert24" FontSize="20" Foreground="{DynamicResource WarningBrush}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.75"/>
-                </Grid>
-            </Border>
-
-            <!-- 3. Teklif Bekleyen -->
-            <Border Grid.Column="4" Style="{StaticResource RadarKpiCardStyle}" Tag="{Binding IsRadarWaitingQuoteActive}">
-                <Border.InputBindings>
-                    <MouseBinding Gesture="LeftClick" Command="{Binding SelectRadarFilterCommand}" CommandParameter="WaitingQuote"/>
-                </Border.InputBindings>
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="Teklif Bekleyen" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Text="{Binding RadarWaitingQuoteCount}" FontSize="22" FontWeight="Bold"
-                                   Foreground="{DynamicResource InfoBrush}" Typography.NumeralAlignment="Tabular"/>
-                    </StackPanel>
-                    <ui:SymbolIcon Symbol="DocumentText24" FontSize="20" Foreground="{DynamicResource InfoBrush}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.75"/>
-                </Grid>
-            </Border>
-
-            <!-- 4. Geciken / Unutulan -->
-            <Border Grid.Column="6" Style="{StaticResource RadarKpiCardStyle}" Tag="{Binding IsRadarOverdueActive}">
-                <Border.InputBindings>
-                    <MouseBinding Gesture="LeftClick" Command="{Binding SelectRadarFilterCommand}" CommandParameter="Overdue"/>
-                </Border.InputBindings>
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="Geciken / Unutulan" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Text="{Binding RadarOverdueCount}" FontSize="22" FontWeight="Bold" Typography.NumeralAlignment="Tabular">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding RadarOverdueCount}" Value="0">
-                                            <Setter Property="Foreground" Value="{DynamicResource TextHeadingBrush}"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </StackPanel>
-                    <ui:SymbolIcon Symbol="Warning24" FontSize="20" Foreground="{DynamicResource DangerBrush}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.75"/>
-                </Grid>
-            </Border>
-
-            <!-- 5. Tahsilat Bekleyen -->
-            <Border Grid.Column="8" Style="{StaticResource RadarKpiCardStyle}" Tag="{Binding IsRadarWaitingPaymentActive}">
-                <Border.InputBindings>
-                    <MouseBinding Gesture="LeftClick" Command="{Binding SelectRadarFilterCommand}" CommandParameter="WaitingPayment"/>
-                </Border.InputBindings>
-                <Grid>
-                    <StackPanel>
-                        <TextBlock Text="Tahsilat Bekleyen" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Text="{Binding RadarWaitingPaymentCount}" FontSize="22" FontWeight="Bold"
-                                   Foreground="{DynamicResource SuccessBrush}" Typography.NumeralAlignment="Tabular"/>
-                    </StackPanel>
-                    <ui:SymbolIcon Symbol="Money24" FontSize="20" Foreground="{DynamicResource SuccessBrush}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0.75"/>
-                </Grid>
-            </Border>
-        </Grid>
-
-        <!-- ════════ ROW 2: SINGLE-ROW COMPACT FILTER BAR ════════ -->
-        <Border Grid.Row="2" Background="{DynamicResource SurfaceCardBrush}"
-                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="180"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-
-                <ui:TextBox Grid.Column="0" PlaceholderText="İş emri #, müşteri adı, telefon veya açıklama ara..."
-                            Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                            Icon="{ui:SymbolIcon Search24}" Height="34" Margin="0,0,10,0"/>
-
-                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <TextBlock Text="Başlangıç:" FontSize="11" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <DatePicker SelectedDate="{Binding FilterStartDate}" Width="125" Height="34"/>
-                </StackPanel>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-                    <TextBlock Text="Bitiş:" FontSize="11" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <DatePicker SelectedDate="{Binding FilterEndDate}" Width="125" Height="34"/>
-                </StackPanel>
-
-                <ComboBox Grid.Column="3" ItemsSource="{Binding WorkCategoryFilterOptions}"
+        <!-- ════════ ROW 1: BOXY SOLID SEMANTIC FILTERS + RIGHT CONTROLS ════════ -->
+        <DockPanel Grid.Row="1" Margin="0,0,0,8" LastChildFill="True">
+            <!-- filter-strip-right: Kategori, Durum (DisplayMemberPath=Label), Sırala, Temizle -->
+            <WrapPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                <ComboBox ItemsSource="{Binding WorkCategoryFilterOptions}"
                           SelectedItem="{Binding SelectedWorkCategoryFilter}"
-                          Width="150" Height="34" Margin="0,0,10,0"
+                          Width="136" Height="30" Margin="0,0,6,4"
                           ToolTip="İş kategorisine göre filtrele"/>
-
-                <ComboBox Grid.Column="4" ItemsSource="{Binding StatusFilters}"
+                <ComboBox ItemsSource="{Binding StatusFilters}"
                           SelectedValue="{Binding SelectedStatusFilter}"
-                          SelectedValuePath="Value" DisplayMemberPath="DisplayName"
-                          Width="155" Height="34" Margin="0,0,10,0"/>
-
-                <ui:Button Grid.Column="5" Content="Temizle" Icon="{ui:SymbolIcon Dismiss24}"
+                          SelectedValuePath="Value" DisplayMemberPath="Label"
+                          Width="132" Height="30" Margin="0,0,6,4"
+                          ToolTip="İş durumuna göre filtrele"/>
+                <ComboBox ItemsSource="{Binding SortOptions}"
+                          SelectedItem="{Binding SelectedSortOption}"
+                          Width="128" Height="30" Margin="0,0,6,4"
+                          ToolTip="Sıralama ölçütü"/>
+                <ui:Button Content="Temizle" Icon="{ui:SymbolIcon Dismiss20}"
                            Command="{Binding ClearFiltersCommand}"
-                           Appearance="Secondary" Height="34" Padding="12,0" Cursor="Hand"/>
-            </Grid>
-        </Border>
+                           Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,0,4" Cursor="Hand"/>
+            </WrapPanel>
+
+            <!-- Left semantic chips (0 count NEVER danger red) -->
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <components:MicroKpiChip Label="Tümü"
+                                         Count="{Binding TotalFilteredCount}" Tone="Neutral"
+                                         IsActive="{Binding IsRadarAllActive}"
+                                         Command="{Binding SelectRadarFilterCommand}" CommandParameter="All"
+                                         Margin="0,0,6,4"/>
+
+                <components:MicroKpiChip IconGlyph="&#xE787;" Label="Bugün"
+                                         Count="{Binding RadarTodayCount}" Tone="Accent"
+                                         IsActive="{Binding IsRadarTodayActive}"
+                                         Command="{Binding SelectRadarFilterCommand}" CommandParameter="Today"
+                                         Margin="0,0,6,4"/>
+
+                <components:MicroKpiChip IconGlyph="&#xE77B;" Label="Planlanacak"
+                                         Count="{Binding RadarUnassignedCount}" Tone="Warning"
+                                         IsActive="{Binding IsRadarUnassignedActive}"
+                                         Command="{Binding SelectRadarFilterCommand}" CommandParameter="Unassigned"
+                                         Margin="0,0,6,4"/>
+
+                <components:MicroKpiChip IconGlyph="&#xE72E;" Label="Blokeli"
+                                         Count="{Binding RadarBlockedCount}" Tone="Blocked"
+                                         IsActive="{Binding IsRadarBlockedActive}"
+                                         Command="{Binding SelectRadarFilterCommand}" CommandParameter="Blocked"
+                                         Margin="0,0,6,4"/>
+
+                <components:MicroKpiChip IconGlyph="&#xE8A5;" Label="Teklif Bekleyen"
+                                         Count="{Binding RadarWaitingQuoteCount}" Tone="Info"
+                                         IsActive="{Binding IsRadarWaitingQuoteActive}"
+                                         Command="{Binding SelectRadarFilterCommand}" CommandParameter="WaitingQuote"
+                                         Margin="0,0,6,4"/>
+
+                <components:MicroKpiChip IconGlyph="&#xE7BA;" Label="Geciken İşler"
+                                         Count="{Binding RadarOverdueCount}" Tone="Critical"
+                                         IsActive="{Binding IsRadarOverdueActive}"
+                                         Command="{Binding SelectRadarFilterCommand}" CommandParameter="Overdue"
+                                         Margin="0,0,6,4"/>
+
+                <components:MicroKpiChip IconGlyph="&#xE8C7;" Label="Tahsilat"
+                                         Count="{Binding RadarWaitingPaymentCount}" Tone="Success"
+                                         IsActive="{Binding IsRadarWaitingPaymentActive}"
+                                         Command="{Binding SelectRadarFilterCommand}" CommandParameter="WaitingPayment"
+                                         Margin="0,0,0,4"/>
+            </WrapPanel>
+        </DockPanel>
+
+        <!-- ROW 2: Collapsed legacy spacer (kept empty so Row 3 bindings stay intact) -->
+        <Grid Grid.Row="2" Visibility="Collapsed"/>
 
         <!-- ════════ ROW 3A: KANBAN MODE (DEFAULT — 5 PROCESS COLUMNS) ════════ -->
         <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
@@ -466,74 +411,219 @@
             </Grid>
         </ScrollViewer>
 
-        <!-- ════════ ROW 3B: SMART TABLE MODE + QUICK PREVIEW PANEL ════════ -->
+        <!-- ════════ ROW 3B: SMART TABLE MODE + RESIZABLE COLLAPSIBLE PEEK DRAWER ════════ -->
         <Grid Grid.Row="3" Visibility="{Binding IsTableView, Converter={StaticResource BoolToVis}}">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="2.6*" MinWidth="560"/>
-                <ColumnDefinition Width="12"/>
-                <ColumnDefinition Width="*" MinWidth="300" MaxWidth="420"/>
+                <ColumnDefinition Width="*" MinWidth="540"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <Border Grid.Column="0" Background="{DynamicResource SurfaceCardBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="4">
-                <DataGrid x:Name="ServiceJobsDataGrid"
-                          ItemsSource="{Binding ServiceJobsView}"
-                          SelectedItem="{Binding SelectedServiceJob}"
-                          AutoGenerateColumns="False" IsReadOnly="True"
-                          CanUserAddRows="False" SelectionMode="Single"
-                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
-                          VirtualizingPanel.IsVirtualizing="True"
-                          VirtualizingPanel.VirtualizationMode="Recycling"
-                          EnableRowVirtualization="True"
-                          BorderThickness="0" Background="Transparent">
-                    <DataGrid.RowStyle>
-                        <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
-                            <EventSetter Event="PreviewMouseRightButtonDown" Handler="DataGridRow_PreviewMouseRightButtonDown"/>
-                            <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-                            <Setter Property="ContextMenu">
-                                <Setter.Value>
-                                    <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
-                                        <MenuItem Header="Çalışma Alanını Aç" Command="{Binding Tag.ViewJobDetailCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <MenuItem Header="Düzenle" Command="{Binding Tag.EditJobCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <Separator/>
-                                        <MenuItem Header="Teklife Dönüştür" Command="{Binding Tag.ConvertToQuoteCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <MenuItem Header="Teklifi Düzenle" Command="{Binding Tag.EditQuoteCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <MenuItem Header="Teklifi Onayla" Command="{Binding Tag.AcceptQuoteCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <MenuItem Header="Montaj Planla" Command="{Binding Tag.SetInstallationPlannedCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <MenuItem Header="Montajı Tamamla" Command="{Binding Tag.SetInstallationCompletedCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <Separator/>
-                                        <MenuItem Header="Servis Formu Yazdır" Command="{Binding Tag.PrintServiceFormCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <MenuItem Header="İşi İptal Et" Command="{Binding Tag.CancelJobCommand}" CommandParameter="{Binding DataContext}"/>
-                                        <MenuItem Header="Sil" Command="{Binding Tag.DeleteJobCommand}" CommandParameter="{Binding DataContext}"/>
-                                    </ContextMenu>
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
-                    </DataGrid.RowStyle>
-                    <DataGrid.Columns>
-                        <DataGridTextColumn Header="#" Binding="{Binding Id}" Width="58" MinWidth="54"/>
-                        <DataGridTextColumn Header="Müşteri" Binding="{Binding CustomerFullName}" Width="1.2*" MinWidth="150"/>
-                        <DataGridTextColumn Header="Açıklama" Binding="{Binding Description}" Width="1.5*" MinWidth="170"/>
-                        <DataGridTextColumn Header="Durum" Binding="{Binding StatusDisplay}" Width="Auto" MinWidth="130"/>
-                        <DataGridTextColumn Header="Öncelik" Binding="{Binding PriorityDisplay}" Width="Auto" MinWidth="88"/>
-                        <DataGridTextColumn Header="Teknisyen" Binding="{Binding AssignedTechnician}" Width="Auto" MinWidth="115"/>
-                        <DataGridTextColumn Header="Tutar" Binding="{Binding TotalAmount, StringFormat='{}{0:N2} ₺'}" Width="Auto" MinWidth="100"/>
-                        <DataGridTemplateColumn Header="Aksiyon" Width="Auto" MinWidth="92">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <ui:Button Content="Aç" Appearance="Secondary" Height="26" Padding="10,0" FontSize="11" Cursor="Hand"
-                                               Command="{Binding DataContext.ViewJobDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                               CommandParameter="{Binding}"/>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-                    </DataGrid.Columns>
-                </DataGrid>
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="4">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <DataGrid x:Name="ServiceJobsDataGrid" Grid.Row="0"
+                              ItemsSource="{Binding PagedServiceJobs}"
+                              SelectedItem="{Binding SelectedServiceJob}"
+                              AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" SelectionMode="Single"
+                              RowHeight="42"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              VirtualizingPanel.IsVirtualizing="True"
+                              VirtualizingPanel.VirtualizationMode="Recycling"
+                              ScrollViewer.CanContentScroll="True"
+                              EnableRowVirtualization="True"
+                              helpers:PersistentDataGridColumnsBehavior.GridKey="ServiceJobsGrid"
+                              BorderThickness="0" Background="Transparent">
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                                <EventSetter Event="PreviewMouseRightButtonDown" Handler="DataGridRow_PreviewMouseRightButtonDown"/>
+                                <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                <Setter Property="ContextMenu">
+                                    <Setter.Value>
+                                        <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                                            <MenuItem Header="Çalışma Alanını Aç" Command="{Binding Tag.ViewJobDetailCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="Düzenle" Command="{Binding Tag.EditJobCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <Separator/>
+                                            <MenuItem Header="Teklife Dönüştür" Command="{Binding Tag.ConvertToQuoteCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="Teklifi Düzenle" Command="{Binding Tag.EditQuoteCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="Teklifi Onayla" Command="{Binding Tag.AcceptQuoteCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="Montaj Planla" Command="{Binding Tag.SetInstallationPlannedCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="Montajı Tamamla" Command="{Binding Tag.SetInstallationCompletedCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <Separator/>
+                                            <MenuItem Header="Servis Formu Yazdır" Command="{Binding Tag.PrintServiceFormCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="İşi İptal Et" Command="{Binding Tag.CancelJobCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="Sil" Command="{Binding Tag.DeleteJobCommand}" CommandParameter="{Binding DataContext}"/>
+                                        </ContextMenu>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="#" Width="64" MinWidth="56">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding Id, StringFormat='#{0}'}" FontWeight="Bold"
+                                                   Foreground="{DynamicResource AccentPrimaryBrush}"
+                                                   Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Müşteri" Binding="{Binding CustomerFullName}" Width="1.2*" MinWidth="145"/>
+                            <DataGridTextColumn Header="Açıklama" Binding="{Binding Description}" Width="1.5*" MinWidth="165"/>
+                            <DataGridTextColumn Header="Durum" Binding="{Binding StatusDisplay}" Width="Auto" MinWidth="132"/>
+                            <DataGridTemplateColumn Header="Süreç" Width="84" MinWidth="80">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <UniformGrid Columns="6" Height="6" VerticalAlignment="Center" Margin="2,0">
+                                            <Border CornerRadius="2" Margin="1,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource DsDividerBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Stage1Done}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                            <Border CornerRadius="2" Margin="1,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource DsDividerBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Stage2Done}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                            <Border CornerRadius="2" Margin="1,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource DsDividerBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Stage3Done}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                            <Border CornerRadius="2" Margin="1,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource DsDividerBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Stage4Done}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                            <Border CornerRadius="2" Margin="1,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource DsDividerBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Stage5Done}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                            <Border CornerRadius="2" Margin="1,0">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource DsDividerBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Stage6Done}" Value="True">
+                                                                <Setter Property="Background" Value="{DynamicResource SuccessBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                        </UniformGrid>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Teknisyen" Binding="{Binding AssignedTechnician}" Width="Auto" MinWidth="105"/>
+                            <DataGridTemplateColumn Header="Tarih / SLA" Width="Auto" MinWidth="96">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding RelativeDateDisplay}" FontSize="11.5"
+                                                   Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Tutar" Width="Auto" MinWidth="96">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding TotalAmount, StringFormat='{}{0:N2} ₺'}" FontWeight="SemiBold"
+                                                   HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Aksiyon" Width="Auto" MinWidth="74">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ui:Button Content="Aç" Appearance="Secondary" Height="26" Padding="10,0" FontSize="11" Cursor="Hand"
+                                                   Command="{Binding DataContext.ViewJobDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                   CommandParameter="{Binding}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+
+                    <!-- Empty State with Filtreleri Temizle -->
+                    <StackPanel Grid.Row="0" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                Visibility="{Binding HasNoFilteredJobs, Converter={StaticResource BoolToVis}}">
+                        <ui:SymbolIcon Symbol="FilterDismiss24" FontSize="34" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                        <TextBlock Text="Seçili filtrelere uygun iş emri bulunamadı" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextHeadingBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                        <ui:Button Content="Filtreleri Temizle" Appearance="Primary" Height="32" Padding="14,0" HorizontalAlignment="Center"
+                                   Command="{Binding ClearFiltersCommand}"/>
+                    </StackPanel>
+
+                    <!-- Compact Keyset Pagination Bar -->
+                    <Border Grid.Row="1" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,1,0,0"
+                            Padding="10,6" Background="{DynamicResource SurfaceSubtleBrush}">
+                        <Grid>
+                            <TextBlock Text="{Binding PageRangeDisplay, StringFormat='Gösterilen: {0}'}" FontSize="11.5" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"
+                                       Typography.NumeralAlignment="Tabular"/>
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                <ui:Button Content="Önceki" Appearance="Secondary" Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                           Command="{Binding PreviousPageCommand}"/>
+                                <ui:Button Content="Sonraki" Appearance="Secondary" Height="26" Padding="10,0" FontSize="11"
+                                           Command="{Binding NextPageCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Border>
 
-            <!-- Right Quick Preview Panel -->
-            <Border Grid.Column="2" Background="{DynamicResource SurfaceCardBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="10" Padding="14">
+            <!-- Resizable GridSplitter (Visible only when Peek Drawer is open) -->
+            <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Center" VerticalAlignment="Stretch"
+                          Background="Transparent" ShowsPreview="True"
+                          Visibility="{Binding IsPeekOpen, Converter={StaticResource BoolToVis}}"/>
+
+            <!-- Collapsible Right Peek Drawer (310px default) -->
+            <Border Grid.Column="2" Width="310" MinWidth="280" MaxWidth="420"
+                    Background="{DynamicResource SurfaceCardBrush}"
+                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="6" Padding="14"
+                    Visibility="{Binding IsPeekOpen, Converter={StaticResource BoolToVis}}">
                 <Grid>
                     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
                                 Visibility="{Binding SelectedServiceJob, Converter={StaticResource NullToVis}, ConverterParameter=Inverse}">
@@ -544,58 +634,95 @@
 
                     <ScrollViewer VerticalScrollBarVisibility="Auto"
                                   Visibility="{Binding SelectedServiceJob, Converter={StaticResource NullToVis}}">
-                        <StackPanel DataContext="{Binding SelectedServiceJob}">
+                        <StackPanel>
+                            <!-- Header with Close Peek Button -->
                             <Grid Margin="0,0,0,8">
-                                <TextBlock Text="{Binding Id, StringFormat='İş Emri #{0}'}" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                                <Border HorizontalAlignment="Right" Background="{DynamicResource AccentSubtleBgBrush}" CornerRadius="6" Padding="8,3">
-                                    <TextBlock Text="{Binding StatusDisplay}" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource AccentPrimaryBrush}"/>
-                                </Border>
+                                <TextBlock Text="{Binding SelectedServiceJob.Id, StringFormat='İş Emri #{0}'}" FontSize="16" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextHeadingBrush}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Border Background="{DynamicResource AccentSubtleBgBrush}" CornerRadius="5" Padding="8,3" Margin="0,0,6,0" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SelectedServiceJob.StatusDisplay}" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                                    </Border>
+                                    <ui:Button Icon="{ui:SymbolIcon Dismiss16}" Appearance="Transparent" Height="24" Width="24" Padding="0"
+                                               ToolTip="Önizlemeyi Kapat" Command="{Binding ClosePeekCommand}"/>
+                                </StackPanel>
                             </Grid>
 
-                            <TextBlock Text="{Binding CustomerFullName}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                            <TextBlock Text="{Binding CustomerPhone}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2,0,10"/>
+                            <TextBlock Text="{Binding SelectedServiceJob.CustomerFullName}" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                            <TextBlock Text="{Binding SelectedServiceJob.CustomerPhone}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2,0,10"/>
 
-                            <Border Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="8" Padding="10" Margin="0,0,0,12">
-                                <TextBlock Text="{Binding Description}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextBodyBrush}"/>
+                            <Border Background="{DynamicResource SurfaceSubtleBrush}" CornerRadius="5" Padding="10" Margin="0,0,0,10">
+                                <TextBlock Text="{Binding SelectedServiceJob.Description}" TextWrapping="Wrap" FontSize="12" Foreground="{DynamicResource TextBodyBrush}"/>
                             </Border>
 
-                            <Grid Margin="0,0,0,12">
+                            <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <StackPanel Grid.Column="0">
                                     <TextBlock Text="Teknisyen" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    <TextBlock Text="{Binding AssignedTechnician, TargetNullValue='Atanmadı'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                                    <TextBlock Text="{Binding SelectedServiceJob.AssignedTechnician, TargetNullValue='Atanmadı'}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource TextHeadingBrush}"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1">
                                     <TextBlock Text="Toplam Tutar" FontSize="10" Foreground="{DynamicResource TextMutedBrush}"/>
-                                    <TextBlock Text="{Binding TotalAmount, StringFormat='{}{0:N2} ₺'}" FontSize="13" FontWeight="Bold"
+                                    <TextBlock Text="{Binding SelectedServiceJob.TotalAmount, StringFormat='{}{0:N2} ₺'}" FontSize="13" FontWeight="Bold"
                                                Foreground="{DynamicResource AccentPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
                                 </StackPanel>
                             </Grid>
 
-                            <!-- Primary & Secondary Actions (Always readable in Light & Dark) -->
+                            <!-- Inline Zero-Modal Blokaj / Durum Güncelle Popover -->
+                            <ui:Button Content="Blokaj / Durum Güncelle" Icon="{ui:SymbolIcon Edit20}" Appearance="Secondary"
+                                       HorizontalAlignment="Stretch" Height="32" Margin="0,0,0,8" Cursor="Hand"
+                                       Command="{Binding ToggleStatusPopoverCommand}"/>
+
+                            <Border Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,10"
+                                    Visibility="{Binding IsStatusPopoverOpen, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="Yeni Durum" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4"/>
+                                    <ComboBox ItemsSource="{Binding QuickStatusChoices}" SelectedItem="{Binding SelectedQuickStatus}"
+                                              DisplayMemberPath="Label" Height="30" Margin="0,0,0,8"/>
+
+                                    <StackPanel Visibility="{Binding RequiresBlockedFollowUp, Converter={StaticResource BoolToVis}}" Margin="0,0,0,8">
+                                        <TextBlock Text="Blokaj Takip Tarihi *" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource DsWarningFgBrush}" Margin="0,0,0,4"/>
+                                        <DatePicker SelectedDate="{Binding BlockedFollowUpDate}" Height="30" Margin="0,0,0,6"/>
+                                        <ui:TextBox PlaceholderText="Blokaj / tedarikçi notu..." Text="{Binding BlockedNote, UpdateSourceTrigger=PropertyChanged}" Height="30"/>
+                                    </StackPanel>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ui:Button Grid.Column="0" Content="Durumu Kaydet" Appearance="Primary" Height="30"
+                                                   Command="{Binding ApplyQuickStatusCommand}"/>
+                                        <ui:Button Grid.Column="2" Content="Tasfiye" Appearance="Secondary" Height="30" Padding="10,0"
+                                                   ToolTip="Kısmi İptal / Tasfiye" Command="{Binding PartialCancelJobCommand}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Primary & Secondary Actions -->
                             <ui:Button Content="Çalışma Alanını Aç" Icon="{ui:SymbolIcon Open24}" Appearance="Primary"
                                        HorizontalAlignment="Stretch" Height="36" Margin="0,0,0,8" Cursor="Hand"
-                                       Command="{Binding DataContext.ViewJobDetailCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                       CommandParameter="{Binding}"/>
+                                       Command="{Binding ViewJobDetailCommand}" CommandParameter="{Binding SelectedServiceJob}"/>
 
                             <UniformGrid Columns="2" Margin="0,0,0,8">
                                 <ui:Button Content="Düzenle" Appearance="Secondary" HorizontalAlignment="Stretch" Height="32" Margin="0,0,4,0"
-                                           Command="{Binding DataContext.EditJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                           CommandParameter="{Binding}"/>
+                                           Command="{Binding EditJobCommand}" CommandParameter="{Binding SelectedServiceJob}"/>
                                 <ui:Button Content="PDF / Yazdır" Appearance="Secondary" HorizontalAlignment="Stretch" Height="32" Margin="4,0,0,0"
-                                           Command="{Binding DataContext.PrintServiceFormCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                           CommandParameter="{Binding}"/>
+                                           Command="{Binding PrintServiceFormCommand}" CommandParameter="{Binding SelectedServiceJob}"/>
                             </UniformGrid>
 
-                            <ui:Button Content="Tamamla" Appearance="Secondary" HorizontalAlignment="Stretch" Height="32" Margin="0,0,0,8"
-                                       Command="{Binding DataContext.CompleteJobCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-
-                            <ui:Button Content="Teklife Dönüştür" Appearance="Secondary" HorizontalAlignment="Stretch" Height="32"
-                                       Command="{Binding DataContext.ConvertToQuoteCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                       CommandParameter="{Binding}"/>
+                            <UniformGrid Columns="2">
+                                <ui:Button Content="Tamamla" Appearance="Secondary" HorizontalAlignment="Stretch" Height="32" Margin="0,0,4,0"
+                                           Command="{Binding CompleteJobCommand}"/>
+                                <ui:Button Content="Teklife Dönüştür" Appearance="Secondary" HorizontalAlignment="Stretch" Height="32" Margin="4,0,0,0"
+                                           Command="{Binding ConvertToQuoteCommand}" CommandParameter="{Binding SelectedServiceJob}"/>
+                            </UniformGrid>
                         </StackPanel>
                     </ScrollViewer>
                 </Grid>

@@ -35,10 +35,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="24" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="12">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="14" ShadowDepth="2" Opacity="0.08"/>
-        </Border.Effect>
+    <Border Margin="24" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1" CornerRadius="12">
 
         <Grid Margin="24">
             <Grid.RowDefinitions>

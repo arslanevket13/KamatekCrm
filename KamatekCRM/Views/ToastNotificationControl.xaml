@@ -63,9 +63,6 @@
                         Background="{Binding BackgroundColor}"
                         BorderBrush="{Binding BorderColor}"
                         BorderThickness="1,1,1,1">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="15" Opacity="0.3" ShadowDepth="4" Color="{DynamicResource CardShadowColor}"/>
-                    </Border.Effect>
                     
                     <Grid>
                         <Grid.ColumnDefinitions>

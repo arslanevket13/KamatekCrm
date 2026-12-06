@@ -31,6 +31,7 @@ public sealed class ProjectQuoteReadService : IProjectQuoteReadService
         var customers = await context.Customers
             .AsNoTracking()
             .OrderBy(customer => customer.FullName)
+            .Take(30)
             .Select(customer => new ProjectQuoteCustomerDto(
                 customer.Id, customer.CustomerCode, customer.FullName, customer.PhoneNumber,
                 customer.Email, customer.City, customer.District, customer.Neighborhood,
@@ -41,12 +42,62 @@ public sealed class ProjectQuoteReadService : IProjectQuoteReadService
             .AsNoTracking()
             .OrderBy(product => product.ProductCategoryType)
             .ThenBy(product => product.ProductName)
+            .Take(200)
             .Select(product => new ProjectQuoteProductDto(
                 product.Id, product.ProductName, product.SKU, product.ProductCategoryType,
                 product.PurchasePrice, product.SalePrice, product.ImagePath))
             .ToListAsync(cancellationToken);
 
         return Result.Success(new ProjectQuoteWorkspaceDto(customers, products));
+    }
+
+    public async Task<Result<IReadOnlyList<ProjectQuoteCustomerDto>>> SearchCustomersAsync(
+        string? query,
+        int take = 30,
+        int? pinnedCustomerId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorization.Authorize(ApplicationPermission.ManageQuotes);
+        if (authorization.IsFailure)
+            return Result.Failure<IReadOnlyList<ProjectQuoteCustomerDto>>(authorization.Error);
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var q = context.Customers.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var pattern = $"%{query.Trim()}%";
+            q = q.Where(c =>
+                EF.Functions.ILike(c.FullName, pattern) ||
+                (c.PhoneNumber != null && EF.Functions.ILike(c.PhoneNumber, pattern)) ||
+                (c.CustomerCode != null && EF.Functions.ILike(c.CustomerCode, pattern)));
+        }
+
+        var list = await q
+            .OrderBy(c => c.FullName)
+            .Take(Math.Clamp(take, 1, 50))
+            .Select(c => new ProjectQuoteCustomerDto(
+                c.Id, c.CustomerCode, c.FullName, c.PhoneNumber,
+                c.Email, c.City, c.District, c.Neighborhood,
+                c.Street, c.BuildingNo, c.ApartmentNo))
+            .ToListAsync(cancellationToken);
+
+        if (pinnedCustomerId.HasValue && pinnedCustomerId.Value > 0 && list.All(c => c.Id != pinnedCustomerId.Value))
+        {
+            var pinned = await context.Customers
+                .AsNoTracking()
+                .Where(c => c.Id == pinnedCustomerId.Value)
+                .Select(c => new ProjectQuoteCustomerDto(
+                    c.Id, c.CustomerCode, c.FullName, c.PhoneNumber,
+                    c.Email, c.City, c.District, c.Neighborhood,
+                    c.Street, c.BuildingNo, c.ApartmentNo))
+                .FirstOrDefaultAsync(cancellationToken);
+            if (pinned is not null)
+            {
+                list.Insert(0, pinned);
+            }
+        }
+
+        return Result.Success<IReadOnlyList<ProjectQuoteCustomerDto>>(list);
     }
 
     public async Task<Result<ProjectQuoteDetailDto>> GetAsync(

@@ -51,6 +51,59 @@ namespace KamatekCrm.ViewModels
             set => SetProperty(ref _currentProject, value);
         }
 
+        public Action? RequestCloseTab { get; set; }
+        public event Action? RequestCloseWindow;
+        public event Action? SaveCompleted;
+
+        private CancellationTokenSource? _customerSearchCts;
+        private string _customerSearchText = string.Empty;
+        public string CustomerSearchText
+        {
+            get => _customerSearchText;
+            set
+            {
+                if (SetProperty(ref _customerSearchText, value))
+                {
+                    DebounceCustomerSearchAsync(value).SafeFireAndForget("ProjectQuoteEditorViewModel.DebounceCustomerSearch");
+                }
+            }
+        }
+
+        private async Task DebounceCustomerSearchAsync(string query)
+        {
+            _customerSearchCts?.Cancel();
+            _customerSearchCts?.Dispose();
+            _customerSearchCts = new CancellationTokenSource();
+            var ct = _customerSearchCts.Token;
+
+            try
+            {
+                await Task.Delay(250, ct);
+                var result = await _readService.SearchCustomersAsync(query, 30, SelectedCustomer?.Id, ct);
+                if (ct.IsCancellationRequested || result.IsFailure || result.Value is null) return;
+
+                var prevId = SelectedCustomer?.Id;
+                Customers.Clear();
+                foreach (var dto in result.Value)
+                {
+                    Customers.Add(ToCustomer(dto));
+                }
+
+                if (prevId.HasValue)
+                {
+                    SelectedCustomer = Customers.FirstOrDefault(c => c.Id == prevId.Value);
+                }
+            }
+            catch (OperationCanceledException ex)
+            {
+                Serilog.Log.Verbose(ex, "Proje teklifi müşteri araması iptal edildi.");
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Proje teklifi müşteri araması başarısız oldu.");
+            }
+        }
+
         private Customer? _selectedCustomer;
         public Customer? SelectedCustomer
         {
@@ -367,7 +420,21 @@ namespace KamatekCrm.ViewModels
                 var nodes = ProjectScopeService.Deserialize(detail.ProjectScopeJson);
                 CurrentProject = project;
                 ProjectName = project.Title;
-                SelectedCustomer = Customers.FirstOrDefault(c => c.Id == project.CustomerId);
+                var assignedCustomer = Customers.FirstOrDefault(c => c.Id == project.CustomerId);
+                if (assignedCustomer is null && project.CustomerId > 0)
+                {
+                    var pinnedResult = await _readService.SearchCustomersAsync(null, 30, project.CustomerId);
+                    if (pinnedResult.IsSuccess && pinnedResult.Value is not null)
+                    {
+                        var found = pinnedResult.Value.FirstOrDefault(c => c.Id == project.CustomerId);
+                        if (found is not null)
+                        {
+                            assignedCustomer = ToCustomer(found);
+                            Customers.Insert(0, assignedCustomer);
+                        }
+                    }
+                }
+                SelectedCustomer = assignedCustomer;
 
                 _discountPercent = project.DiscountPercent;
                 _kdvRate = project.KdvRate;
@@ -1196,6 +1263,7 @@ namespace KamatekCrm.ViewModels
             OnPropertyChanged(nameof(GrandTotalDisplay));
             OnPropertyChanged(nameof(TotalProfitDisplay));
             OnPropertyChanged(nameof(OverallMarginDisplay));
+            NotifyPhase18BProperties();
             OnPropertyChanged(nameof(ProfitColor));
             OnPropertyChanged(nameof(SelectedNodeSubTotal));
             OnPropertyChanged(nameof(QuoteStatusDisplay));
@@ -1277,7 +1345,12 @@ namespace KamatekCrm.ViewModels
                 Interlocked.Increment(ref _autoSaveVersion);
                 await _draftStorageService.ClearDraftAsync(GetDraftKey());
 
-                window?.Close();
+                SaveCompleted?.Invoke();
+                RequestCloseWindow?.Invoke();
+                if (window is not null && !ReferenceEquals(window, Application.Current?.MainWindow))
+                {
+                    window.Close();
+                }
             }
             catch (Exception ex)
             {
@@ -1534,13 +1607,27 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void Cancel(object? parameter)
         {
-            if (parameter is Window window)
+            if (RequestCloseTab is not null)
+            {
+                RequestCloseTab.Invoke();
+                return;
+            }
+
+            if (RequestCloseWindow is not null)
+            {
+                RequestCloseWindow.Invoke();
+                return;
+            }
+
+            if (parameter is Window window && !ReferenceEquals(window, Application.Current?.MainWindow))
                 window.Close();
         }
 
         public void Dispose()
         {
             Interlocked.Increment(ref _autoSaveVersion);
+            _customerSearchCts?.Cancel();
+            _customerSearchCts?.Dispose();
         }
 
         #endregion

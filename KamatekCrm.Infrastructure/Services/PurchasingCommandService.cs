@@ -1,6 +1,7 @@
 using System.Data;
 using KamatekCrm.ApplicationCore.Common;
 using KamatekCrm.ApplicationCore.DTOs.Transactions;
+using KamatekCrm.ApplicationCore.Events;
 using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.ApplicationCore.Services;
@@ -17,13 +18,19 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly IApplicationAuthorizationService _authorization;
+    private readonly IDomainEventBus? _eventBus;
+    private readonly IFieldChaosService? _fieldChaosService;
 
     public PurchasingCommandService(
         IDbContextFactory<AppDbContext> dbContextFactory,
-        IApplicationAuthorizationService authorization)
+        IApplicationAuthorizationService authorization,
+        IDomainEventBus? eventBus = null,
+        IFieldChaosService? fieldChaosService = null)
     {
         _dbContextFactory = dbContextFactory;
         _authorization = authorization;
+        _eventBus = eventBus;
+        _fieldChaosService = fieldChaosService;
     }
 
     public async Task<Result<PurchaseCommandResult>> CreatePurchaseAsync(
@@ -120,6 +127,10 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
             AddAudit(context, "Create", "PurchaseOrder", order.Id.ToString(), command.ReceiveImmediately ? "Satın alma oluşturuldu ve teslim alındı." : "Satın alma oluşturuldu.", command.CreatedBy);
             await context.SaveChangesAsync(cancellationToken);
             await CommitAsync(transaction, cancellationToken);
+            if (command.ReceiveImmediately)
+            {
+                await NotifyStockReceivedAndPromoteAsync(order, command.CreatedBy, cancellationToken);
+            }
             return Result.Success(new PurchaseCommandResult(order.Id, order.TotalAmount, false));
         }
         catch (Exception exception)
@@ -153,6 +164,7 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
             AddAudit(context, "Update", "PurchaseOrder", order.Id.ToString(), "Satın alma teslim alındı.", command.CreatedBy);
             await context.SaveChangesAsync(cancellationToken);
             await CommitAsync(transaction, cancellationToken);
+            await NotifyStockReceivedAndPromoteAsync(order, command.CreatedBy, cancellationToken);
             return Result.Success(new PurchaseCommandResult(order.Id, order.TotalAmount, false));
         }
         catch (Exception exception)
@@ -161,6 +173,41 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
             return Result.Failure<PurchaseCommandResult>($"Teslim alma tamamlanamadı: {exception.Message}");
         }
         }, IsolationLevel.Serializable, cancellationToken);
+    }
+
+    private async Task NotifyStockReceivedAndPromoteAsync(
+        PurchaseOrder order,
+        string actor,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var nowUtc = DateTime.UtcNow;
+            foreach (var item in order.Items)
+            {
+                if (!item.ProductId.HasValue) continue;
+                var productId = item.ProductId.Value;
+
+                _eventBus?.Publish(new StockReceivedEvent(
+                    PurchaseOrderId: order.Id,
+                    SupplierId: order.SupplierId,
+                    ProductId: productId,
+                    ReceivedQuantity: item.Quantity,
+                    OrderedQuantity: item.Quantity,
+                    Actor: actor,
+                    OccurredAtUtc: nowUtc));
+
+                if (_fieldChaosService != null)
+                {
+                    await _fieldChaosService.PromoteReadyInstallationsOnStockReceivedAsync(
+                        productId, item.Quantity, actor, cancellationToken);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError($"StockReceivedEvent yayını veya otomatik Montaja Hazır geçişi sırasında hata oluştu. PO={order.Id}: {ex}");
+        }
     }
 
     public async Task<Result> CancelPurchaseAsync(CancelPurchaseCommand command, CancellationToken cancellationToken = default)

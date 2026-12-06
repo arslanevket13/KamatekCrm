@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using KamatekCrm.ApplicationCore.Common;
@@ -17,6 +18,25 @@ namespace KamatekCrm.Infrastructure.Services
     public class CustomerInteractionCommandService : ICustomerInteractionCommandService
     {
         private const string AuditEntity = "CustomerInteraction";
+        private static readonly JsonSerializerOptions SafeJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            Converters = { new JsonStringEnumConverter() }
+        };
+
+        private static List<T> SafeDeserializeList<T>(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json) || json == "[]") return new List<T>();
+            try
+            {
+                return JsonSerializer.Deserialize<List<T>>(json, SafeJsonOptions) ?? new List<T>();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Trace.TraceWarning($"CustomerInteraction command JSON deserialize failed for {typeof(T).Name}: {ex.Message}");
+                return new List<T>();
+            }
+        }
         private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
         private readonly IApplicationAuthorizationService _authorization;
         private readonly ICurrentUserContext _currentUser;
@@ -432,9 +452,7 @@ namespace KamatekCrm.Infrastructure.Services
                 if (interaction == null)
                     return Result.Failure<CustomerInteractionDto>("Görüşme kaydı bulunamadı.");
 
-                var entries = !string.IsNullOrWhiteSpace(interaction.EntriesJson) && interaction.EntriesJson != "[]"
-                    ? JsonSerializer.Deserialize<List<InteractionThreadEntry>>(interaction.EntriesJson) ?? new List<InteractionThreadEntry>()
-                    : new List<InteractionThreadEntry>();
+                var entries = SafeDeserializeList<InteractionThreadEntry>(interaction.EntriesJson);
 
                 var entry = new InteractionThreadEntry
                 {
@@ -499,9 +517,7 @@ namespace KamatekCrm.Infrastructure.Services
                 if (interaction == null)
                     return Result.Failure("Görüşme kaydı bulunamadı.");
 
-                var checklist = !string.IsNullOrWhiteSpace(interaction.ChecklistJson) && interaction.ChecklistJson != "[]"
-                    ? JsonSerializer.Deserialize<List<InteractionChecklistItem>>(interaction.ChecklistJson) ?? new List<InteractionChecklistItem>()
-                    : new List<InteractionChecklistItem>();
+                var checklist = SafeDeserializeList<InteractionChecklistItem>(interaction.ChecklistJson);
 
                 var target = checklist.FirstOrDefault(x => x.Id == itemId);
                 if (target == null)
@@ -537,9 +553,7 @@ namespace KamatekCrm.Infrastructure.Services
                 if (interaction == null)
                     return Result.Failure("Görüşme kaydı bulunamadı.");
 
-                var checklist = !string.IsNullOrWhiteSpace(interaction.ChecklistJson) && interaction.ChecklistJson != "[]"
-                    ? JsonSerializer.Deserialize<List<InteractionChecklistItem>>(interaction.ChecklistJson) ?? new List<InteractionChecklistItem>()
-                    : new List<InteractionChecklistItem>();
+                var checklist = SafeDeserializeList<InteractionChecklistItem>(interaction.ChecklistJson);
 
                 checklist.Add(new InteractionChecklistItem
                 {
@@ -573,9 +587,7 @@ namespace KamatekCrm.Infrastructure.Services
                 if (interaction == null)
                     return Result.Failure("Görüşme kaydı bulunamadı.");
 
-                var checklist = !string.IsNullOrWhiteSpace(interaction.ChecklistJson) && interaction.ChecklistJson != "[]"
-                    ? JsonSerializer.Deserialize<List<InteractionChecklistItem>>(interaction.ChecklistJson) ?? new List<InteractionChecklistItem>()
-                    : new List<InteractionChecklistItem>();
+                var checklist = SafeDeserializeList<InteractionChecklistItem>(interaction.ChecklistJson);
 
                 int removed = checklist.RemoveAll(x => x.Id == itemId);
                 if (removed == 0) return Result.Failure("Silinecek madde bulunamadı.");
@@ -609,11 +621,11 @@ namespace KamatekCrm.Infrastructure.Services
                     return Result.Failure("Görüşme kaydı bulunamadı.");
 
                 interaction.SnoozedUntilUtc = utcTime;
+                interaction.FollowUpDate = utcTime;
+                interaction.RequiresFollowUp = true;
                 interaction.ModifiedDate = DateTime.UtcNow;
 
-                var entries = !string.IsNullOrWhiteSpace(interaction.EntriesJson) && interaction.EntriesJson != "[]"
-                    ? JsonSerializer.Deserialize<List<InteractionThreadEntry>>(interaction.EntriesJson) ?? new List<InteractionThreadEntry>()
-                    : new List<InteractionThreadEntry>();
+                var entries = SafeDeserializeList<InteractionThreadEntry>(interaction.EntriesJson);
 
                 entries.Add(new InteractionThreadEntry
                 {
@@ -649,13 +661,8 @@ namespace KamatekCrm.Infrastructure.Services
 
         private static CustomerInteractionDto MapToDto(CustomerInteraction entity)
         {
-            var threadEntries = !string.IsNullOrWhiteSpace(entity.EntriesJson) && entity.EntriesJson != "[]"
-                ? JsonSerializer.Deserialize<List<InteractionThreadEntry>>(entity.EntriesJson) ?? new List<InteractionThreadEntry>()
-                : new List<InteractionThreadEntry>();
-
-            var checklist = !string.IsNullOrWhiteSpace(entity.ChecklistJson) && entity.ChecklistJson != "[]"
-                ? JsonSerializer.Deserialize<List<InteractionChecklistItem>>(entity.ChecklistJson) ?? new List<InteractionChecklistItem>()
-                : new List<InteractionChecklistItem>();
+            var threadEntries = SafeDeserializeList<InteractionThreadEntry>(entity.EntriesJson);
+            var checklist = SafeDeserializeList<InteractionChecklistItem>(entity.ChecklistJson);
 
             return new CustomerInteractionDto
             {

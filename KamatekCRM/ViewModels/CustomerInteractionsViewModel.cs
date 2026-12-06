@@ -35,6 +35,7 @@ namespace KamatekCrm.ViewModels
     {
         Today,
         Overdue,
+        Blocked,
         BallInCourtUs,
         BallInCourtCustomer,
         BallInCourtManager,
@@ -45,8 +46,10 @@ namespace KamatekCrm.ViewModels
 
     public class CalendarDayItemViewModel : ViewModelBase
     {
+        private static readonly CultureInfo TrCulture = CultureInfo.GetCultureInfo("tr-TR");
         public DateTime Date { get; set; }
         public int DayNumber => Date.Day;
+        public string ShortDayName => Date.ToString("ddd", TrCulture);
         public bool IsCurrentMonth { get; set; }
         public bool IsToday { get; set; }
         
@@ -96,12 +99,35 @@ namespace KamatekCrm.ViewModels
         private readonly IServiceProvider _serviceProvider;
         private readonly IAuthService _authService;
         private readonly IUserAppService _userAppService;
+        private readonly IActivityTimelineService? _timelineService;
+        private readonly ISmartAlertEngine? _alertEngine;
+        private readonly DebouncedSearchController _searchDebouncer = new(220);
 
         private InteractionViewMode _viewMode = InteractionViewMode.Feed;
-        private InteractionFolder _activeFolder = InteractionFolder.Today;
+        private InteractionFolder _activeFolder = InteractionFolder.All;
+        private string _activeKpiFilter = string.Empty;
         private string _searchText = string.Empty;
+        private string _selectedSortMode = "SLA Aciliyeti";
+        private bool _isMonthCalendarOpen;
+        private bool _suppressAssignedUserSync;
+        private UserListItemDto? _drawerAssignedUser;
+        private string _activeDrawerCategory = "Fiyat";
+        private string _activeDrawerFollowUpOption = "+30dk";
+        private bool _isSavingDrawer;
         private CustomerInteractionDto? _selectedInteraction;
         private UserListItemDto? _selectedAssignedUser;
+
+        // Actionable MicroKpiChip Counts
+        private int _todayCallCount;
+        private int _pendingDiscoveryCount;
+        private int _unansweredQuote48hCount;
+        private int _riskCount;
+
+        // InspectorDrawer + Immutable Timeline State
+        private bool _isInspectorOpen;
+        private string _selectedCustomerAddress = "Adres kaydı bulunmuyor";
+        private string _quickTimelineNote = string.Empty;
+        public ObservableCollection<ActivityTimelineEntryDto> TimelineEntries { get; } = new();
 
         // Mini Calendar State
         private DateTime _currentCalendarMonth = DateTime.UtcNow;
@@ -118,6 +144,7 @@ namespace KamatekCrm.ViewModels
         private string _drawerCallerName = string.Empty;
         private string _drawerSubject = string.Empty;
         private string _drawerNotes = string.Empty;
+        private string _drawerValidationError = string.Empty;
         private DateTime? _drawerFollowUpDate;
         private int? _drawerSelectedCustomerId;
         private string? _drawerSelectedCustomerName;
@@ -134,10 +161,12 @@ namespace KamatekCrm.ViewModels
         // Collections
         public ObservableCollection<CustomerInteractionDto> Interactions { get; } = new ObservableCollection<CustomerInteractionDto>();
         public ObservableCollection<CalendarDayItemViewModel> CalendarDays { get; } = new ObservableCollection<CalendarDayItemViewModel>();
+        public ObservableCollection<CalendarDayItemViewModel> WeekStripDays { get; } = new ObservableCollection<CalendarDayItemViewModel>();
         public ObservableCollection<UserListItemDto> Users { get; } = new ObservableCollection<UserListItemDto>();
         public ObservableCollection<InteractionChecklistItem> RightPanelChecklist { get; } = new ObservableCollection<InteractionChecklistItem>();
         public ObservableCollection<InteractionThreadEntry> RightPanelThread { get; } = new ObservableCollection<InteractionThreadEntry>();
         public ObservableCollection<string> DrawerChecklistItems { get; } = new ObservableCollection<string>();
+        public string[] SortOptions { get; } = { "SLA Aciliyeti", "En Yeni", "Takip Saati" };
 
         [RelayCommand]
         public void SetViewMode(string mode)
@@ -151,16 +180,121 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         public async Task SelectFolderAsync(string folder)
         {
-            if (Enum.TryParse<InteractionFolder>(folder, out var f))
+            if (!Enum.TryParse<InteractionFolder>(folder, out var f)) return;
+
+            _activeKpiFilter = string.Empty;
+            _selectedCalendarDate = null;
+            if (_selectedCalendarDay != null)
             {
-                ActiveFolder = f;
+                _selectedCalendarDay.IsSelected = false;
+                _selectedCalendarDay = null;
+            }
+            foreach (var wd in WeekStripDays) wd.IsSelected = false;
+            _activeFolder = f;
+
+            NotifyFolderAndFilterFlags();
+
+            await LoadInteractionsAsync();
+        }
+
+        public bool HasInteractions => Interactions.Count > 0;
+        public bool HasChecklistItems => RightPanelChecklist.Count > 0;
+        public bool HasCustomerOpenBalance => CustomerOpenBalance != 0m;
+        public string StreamCountText => $"{Interactions.Count} kayıt";
+        public string StreamTitle
+        {
+            get
+            {
+                if (SelectedCalendarDate.HasValue)
+                    return $"{SelectedCalendarDate.Value:dd.MM.yyyy} Vakaları";
+                if (!string.IsNullOrEmpty(ActiveKpiFilter))
+                {
+                    return ActiveKpiFilter switch
+                    {
+                        "CriticalPriority" => "Kritik Vakalar",
+                        "Blocked" => "Blokeli Vakalar",
+                        "TodayCall" => "Bugün Randevu & Takip",
+                        "UnansweredQuote48h" => "48s Yanıtsız Teklifler",
+                        _ => "Filtrelenen Vakalar"
+                    };
+                }
+                return ActiveFolder switch
+                {
+                    InteractionFolder.Today => "Bugün",
+                    InteractionFolder.Overdue => "Gecikenler",
+                    InteractionFolder.Blocked => "Blokeli Vakalar",
+                    InteractionFolder.BallInCourtUs => "Ekip İşleminde",
+                    InteractionFolder.BallInCourtCustomer => "Müşteri Dönüşü",
+                    InteractionFolder.BallInCourtManager => "Yönetici Onayında",
+                    InteractionFolder.AssignedToMe => "Bana Atanan",
+                    InteractionFolder.Completed => "Tamamlananlar",
+                    _ => "Tüm Vakalar"
+                };
             }
         }
+
+        public string SelectedSortMode
+        {
+            get => _selectedSortMode;
+            set
+            {
+                if (SetProperty(ref _selectedSortMode, value))
+                {
+                    LoadInteractionsAsync().SafeFireAndForget("CustomerInteractionsViewModel.SortChanged");
+                }
+            }
+        }
+
+        public bool IsMonthCalendarOpen
+        {
+            get => _isMonthCalendarOpen;
+            set
+            {
+                if (SetProperty(ref _isMonthCalendarOpen, value))
+                {
+                    OnPropertyChanged(nameof(MonthCalendarToggleLabel));
+                }
+            }
+        }
+
+        public string MonthCalendarToggleLabel => IsMonthCalendarOpen ? "Kapat" : "Ay Takvimi";
+
+        [RelayCommand]
+        private void ToggleMonthCalendar() => IsMonthCalendarOpen = !IsMonthCalendarOpen;
+
         private int _countToday;
         public int CountToday { get => _countToday; set => SetProperty(ref _countToday, value); }
 
         private int _countOverdue;
-        public int CountOverdue { get => _countOverdue; set => SetProperty(ref _countOverdue, value); }
+        public int CountOverdue
+        {
+            get => _countOverdue;
+            set { if (SetProperty(ref _countOverdue, value)) OnPropertyChanged(nameof(HasCountOverdue)); }
+        }
+        public bool HasCountOverdue => CountOverdue > 0;
+
+        private int _countBlocked;
+        public int CountBlocked
+        {
+            get => _countBlocked;
+            set
+            {
+                if (SetProperty(ref _countBlocked, value))
+                {
+                    OnPropertyChanged(nameof(HasCountBlocked));
+                    OnPropertyChanged(nameof(BlockedCasesCount));
+                }
+            }
+        }
+        public bool HasCountBlocked => CountBlocked > 0;
+
+        private int _criticalPriorityCount;
+        public int CriticalPriorityCount
+        {
+            get => _criticalPriorityCount;
+            set { if (SetProperty(ref _criticalPriorityCount, value)) OnPropertyChanged(nameof(HasCriticalPriority)); }
+        }
+        public bool HasCriticalPriority => CriticalPriorityCount > 0;
 
         private int _countBallInCourtUs;
         public int CountBallInCourtUs { get => _countBallInCourtUs; set => SetProperty(ref _countBallInCourtUs, value); }
@@ -169,7 +303,46 @@ namespace KamatekCrm.ViewModels
         public int CountBallInCourtCustomer { get => _countBallInCourtCustomer; set => SetProperty(ref _countBallInCourtCustomer, value); }
 
         private int _countBallInCourtManager;
-        public int CountBallInCourtManager { get => _countBallInCourtManager; set => SetProperty(ref _countBallInCourtManager, value); }
+        public int CountBallInCourtManager
+        {
+            get => _countBallInCourtManager;
+            set { if (SetProperty(ref _countBallInCourtManager, value)) OnPropertyChanged(nameof(HasCountManager)); }
+        }
+        public bool HasCountManager => CountBallInCourtManager > 0;
+
+        public bool IsFolderToday => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.Today;
+        public bool IsFolderOverdue => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.Overdue;
+        public bool IsFolderBlocked => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.Blocked;
+        public bool IsFolderUs => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.BallInCourtUs;
+        public bool IsFolderCustomer => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.BallInCourtCustomer;
+        public bool IsFolderManager => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.BallInCourtManager;
+        public bool IsFolderAssignedToMe => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.AssignedToMe;
+        public bool IsFolderCompleted => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.Completed;
+        public bool IsFolderAll => string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.All;
+
+        private void NotifyFolderAndFilterFlags()
+        {
+            OnPropertyChanged(nameof(ActiveFolder));
+            OnPropertyChanged(nameof(ActiveKpiFilter));
+            OnPropertyChanged(nameof(SelectedCalendarDate));
+            OnPropertyChanged(nameof(HasActiveFilters));
+            OnPropertyChanged(nameof(StreamTitle));
+            OnPropertyChanged(nameof(IsFolderToday));
+            OnPropertyChanged(nameof(IsFolderOverdue));
+            OnPropertyChanged(nameof(IsFolderBlocked));
+            OnPropertyChanged(nameof(IsFolderUs));
+            OnPropertyChanged(nameof(IsFolderCustomer));
+            OnPropertyChanged(nameof(IsFolderManager));
+            OnPropertyChanged(nameof(IsFolderAssignedToMe));
+            OnPropertyChanged(nameof(IsFolderCompleted));
+            OnPropertyChanged(nameof(IsFolderAll));
+            OnPropertyChanged(nameof(IsCriticalChipActive));
+            OnPropertyChanged(nameof(IsBlockedChipActive));
+            OnPropertyChanged(nameof(IsTodayCallChipActive));
+            OnPropertyChanged(nameof(IsPendingDiscoveryChipActive));
+            OnPropertyChanged(nameof(IsUnansweredQuote48hChipActive));
+            OnPropertyChanged(nameof(IsRiskChipActive));
+        }
 
         private int _countAssignedToMe;
         public int CountAssignedToMe { get => _countAssignedToMe; set => SetProperty(ref _countAssignedToMe, value); }
@@ -227,7 +400,157 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _searchText, value))
                 {
-                    LoadInteractionsAsync().SafeFireAndForget("CustomerInteractionsViewModel.SearchChanged");
+                    OnPropertyChanged(nameof(HasSearchText));
+                    OnPropertyChanged(nameof(HasActiveFilters));
+                    _searchDebouncer.TriggerAsync(async _ => await LoadInteractionsAsync())
+                        .SafeFireAndForget("CustomerInteractionsViewModel.SearchDebounced");
+                }
+            }
+        }
+
+        public bool HasSearchText => !string.IsNullOrWhiteSpace(SearchText);
+        public bool HasActiveFilters =>
+            !string.IsNullOrWhiteSpace(SearchText) ||
+            !string.IsNullOrEmpty(ActiveKpiFilter) ||
+            SelectedCalendarDate.HasValue ||
+            ActiveFolder != InteractionFolder.All;
+
+        public string ActiveDrawerCategory
+        {
+            get => _activeDrawerCategory;
+            set
+            {
+                if (SetProperty(ref _activeDrawerCategory, value))
+                {
+                    OnPropertyChanged(nameof(IsDrawerCatPrice));
+                    OnPropertyChanged(nameof(IsDrawerCatDiscovery));
+                    OnPropertyChanged(nameof(IsDrawerCatService));
+                    OnPropertyChanged(nameof(IsDrawerCatManager));
+                    OnPropertyChanged(nameof(IsDrawerCatComplaint));
+                    OnPropertyChanged(nameof(IsDrawerCatCallBack));
+                }
+            }
+        }
+
+        public string ActiveDrawerFollowUpOption
+        {
+            get => _activeDrawerFollowUpOption;
+            set
+            {
+                if (SetProperty(ref _activeDrawerFollowUpOption, value))
+                {
+                    OnPropertyChanged(nameof(IsDrawerFollow30m));
+                    OnPropertyChanged(nameof(IsDrawerFollow2h));
+                    OnPropertyChanged(nameof(IsDrawerFollowTomorrow));
+                    OnPropertyChanged(nameof(IsDrawerFollowIn2Days));
+                }
+            }
+        }
+
+        public bool IsDrawerDirInbound => DrawerDirection == InteractionDirection.InboundRequest;
+        public bool IsDrawerDirOutbound => DrawerDirection == InteractionDirection.OutboundInfoRequest;
+        public bool IsDrawerDirInternal => DrawerDirection == InteractionDirection.InternalNote;
+
+        public bool IsDrawerCatPrice => ActiveDrawerCategory == "Fiyat";
+        public bool IsDrawerCatDiscovery => ActiveDrawerCategory == "Keşif";
+        public bool IsDrawerCatService => ActiveDrawerCategory == "Servis";
+        public bool IsDrawerCatManager => ActiveDrawerCategory == "Yönetici" || ActiveDrawerCategory == "Patron";
+        public bool IsDrawerCatComplaint => ActiveDrawerCategory == "Şikâyet";
+        public bool IsDrawerCatCallBack => ActiveDrawerCategory == "Geri Ara";
+
+        public bool IsDrawerPriorityNormal => DrawerPriority == InteractionPriority.Normal || DrawerPriority == InteractionPriority.Low;
+        public bool IsDrawerPriorityHigh => DrawerPriority == InteractionPriority.High;
+        public bool IsDrawerPriorityCritical => DrawerPriority == InteractionPriority.Critical;
+
+        public bool IsDrawerBallUs => DrawerBallInCourt == BallInCourtStatus.Us;
+        public bool IsDrawerBallCustomer => DrawerBallInCourt == BallInCourtStatus.Customer;
+        public bool IsDrawerBallManager => DrawerBallInCourt == BallInCourtStatus.Manager;
+
+        public bool IsDrawerFollow30m => ActiveDrawerFollowUpOption == "+30dk";
+        public bool IsDrawerFollow2h => ActiveDrawerFollowUpOption == "+2saat";
+        public bool IsDrawerFollowTomorrow => ActiveDrawerFollowUpOption == "Yarın 09:30";
+        public bool IsDrawerFollowIn2Days => ActiveDrawerFollowUpOption == "2 Gün Sonra";
+
+        public UserListItemDto? DrawerAssignedUser
+        {
+            get => _drawerAssignedUser;
+            set => SetProperty(ref _drawerAssignedUser, value);
+        }
+
+        public string DrawerFollowUpPreview => DrawerFollowUpDate.HasValue
+            ? $"Takip: {DrawerFollowUpDate.Value.ToLocalTime():dd.MM.yyyy HH:mm}"
+            : "Takip tarihi seçilmedi";
+
+        [RelayCommand]
+        public void ClearSearch()
+        {
+            SearchText = string.Empty;
+        }
+
+        [RelayCommand]
+        public async Task ClearAllFiltersAsync()
+        {
+            _searchText = string.Empty;
+            _activeKpiFilter = string.Empty;
+            _selectedCalendarDate = null;
+            if (_selectedCalendarDay != null) { _selectedCalendarDay.IsSelected = false; _selectedCalendarDay = null; }
+            foreach (var wd in WeekStripDays) wd.IsSelected = false;
+            _activeFolder = InteractionFolder.All;
+            OnPropertyChanged(nameof(SearchText));
+            OnPropertyChanged(nameof(HasSearchText));
+            NotifyFolderAndFilterFlags();
+            await LoadInteractionsAsync();
+        }
+
+        public int TodayCallCount { get => _todayCallCount; set => SetProperty(ref _todayCallCount, value); }
+        public int PendingDiscoveryCount { get => _pendingDiscoveryCount; set => SetProperty(ref _pendingDiscoveryCount, value); }
+        public int UnansweredQuote48hCount { get => _unansweredQuote48hCount; set => SetProperty(ref _unansweredQuote48hCount, value); }
+        public int RiskCount { get => _riskCount; set => SetProperty(ref _riskCount, value); }
+
+        public string ActiveKpiFilter
+        {
+            get => _activeKpiFilter;
+            set
+            {
+                if (SetProperty(ref _activeKpiFilter, value))
+                {
+                    NotifyFolderAndFilterFlags();
+                }
+            }
+        }
+
+        public bool IsCriticalChipActive => ActiveKpiFilter == "CriticalPriority";
+        public bool IsBlockedChipActive => ActiveKpiFilter == "Blocked";
+        public bool IsTodayCallChipActive => ActiveKpiFilter == "TodayCall";
+        public bool IsPendingDiscoveryChipActive => ActiveKpiFilter == "PendingDiscovery";
+        public bool IsUnansweredQuote48hChipActive => ActiveKpiFilter == "UnansweredQuote48h";
+        public bool IsRiskChipActive => ActiveKpiFilter == "Risk";
+
+        public bool IsInspectorOpen
+        {
+            get => _isInspectorOpen;
+            set => SetProperty(ref _isInspectorOpen, value);
+        }
+
+        public string InspectorTitle => SelectedInteraction?.CallerName ?? "Vaka Özeti";
+        public string InspectorSubtitle => SelectedInteraction != null
+            ? $"{SelectedInteraction.InteractionNumber} • {SelectedInteraction.CallerPhone}"
+            : string.Empty;
+
+        public string SelectedCustomerAddress
+        {
+            get => _selectedCustomerAddress;
+            set => SetProperty(ref _selectedCustomerAddress, value);
+        }
+
+        public string QuickTimelineNote
+        {
+            get => _quickTimelineNote;
+            set
+            {
+                if (SetProperty(ref _quickTimelineNote, value))
+                {
+                    AddTimelineNoteCommand.NotifyCanExecuteChanged();
                 }
             }
         }
@@ -240,21 +563,189 @@ namespace KamatekCrm.ViewModels
                 if (SetProperty(ref _selectedInteraction, value))
                 {
                     OnPropertyChanged(nameof(HasSelectedInteraction));
+                    OnPropertyChanged(nameof(InspectorTitle));
+                    OnPropertyChanged(nameof(InspectorSubtitle));
+                    OnPropertyChanged(nameof(IsSelectedBallUs));
+                    OnPropertyChanged(nameof(IsSelectedBallCustomer));
+                    OnPropertyChanged(nameof(IsSelectedBallManager));
+                    IsInspectorOpen = value != null;
                     CompleteInteractionCommand.NotifyCanExecuteChanged();
                     ConvertToQuoteCommand.NotifyCanExecuteChanged();
                     ConvertToServiceJobCommand.NotifyCanExecuteChanged();
                     ConvertToFaultTicketCommand.NotifyCanExecuteChanged();
+                    AddTimelineNoteCommand.NotifyCanExecuteChanged();
+                    MarkAsBlockedCommand.NotifyCanExecuteChanged();
+                    LinkToExistingJobCommand.NotifyCanExecuteChanged();
+                    QuickSetReminderCommand.NotifyCanExecuteChanged();
+                    EscalateToManagerCommand.NotifyCanExecuteChanged();
+                    ToggleEscalationPopoverCommand.NotifyCanExecuteChanged();
+                    ToggleClosurePopoverCommand.NotifyCanExecuteChanged();
+                    ToggleConvertMenuCommand.NotifyCanExecuteChanged();
+                    ToggleOutcomePopoverCommand.NotifyCanExecuteChanged();
+                    ToggleSnoozePopoverCommand.NotifyCanExecuteChanged();
+                    CopyCallerPhoneCommand.NotifyCanExecuteChanged();
+                    ApplyCallOutcomeCommand.NotifyCanExecuteChanged();
+                    IsEscalationPopoverOpen = false;
+                    IsClosurePopoverOpen = false;
+                    IsConvertMenuOpen = false;
+                    IsOutcomePopoverOpen = false;
+                    IsSnoozePopoverOpen = false;
                     PopulateRightPanel();
+                    if (IsCustomerMemoryOpen)
+                    {
+                        RefreshCustomerMemoryAsync(value).SafeFireAndForget("CustomerInteractions.RefreshCustomerMemory");
+                    }
                 }
             }
         }
 
         public bool HasSelectedInteraction => SelectedInteraction != null;
+        public bool IsSelectedBallUs => SelectedInteraction?.BallInCourt == BallInCourtStatus.Us;
+        public bool IsSelectedBallCustomer => SelectedInteraction?.BallInCourt == BallInCourtStatus.Customer;
+        public bool IsSelectedBallManager => SelectedInteraction?.BallInCourt == BallInCourtStatus.Manager;
+
+        private bool _isEscalationPopoverOpen;
+        public bool IsEscalationPopoverOpen
+        {
+            get => _isEscalationPopoverOpen;
+            set => SetProperty(ref _isEscalationPopoverOpen, value);
+        }
+
+        private bool _isClosurePopoverOpen;
+        public bool IsClosurePopoverOpen
+        {
+            get => _isClosurePopoverOpen;
+            set => SetProperty(ref _isClosurePopoverOpen, value);
+        }
+
+        private bool _isConvertMenuOpen;
+        public bool IsConvertMenuOpen
+        {
+            get => _isConvertMenuOpen;
+            set => SetProperty(ref _isConvertMenuOpen, value);
+        }
+
+        private bool _isOutcomePopoverOpen;
+        public bool IsOutcomePopoverOpen
+        {
+            get => _isOutcomePopoverOpen;
+            set => SetProperty(ref _isOutcomePopoverOpen, value);
+        }
+
+        private bool _isSnoozePopoverOpen;
+        public bool IsSnoozePopoverOpen
+        {
+            get => _isSnoozePopoverOpen;
+            set => SetProperty(ref _isSnoozePopoverOpen, value);
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunSelectedCaseAction))]
+        public void ToggleConvertMenu()
+        {
+            IsEscalationPopoverOpen = false;
+            IsClosurePopoverOpen = false;
+            IsConvertMenuOpen = !IsConvertMenuOpen;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanActOnSelected))]
+        public void ToggleOutcomePopover()
+        {
+            IsSnoozePopoverOpen = false;
+            IsOutcomePopoverOpen = !IsOutcomePopoverOpen;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanActOnSelected))]
+        public void ToggleSnoozePopover()
+        {
+            IsOutcomePopoverOpen = false;
+            IsSnoozePopoverOpen = !IsSnoozePopoverOpen;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunSelectedCaseAction))]
+        public void CopyCallerPhone()
+        {
+            if (SelectedInteraction == null || string.IsNullOrWhiteSpace(SelectedInteraction.CallerPhone) || SelectedInteraction.CallerPhone == "-")
+                return;
+            try
+            {
+                Clipboard.SetText(SelectedInteraction.CallerPhone);
+                _toastService.ShowInfo($"Telefon panoya kopyalandı: {SelectedInteraction.CallerPhone}");
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Telefon kopyalanamadı.");
+            }
+        }
+
+        [RelayCommand]
+        public void SelectNextInteraction()
+        {
+            if (Interactions.Count == 0) return;
+            if (SelectedInteraction == null)
+            {
+                SelectedInteraction = Interactions[0];
+                return;
+            }
+            var idx = Interactions.IndexOf(SelectedInteraction);
+            if (idx >= 0 && idx + 1 < Interactions.Count)
+                SelectedInteraction = Interactions[idx + 1];
+        }
+
+        [RelayCommand]
+        public void SelectPreviousInteraction()
+        {
+            if (Interactions.Count == 0) return;
+            if (SelectedInteraction == null)
+            {
+                SelectedInteraction = Interactions[0];
+                return;
+            }
+            var idx = Interactions.IndexOf(SelectedInteraction);
+            if (idx > 0)
+                SelectedInteraction = Interactions[idx - 1];
+        }
+
+        [RelayCommand]
+        public async Task OpenExistingCallerCaseAsync()
+        {
+            var existingId = DrawerCallerContext?.LatestOpenInteractionId;
+            if (!existingId.HasValue || existingId.Value <= 0) return;
+
+            CloseDrawer();
+            var inList = Interactions.FirstOrDefault(x => x.Id == existingId.Value);
+            if (inList != null)
+            {
+                SelectedInteraction = inList;
+                return;
+            }
+
+            try
+            {
+                var fetched = await _readService.GetByIdAsync(existingId.Value);
+                if (fetched.IsSuccess && fetched.Value != null)
+                {
+                    SelectedInteraction = fetched.Value;
+                }
+            }
+            catch (Exception ex)
+            {
+                ReportInteractionException(ex, "Mevcut vaka açılamadı.");
+            }
+        }
 
         public UserListItemDto? SelectedAssignedUser
         {
             get => _selectedAssignedUser;
-            set => SetProperty(ref _selectedAssignedUser, value);
+            set
+            {
+                if (SetProperty(ref _selectedAssignedUser, value))
+                {
+                    if (!_suppressAssignedUserSync && value != null && SelectedInteraction != null && SelectedInteraction.AssignedUserId != value.Id)
+                    {
+                        ReassignUserAsync(value).SafeFireAndForget("CustomerInteractionsViewModel.ReassignSelectedUser");
+                    }
+                }
+            }
         }
 
         // Mini Calendar properties
@@ -276,7 +767,15 @@ namespace KamatekCrm.ViewModels
         public InteractionDirection DrawerDirection
         {
             get => _drawerDirection;
-            set => SetProperty(ref _drawerDirection, value);
+            set
+            {
+                if (SetProperty(ref _drawerDirection, value))
+                {
+                    OnPropertyChanged(nameof(IsDrawerDirInbound));
+                    OnPropertyChanged(nameof(IsDrawerDirOutbound));
+                    OnPropertyChanged(nameof(IsDrawerDirInternal));
+                }
+            }
         }
 
         public InteractionRequestType DrawerRequestType
@@ -288,13 +787,29 @@ namespace KamatekCrm.ViewModels
         public InteractionPriority DrawerPriority
         {
             get => _drawerPriority;
-            set => SetProperty(ref _drawerPriority, value);
+            set
+            {
+                if (SetProperty(ref _drawerPriority, value))
+                {
+                    OnPropertyChanged(nameof(IsDrawerPriorityNormal));
+                    OnPropertyChanged(nameof(IsDrawerPriorityHigh));
+                    OnPropertyChanged(nameof(IsDrawerPriorityCritical));
+                }
+            }
         }
 
         public BallInCourtStatus DrawerBallInCourt
         {
             get => _drawerBallInCourt;
-            set => SetProperty(ref _drawerBallInCourt, value);
+            set
+            {
+                if (SetProperty(ref _drawerBallInCourt, value))
+                {
+                    OnPropertyChanged(nameof(IsDrawerBallUs));
+                    OnPropertyChanged(nameof(IsDrawerBallCustomer));
+                    OnPropertyChanged(nameof(IsDrawerBallManager));
+                }
+            }
         }
 
         public string DrawerCallerPhone
@@ -400,7 +915,10 @@ namespace KamatekCrm.ViewModels
             ILoadingService loadingService,
             IServiceProvider serviceProvider,
             IAuthService authService,
-            IUserAppService userAppService)
+            IUserAppService userAppService,
+            IActivityTimelineService? timelineService = null,
+            ISmartAlertEngine? alertEngine = null,
+            ISavedViewService? savedViewService = null)
         {
             _readService = readService;
             _commandService = commandService;
@@ -409,6 +927,9 @@ namespace KamatekCrm.ViewModels
             _serviceProvider = serviceProvider;
             _authService = authService;
             _userAppService = userAppService;
+            _timelineService = timelineService;
+            _alertEngine = alertEngine;
+            _savedViewService = savedViewService;
 
             EventAggregator.Instance.Subscribe<CustomerInteractionChangedEvent>(OnInteractionChanged);
 
@@ -420,6 +941,7 @@ namespace KamatekCrm.ViewModels
             await LoadUsersAsync();
             BuildCalendarMonth();
             await LoadCalendarCountsAsync();
+            await LoadSavedViewsAsync();
             await LoadInteractionsAsync();
         }
 
@@ -517,6 +1039,30 @@ namespace KamatekCrm.ViewModels
             }
 
             OnPropertyChanged(nameof(CalendarMonthTitle));
+            BuildWeekStrip();
+        }
+
+        private void BuildWeekStrip()
+        {
+            WeekStripDays.Clear();
+            var localToday = DateTime.Today;
+            int dow = (int)localToday.DayOfWeek;
+            if (dow == 0) dow = 7;
+            var monday = localToday.AddDays(-(dow - 1));
+            for (int i = 0; i < 7; i++)
+            {
+                var d = monday.AddDays(i);
+                var matched = CalendarDays.FirstOrDefault(c => c.Date.Date == d.Date);
+                WeekStripDays.Add(new CalendarDayItemViewModel
+                {
+                    Date = d,
+                    IsCurrentMonth = true,
+                    IsToday = d.Date == localToday,
+                    IsSelected = SelectedCalendarDate.HasValue && SelectedCalendarDate.Value.Date == d.Date,
+                    InteractionCount = matched?.InteractionCount ?? 0,
+                    OverdueCount = matched?.OverdueCount ?? 0
+                });
+            }
         }
 
         [RelayCommand]
@@ -538,9 +1084,11 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private async Task ResetToTodayAsync()
         {
-            _currentCalendarMonth = DateTime.UtcNow;
-            _selectedCalendarDate = DateTime.UtcNow.Date;
+            _currentCalendarMonth = DateTime.Today;
+            _selectedCalendarDate = DateTime.Today;
+            _activeKpiFilter = string.Empty;
             BuildCalendarMonth();
+            NotifyFolderAndFilterFlags();
             await LoadCalendarCountsAsync();
             await LoadInteractionsAsync();
         }
@@ -549,14 +1097,23 @@ namespace KamatekCrm.ViewModels
         private async Task SelectCalendarDayAsync(CalendarDayItemViewModel? day)
         {
             if (day == null) return;
-            if (_selectedCalendarDay != null)
+            if (SelectedCalendarDate.HasValue && SelectedCalendarDate.Value.Date == day.Date.Date)
             {
-                _selectedCalendarDay.IsSelected = false;
+                _selectedCalendarDate = null;
+                if (_selectedCalendarDay != null) { _selectedCalendarDay.IsSelected = false; _selectedCalendarDay = null; }
+                foreach (var wd in WeekStripDays) wd.IsSelected = false;
+                foreach (var cd in CalendarDays) cd.IsSelected = false;
             }
-            _selectedCalendarDay = day;
-            day.IsSelected = true;
-            SelectedCalendarDate = day.Date;
-
+            else
+            {
+                _activeKpiFilter = string.Empty;
+                foreach (var wd in WeekStripDays) wd.IsSelected = (wd.Date.Date == day.Date.Date);
+                foreach (var cd in CalendarDays) cd.IsSelected = (cd.Date.Date == day.Date.Date);
+                _selectedCalendarDay = day;
+                day.IsSelected = true;
+                _selectedCalendarDate = day.Date.Date;
+            }
+            NotifyFolderAndFilterFlags();
             await LoadInteractionsAsync();
         }
 
@@ -581,6 +1138,19 @@ namespace KamatekCrm.ViewModels
                             dayItem.OverdueCount = 0;
                         }
                     }
+                    foreach (var wItem in WeekStripDays)
+                    {
+                        if (lookup.TryGetValue(wItem.Date.Date, out var wSum))
+                        {
+                            wItem.InteractionCount = wSum.TotalCount;
+                            wItem.OverdueCount = wSum.OverdueCount;
+                        }
+                        else
+                        {
+                            wItem.InteractionCount = 0;
+                            wItem.OverdueCount = 0;
+                        }
+                    }
                 }
             }
             catch (Exception ex)
@@ -602,25 +1172,51 @@ namespace KamatekCrm.ViewModels
                     PageSize = 250
                 };
 
-                // Eğer takvimden gün seçilmişse o günü filtrele
-                if (SelectedCalendarDate.HasValue)
+                // Eğer tamamlayıcı hızlı KPI çipi aktifse filtreyi uygula
+                if (!string.IsNullOrEmpty(ActiveKpiFilter))
                 {
-                    var d = SelectedCalendarDate.Value.Date;
-                    filter.FollowUpStartDate = d;
-                    filter.FollowUpEndDate = d.AddDays(1).AddTicks(-1);
+                    var localToday = DateTime.Today;
+                    switch (ActiveKpiFilter)
+                    {
+                        case "CriticalPriority":
+                            filter.Priority = InteractionPriority.Critical;
+                            break;
+                        case "Blocked":
+                            break;
+                        case "TodayCall":
+                            filter.FollowUpEndDate = localToday.AddDays(1).AddTicks(-1).ToUniversalTime();
+                            break;
+                        case "PendingDiscovery":
+                            filter.RequestType = InteractionRequestType.Discovery;
+                            break;
+                        case "UnansweredQuote48h":
+                            filter.RequestType = InteractionRequestType.PriceQuote;
+                            break;
+                        case "Risk":
+                            filter.IsOverdueOnly = true;
+                            break;
+                    }
+                }
+                // Eğer takvimden gün seçilmişse o günü filtrele
+                else if (SelectedCalendarDate.HasValue)
+                {
+                    var d = DateTime.SpecifyKind(SelectedCalendarDate.Value.Date, DateTimeKind.Local);
+                    filter.FollowUpStartDate = d.ToUniversalTime();
+                    filter.FollowUpEndDate = d.AddDays(1).AddTicks(-1).ToUniversalTime();
                 }
                 else
                 {
-                    var todayUtc = DateTime.UtcNow.Date;
                     switch (ActiveFolder)
                     {
                         case InteractionFolder.Today:
-                            filter.FollowUpStartDate = todayUtc;
-                            filter.FollowUpEndDate = todayUtc.AddDays(1).AddTicks(-1);
-                            filter.Status = InteractionStatus.New;
+                            var localToday = DateTime.Today;
+                            filter.FollowUpStartDate = localToday.ToUniversalTime();
+                            filter.FollowUpEndDate = localToday.AddDays(1).AddTicks(-1).ToUniversalTime();
                             break;
                         case InteractionFolder.Overdue:
                             filter.IsOverdueOnly = true;
+                            break;
+                        case InteractionFolder.Blocked:
                             break;
                         case InteractionFolder.BallInCourtUs:
                             filter.BallInCourt = BallInCourtStatus.Us;
@@ -642,22 +1238,50 @@ namespace KamatekCrm.ViewModels
                     }
                 }
 
+                var previouslySelectedId = SelectedInteraction?.Id;
                 var res = await _readService.FilterAsync(filter);
                 Interactions.Clear();
                 if (res.IsSuccess && res.Value != null)
                 {
-                    foreach (var item in res.Value.Items)
+                    IEnumerable<CustomerInteractionDto> rows = res.Value.Items;
+                    if (ActiveKpiFilter == "UnansweredQuote48h")
+                    {
+                        var cutoff = DateTime.UtcNow.AddHours(-48);
+                        rows = rows.Where(x => x.CreatedDate <= cutoff &&
+                                               x.Status != InteractionStatus.Completed &&
+                                               x.Status != InteractionStatus.Cancelled);
+                    }
+                    else if (ActiveKpiFilter == "Blocked" || (string.IsNullOrEmpty(ActiveKpiFilter) && !SelectedCalendarDate.HasValue && ActiveFolder == InteractionFolder.Blocked))
+                    {
+                        rows = rows.Where(x => x.IsBlocked);
+                    }
+                    else if (ActiveKpiFilter == "CriticalPriority" || ActiveKpiFilter == "TodayCall" || ActiveKpiFilter == "PendingDiscovery")
+                    {
+                        rows = rows.Where(x => x.Status != InteractionStatus.Completed &&
+                                               x.Status != InteractionStatus.Cancelled);
+                    }
+
+                    rows = SelectedSortMode switch
+                    {
+                        "En Yeni" => rows.OrderByDescending(x => x.CreatedDate),
+                        "Takip Saati" => rows.OrderBy(x => x.FollowUpDate ?? DateTime.MaxValue).ThenByDescending(x => x.PriorityScore),
+                        _ => rows.OrderByDescending(x => x.IsOverdue).ThenByDescending(x => x.PriorityScore).ThenBy(x => x.FollowUpDate ?? DateTime.MaxValue)
+                    };
+
+                    foreach (var item in rows)
                     {
                         Interactions.Add(item);
                     }
                 }
+                OnPropertyChanged(nameof(HasInteractions));
+                OnPropertyChanged(nameof(StreamCountText));
+                OnPropertyChanged(nameof(StreamTitle));
 
                 await RefreshSmartFolderCountsAsync();
 
-                if (SelectedInteraction != null)
+                if (previouslySelectedId.HasValue)
                 {
-                    var stillExists = Interactions.FirstOrDefault(x => x.Id == SelectedInteraction.Id);
-                    SelectedInteraction = stillExists;
+                    SelectedInteraction = Interactions.FirstOrDefault(x => x.Id == previouslySelectedId.Value);
                 }
             }
             catch (Exception ex)
@@ -679,17 +1303,31 @@ namespace KamatekCrm.ViewModels
                 if (allRes.IsSuccess && allRes.Value != null)
                 {
                     var items = allRes.Value.Items;
-                    var todayUtc = DateTime.UtcNow.Date;
+                    var localTodayStartUtc = DateTime.Today.ToUniversalTime();
+                    var localTodayEndUtc = DateTime.Today.AddDays(1).AddTicks(-1).ToUniversalTime();
                     var currentUserId = _authService.CurrentUser?.Id;
 
                     CountAll = items.Count;
                     CountCompleted = items.Count(x => x.Status == InteractionStatus.Completed);
-                    CountOverdue = items.Count(x => x.IsOverdue && x.Status != InteractionStatus.Completed);
-                    CountToday = items.Count(x => x.FollowUpDate.HasValue && x.FollowUpDate.Value.Date == todayUtc && x.Status != InteractionStatus.Completed);
-                    CountBallInCourtUs = items.Count(x => x.BallInCourt == BallInCourtStatus.Us && x.Status != InteractionStatus.Completed);
-                    CountBallInCourtCustomer = items.Count(x => x.BallInCourt == BallInCourtStatus.Customer && x.Status != InteractionStatus.Completed);
-                    CountBallInCourtManager = items.Count(x => x.BallInCourt == BallInCourtStatus.Manager && x.Status != InteractionStatus.Completed);
-                    CountAssignedToMe = items.Count(x => currentUserId.HasValue && x.AssignedUserId == currentUserId && x.Status != InteractionStatus.Completed);
+                    CountOverdue = items.Count(x => x.IsOverdue && x.Status != InteractionStatus.Completed && x.Status != InteractionStatus.Cancelled);
+                    CountBlocked = items.Count(x => x.IsBlocked);
+                    CountToday = items.Count(x => x.FollowUpDate.HasValue && x.FollowUpDate.Value >= localTodayStartUtc && x.FollowUpDate.Value <= localTodayEndUtc && x.Status != InteractionStatus.Completed && x.Status != InteractionStatus.Cancelled);
+                    CountBallInCourtUs = items.Count(x => x.BallInCourt == BallInCourtStatus.Us && x.Status != InteractionStatus.Completed && x.Status != InteractionStatus.Cancelled);
+                    CountBallInCourtCustomer = items.Count(x => x.BallInCourt == BallInCourtStatus.Customer && x.Status != InteractionStatus.Completed && x.Status != InteractionStatus.Cancelled);
+                    CountBallInCourtManager = items.Count(x => x.BallInCourt == BallInCourtStatus.Manager && x.Status != InteractionStatus.Completed && x.Status != InteractionStatus.Cancelled);
+                    CountAssignedToMe = items.Count(x => currentUserId.HasValue && x.AssignedUserId == currentUserId && x.Status != InteractionStatus.Completed && x.Status != InteractionStatus.Cancelled);
+
+                    var openItems = items.Where(x => x.Status != InteractionStatus.Completed && x.Status != InteractionStatus.Cancelled).ToList();
+                    var cutoff48h = DateTime.UtcNow.AddHours(-48);
+                    CriticalPriorityCount = openItems.Count(x => x.Priority == InteractionPriority.Critical);
+                    TodayCallCount = openItems.Count(x => x.FollowUpDate.HasValue && x.FollowUpDate.Value <= localTodayEndUtc);
+                    PendingDiscoveryCount = openItems.Count(x => x.RequestType == InteractionRequestType.Discovery);
+                    UnansweredQuote48hCount = openItems.Count(x => x.RequestType == InteractionRequestType.PriceQuote && x.CreatedDate <= cutoff48h);
+                    RiskCount = openItems.Count(x => x.IsOverdue || x.Priority == InteractionPriority.Critical || x.Priority == InteractionPriority.High);
+
+                    OnPropertyChanged(nameof(QueueHealthProgressSegments));
+                    OnPropertyChanged(nameof(TodayAppointmentsCount));
+                    OnPropertyChanged(nameof(PendingApprovalCount));
                 }
             }
             catch (Exception ex)
@@ -708,11 +1346,16 @@ namespace KamatekCrm.ViewModels
             DrawerRequestType = InteractionRequestType.PriceQuote;
             DrawerPriority = InteractionPriority.Normal;
             DrawerBallInCourt = BallInCourtStatus.Us;
+            ActiveDrawerCategory = "Fiyat";
+            ActiveDrawerFollowUpOption = "+30dk";
+            DrawerAssignedUser = Users.FirstOrDefault(u => u.Id == _authService.CurrentUser?.Id) ?? Users.FirstOrDefault();
             DrawerCallerPhone = string.Empty;
             DrawerCallerName = string.Empty;
             DrawerSubject = string.Empty;
             DrawerNotes = string.Empty;
+            DrawerValidationError = string.Empty;
             DrawerFollowUpDate = DateTime.UtcNow.AddMinutes(30);
+            OnPropertyChanged(nameof(DrawerFollowUpPreview));
             DrawerSelectedCustomerId = null;
             DrawerSelectedCustomerName = null;
             DrawerCallerContext = null;
@@ -730,6 +1373,7 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         public void SetDrawerCategory(string category)
         {
+            ActiveDrawerCategory = category;
             switch (category)
             {
                 case "Fiyat":
@@ -744,6 +1388,7 @@ namespace KamatekCrm.ViewModels
                     DrawerRequestType = InteractionRequestType.ServiceStatus;
                     DrawerPriority = InteractionPriority.High;
                     break;
+                case "Yönetici":
                 case "Patron":
                     DrawerRequestType = InteractionRequestType.ManagerAgenda;
                     DrawerPriority = InteractionPriority.Critical;
@@ -757,13 +1402,34 @@ namespace KamatekCrm.ViewModels
                     DrawerRequestType = InteractionRequestType.CallBack;
                     DrawerPriority = InteractionPriority.Normal;
                     DrawerFollowUpDate = DateTime.UtcNow.AddHours(2);
+                    ActiveDrawerFollowUpOption = "+2saat";
+                    OnPropertyChanged(nameof(DrawerFollowUpPreview));
                     break;
+            }
+        }
+
+        [RelayCommand]
+        public void SetDrawerBallInCourt(string? statusKey)
+        {
+            if (Enum.TryParse<BallInCourtStatus>(statusKey, ignoreCase: true, out var parsed))
+            {
+                DrawerBallInCourt = parsed;
+            }
+        }
+
+        [RelayCommand]
+        public void SetDrawerPriority(string? priorityKey)
+        {
+            if (Enum.TryParse<InteractionPriority>(priorityKey, ignoreCase: true, out var parsed))
+            {
+                DrawerPriority = parsed;
             }
         }
 
         [RelayCommand]
         public void SetDrawerFollowUp(string option)
         {
+            ActiveDrawerFollowUpOption = option;
             var now = DateTime.UtcNow;
             switch (option)
             {
@@ -774,14 +1440,15 @@ namespace KamatekCrm.ViewModels
                     DrawerFollowUpDate = now.AddHours(2);
                     break;
                 case "Yarın 09:30":
-                    var tomorrow = now.AddDays(1);
-                    DrawerFollowUpDate = new DateTime(tomorrow.Year, tomorrow.Month, tomorrow.Day, 6, 30, 0, DateTimeKind.Utc); // 09:30 TSİ = 06:30 UTC
+                    var tomorrow = DateTime.Today.AddDays(1);
+                    DrawerFollowUpDate = new DateTime(tomorrow.Year, tomorrow.Month, tomorrow.Day, 9, 30, 0, DateTimeKind.Local).ToUniversalTime();
                     break;
                 case "2 Gün Sonra":
-                    var in2Days = now.AddDays(2);
-                    DrawerFollowUpDate = new DateTime(in2Days.Year, in2Days.Month, in2Days.Day, 6, 30, 0, DateTimeKind.Utc);
+                    var in2Days = DateTime.Today.AddDays(2);
+                    DrawerFollowUpDate = new DateTime(in2Days.Year, in2Days.Month, in2Days.Day, 9, 30, 0, DateTimeKind.Local).ToUniversalTime();
                     break;
             }
+            OnPropertyChanged(nameof(DrawerFollowUpPreview));
         }
 
         [RelayCommand]
@@ -862,64 +1529,151 @@ namespace KamatekCrm.ViewModels
             }, TaskScheduler.Default);
         }
 
+        public string DrawerValidationError
+        {
+            get => _drawerValidationError;
+            set
+            {
+                if (SetProperty(ref _drawerValidationError, value))
+                {
+                    OnPropertyChanged(nameof(HasDrawerValidationError));
+                }
+            }
+        }
+
+        public bool HasDrawerValidationError => !string.IsNullOrWhiteSpace(DrawerValidationError);
+
         [RelayCommand]
+        private void SetDrawerDirection(string? directionKey)
+        {
+            if (Enum.TryParse<InteractionDirection>(directionKey, ignoreCase: true, out var parsed))
+            {
+                DrawerDirection = parsed;
+            }
+        }
+
+        [RelayCommand]
+        private void HandleEscape()
+        {
+            if (IsDrawerOpen)
+            {
+                CloseDrawer();
+            }
+            else if (IsInspectorOpen)
+            {
+                CloseInspector();
+            }
+        }
+
+        private bool CanSaveDrawerRecord() => !_isSavingDrawer;
+
+        [RelayCommand(CanExecute = nameof(CanSaveDrawerRecord))]
         public async Task SaveDrawerRecordAsync()
         {
+            if (_isSavingDrawer) return;
+            DrawerValidationError = string.Empty;
+
             if (string.IsNullOrWhiteSpace(DrawerCallerPhone) && string.IsNullOrWhiteSpace(DrawerCallerName))
             {
-                _toastService.ShowWarning("Lütfen en azından bir telefon numarası veya arayan adı giriniz.", "Eksik Bilgi");
+                DrawerValidationError = "Lütfen en azından bir telefon numarası veya arayan adı giriniz.";
+                _toastService.ShowWarning(DrawerValidationError, "Eksik Bilgi");
                 return;
             }
 
+            _isSavingDrawer = true;
+            SaveDrawerRecordCommand.NotifyCanExecuteChanged();
             _loadingService.Show();
             try
             {
+                var callerName = string.IsNullOrWhiteSpace(DrawerCallerName) ? "Bilinmeyen Arayan" : DrawerCallerName.Trim();
+                var callerPhone = string.IsNullOrWhiteSpace(DrawerCallerPhone) ? "-" : DrawerCallerPhone.Trim();
+                var subject = string.IsNullOrWhiteSpace(DrawerSubject) ? $"{DrawerRequestType} Talebi" : DrawerSubject.Trim();
+                var notes = DrawerNotes?.Trim() ?? string.Empty;
+                var summary = string.IsNullOrWhiteSpace(notes) ? subject : notes;
+
+                DateTime? followUpUtc = null;
+                if (DrawerFollowUpDate.HasValue)
+                {
+                    var d = DrawerFollowUpDate.Value;
+                    followUpUtc = d.Kind switch
+                    {
+                        DateTimeKind.Utc => d,
+                        DateTimeKind.Local => d.ToUniversalTime(),
+                        _ => DateTime.SpecifyKind(d, DateTimeKind.Local).ToUniversalTime()
+                    };
+                }
+
                 var dto = new CreateCustomerInteractionDto
                 {
+                    IdempotencyKey = Guid.NewGuid(),
                     Direction = DrawerDirection,
                     BallInCourt = DrawerBallInCourt,
                     RequestType = DrawerRequestType,
                     Priority = DrawerPriority,
                     Channel = InteractionChannel.Phone,
-                    CallerPhone = DrawerCallerPhone?.Trim() ?? string.Empty,
-                    CallerName = DrawerCallerName?.Trim() ?? "Bilinmeyen Arayan",
-                    Subject = string.IsNullOrWhiteSpace(DrawerSubject) ? $"{DrawerRequestType} Talebi" : DrawerSubject.Trim(),
-                    Summary = DrawerNotes?.Trim() ?? string.Empty,
-                    DetailedNotes = DrawerNotes?.Trim() ?? string.Empty,
+                    CallerPhone = callerPhone,
+                    CallerName = callerName,
+                    Subject = subject,
+                    Summary = summary,
+                    DetailedNotes = notes,
                     CustomerId = DrawerSelectedCustomerId,
-                    RequiresFollowUp = DrawerFollowUpDate.HasValue,
-                    FollowUpDate = DrawerFollowUpDate,
+                    RequiresFollowUp = followUpUtc.HasValue,
+                    FollowUpDate = followUpUtc,
                     RequiresManagerAttention = DrawerBallInCourt == BallInCourtStatus.Manager,
-                    AssignedUserId = _authService.CurrentUser?.Id
+                    AssignedToUserId = DrawerAssignedUser?.Id ?? _authService.CurrentUser?.Id,
+                    AssignedToUsername = DrawerAssignedUser?.AdSoyad ?? _authService.CurrentUser?.AdSoyad,
+                    InitialChecklist = DrawerChecklistItems.Count > 0 ? DrawerChecklistItems.ToList() : null
                 };
 
                 var createRes = await _commandService.CreateAsync(dto);
                 if (createRes.IsSuccess && createRes.Value != null)
                 {
                     int newId = createRes.Value.Id;
-                    // Eğer drawer'da checklist maddeleri girildiyse ekle
-                    foreach (var chk in DrawerChecklistItems)
-                    {
-                        await _commandService.AddChecklistItemAsync(newId, chk);
-                    }
 
-                    _toastService.ShowSuccess("Yeni vaka defter kaydı başarıyla açıldı.", "Kayıt Oluşturuldu");
+                    // Çekmeceyi sıfırla ve kapat
+                    DrawerCallerPhone = string.Empty;
+                    DrawerCallerName = string.Empty;
+                    DrawerSubject = string.Empty;
+                    DrawerNotes = string.Empty;
+                    DrawerChecklistItems.Clear();
+                    DrawerNewChecklistText = string.Empty;
+                    DrawerValidationError = string.Empty;
                     IsDrawerOpen = false;
+
+                    // Yeni açılan vakanın listede anında görünmesi için kısıtlayıcı filtreleri temizle
+                    _searchText = string.Empty;
+                    _activeKpiFilter = string.Empty;
+                    _selectedCalendarDate = null;
+                    if (_selectedCalendarDay != null) { _selectedCalendarDay.IsSelected = false; _selectedCalendarDay = null; }
+                    foreach (var wd in WeekStripDays) wd.IsSelected = false;
+                    _activeFolder = InteractionFolder.All;
+                    OnPropertyChanged(nameof(SearchText));
+                    OnPropertyChanged(nameof(HasSearchText));
+                    NotifyFolderAndFilterFlags();
+
+                    PublishInteractionChanged(createRes.Value, InteractionChangeType.Created);
+                    _toastService.ShowSuccess("Yeni vaka kaydı başarıyla açıldı.", "Kayıt Oluşturuldu");
                     await LoadInteractionsAsync();
                     await LoadCalendarCountsAsync();
-                    SelectedInteraction = Interactions.FirstOrDefault(x => x.Id == newId);
+                    SelectedInteraction = Interactions.FirstOrDefault(x => x.Id == newId) ?? createRes.Value;
                 }
                 else
                 {
+                    DrawerValidationError = createRes.Error ?? "Vaka kaydı oluşturulamadı.";
+                    Serilog.Log.Warning("Vaka kaydı oluşturma başarısız: {Error}", DrawerValidationError);
                     ReportInteractionFailure(createRes.Error, "Vaka kaydı oluşturulamadı.");
                 }
             }
             catch (Exception ex)
             {
+                Serilog.Log.Error(ex, "Vaka kaydı kaydedilirken beklenmeyen hata oluştu: {BaseMessage}", ex.GetBaseException().Message);
+                DrawerValidationError = "Vaka kaydı kaydedilirken beklenmeyen bir hata oluştu.";
                 ReportInteractionException(ex, "Vaka kaydı kaydedilirken bir sorun oluştu.");
             }
             finally
             {
+                _isSavingDrawer = false;
+                SaveDrawerRecordCommand.NotifyCanExecuteChanged();
                 _loadingService.Hide();
             }
         }
@@ -936,17 +1690,175 @@ namespace KamatekCrm.ViewModels
 
             if (SelectedInteraction != null)
             {
-                foreach (var item in SelectedInteraction.ChecklistItems)
+                if (SelectedInteraction.ChecklistItems != null)
                 {
-                    RightPanelChecklist.Add(item);
+                    foreach (var item in SelectedInteraction.ChecklistItems)
+                    {
+                        RightPanelChecklist.Add(item);
+                    }
                 }
 
-                foreach (var entry in SelectedInteraction.ThreadEntries.OrderBy(x => x.CreatedAtUtc))
+                if (SelectedInteraction.ThreadEntries != null && SelectedInteraction.ThreadEntries.Count > 0)
                 {
-                    RightPanelThread.Add(entry);
+                    foreach (var entry in SelectedInteraction.ThreadEntries.OrderBy(x => x.CreatedAtUtc))
+                    {
+                        RightPanelThread.Add(entry);
+                    }
+                }
+                else
+                {
+                    var initialContent = !string.IsNullOrWhiteSpace(SelectedInteraction.DetailedNotes)
+                        ? SelectedInteraction.DetailedNotes
+                        : (!string.IsNullOrWhiteSpace(SelectedInteraction.Summary) ? SelectedInteraction.Summary : SelectedInteraction.Subject);
+                    RightPanelThread.Add(new InteractionThreadEntry
+                    {
+                        Id = Guid.Empty,
+                        CreatedAtUtc = SelectedInteraction.CreatedDate == default ? DateTime.UtcNow : SelectedInteraction.CreatedDate,
+                        AuthorName = string.IsNullOrWhiteSpace(SelectedInteraction.CreatedByUsername) ? "Sistem" : SelectedInteraction.CreatedByUsername,
+                        AuthorRole = "Kayıt",
+                        EntryType = ThreadEntryType.Note,
+                        Content = initialContent ?? "Vaka kaydı oluşturuldu."
+                    });
                 }
 
-                SelectedAssignedUser = Users.FirstOrDefault(u => u.Id == SelectedInteraction.AssignedUserId);
+                _suppressAssignedUserSync = true;
+                try
+                {
+                    SelectedAssignedUser = Users.FirstOrDefault(u => u.Id == SelectedInteraction.AssignedUserId);
+                }
+                finally
+                {
+                    _suppressAssignedUserSync = false;
+                }
+                OnPropertyChanged(nameof(HasChecklistItems));
+                OnPropertyChanged(nameof(IsSelectedBallUs));
+                OnPropertyChanged(nameof(IsSelectedBallCustomer));
+                OnPropertyChanged(nameof(IsSelectedBallManager));
+                LoadSelectedInspectorDetailsAsync(SelectedInteraction).SafeFireAndForget("CustomerInteractionsViewModel.LoadInspector");
+            }
+            else
+            {
+                TimelineEntries.Clear();
+                SelectedCustomerAddress = "Adres kaydı bulunmuyor";
+                OnPropertyChanged(nameof(HasChecklistItems));
+            }
+        }
+
+        [RelayCommand]
+        private void ToggleKpiFilter(string? filterKey)
+        {
+            if (string.IsNullOrWhiteSpace(filterKey)) return;
+            _selectedCalendarDate = null;
+            if (_selectedCalendarDay != null) { _selectedCalendarDay.IsSelected = false; _selectedCalendarDay = null; }
+            foreach (var wd in WeekStripDays) wd.IsSelected = false;
+            ActiveKpiFilter = ActiveKpiFilter == filterKey ? string.Empty : filterKey;
+            LoadInteractionsAsync().SafeFireAndForget("CustomerInteractionsViewModel.ToggleKpiFilter");
+        }
+
+        [RelayCommand]
+        private void CloseInspector()
+        {
+            IsInspectorOpen = false;
+            SelectedInteraction = null;
+        }
+
+        private bool CanAddTimelineNote() =>
+            SelectedInteraction != null && !string.IsNullOrWhiteSpace(QuickTimelineNote);
+
+        [RelayCommand(CanExecute = nameof(CanAddTimelineNote))]
+        private async Task AddTimelineNoteAsync()
+        {
+            if (SelectedInteraction == null || string.IsNullOrWhiteSpace(QuickTimelineNote)) return;
+            var note = QuickTimelineNote.Trim();
+            try
+            {
+                if (_timelineService != null)
+                {
+                    var req = new AppendTimelineEntryRequest(
+                        EntityType: "CustomerInteraction",
+                        EntityId: SelectedInteraction.Id,
+                        ActorUsername: _authService.CurrentUser?.Username ?? "Sistem",
+                        ActionType: "Not",
+                        Summary: note,
+                        ActorUserId: _authService.CurrentUser?.Id);
+
+                    var res = await _timelineService.AppendAsync(req);
+                    if (res.IsSuccess && res.Value != null)
+                    {
+                        TimelineEntries.Insert(0, res.Value);
+                    }
+                }
+
+                await _commandService.AddThreadEntryAsync(SelectedInteraction.Id, new AddThreadEntryDto
+                {
+                    EntryType = ThreadEntryType.Note,
+                    Content = note
+                });
+
+                QuickTimelineNote = string.Empty;
+                _toastService.ShowSuccess("Zaman çizelgesine not eklendi.");
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Zaman çizelgesine not eklenirken hata oluştu.");
+                _toastService.ShowError("Not eklenemedi.");
+            }
+        }
+
+        private async Task LoadSelectedInspectorDetailsAsync(CustomerInteractionDto interaction)
+        {
+            try
+            {
+                SelectedCustomerAddress = "Adres yükleniyor...";
+                if (!string.IsNullOrWhiteSpace(interaction.CallerPhone))
+                {
+                    var ctxRes = await _readService.LookupCallerContextAsync(interaction.CallerPhone, CancellationToken.None);
+                    SelectedCustomerAddress = ctxRes.IsSuccess && !string.IsNullOrWhiteSpace(ctxRes.Value?.FullAddress)
+                        ? ctxRes.Value.FullAddress
+                        : "Adres kaydı bulunmuyor";
+                }
+                else
+                {
+                    SelectedCustomerAddress = "Adres kaydı bulunmuyor";
+                }
+
+                TimelineEntries.Clear();
+                if (_timelineService != null)
+                {
+                    var tlRes = await _timelineService.GetTimelineAsync("CustomerInteraction", interaction.Id, 50);
+                    if (tlRes.IsSuccess && tlRes.Value != null)
+                    {
+                        foreach (var e in tlRes.Value)
+                        {
+                            TimelineEntries.Add(e);
+                        }
+                    }
+                }
+
+                // Mevcut thread kayıtlarını da kronolojik zaman çizelgesinde göster (eğer timeline boşsa)
+                if (TimelineEntries.Count == 0 && interaction.ThreadEntries != null)
+                {
+                    foreach (var t in interaction.ThreadEntries.OrderByDescending(x => x.CreatedAtUtc))
+                    {
+                        TimelineEntries.Add(new ActivityTimelineEntryDto(
+                            0,
+                            "CustomerInteraction",
+                            interaction.Id,
+                            t.CreatedAtUtc,
+                            null,
+                            t.AuthorName ?? "Sistem",
+                            t.EntryType.ToString(),
+                            t.Content ?? string.Empty,
+                            null,
+                            null,
+                            null,
+                            null));
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Vaka detayları ve zaman çizelgesi yüklenirken hata oluştu. Id={InteractionId}", interaction.Id);
             }
         }
 
@@ -966,6 +1878,7 @@ namespace KamatekCrm.ViewModels
                     {
                         SelectedInteraction = updated.Value;
                     }
+                    OnPropertyChanged(nameof(HasChecklistItems));
                 }
                 else
                 {
@@ -1043,7 +1956,8 @@ namespace KamatekCrm.ViewModels
                     {
                         SelectedInteraction = updated.Value;
                     }
-                    _toastService.ShowSuccess("Zaman çizelgesine yeni kayıt eklendi.", "Katman Eklendi");
+                    PublishInteractionChanged(SelectedInteraction, InteractionChangeType.Updated);
+                    _toastService.ShowSuccess("Zaman çizelgesine yeni kayıt eklendi.", "Kayıt Eklendi");
                 }
                 else
                 {
@@ -1064,10 +1978,17 @@ namespace KamatekCrm.ViewModels
             {
                 try
                 {
+                    var label = newStatus switch
+                    {
+                        BallInCourtStatus.Us => "Ekip İşleminde",
+                        BallInCourtStatus.Customer => "Müşteri Yanıtında",
+                        BallInCourtStatus.Manager => "Yönetici Onayında",
+                        _ => "Ekip İşleminde"
+                    };
                     var dto = new AddThreadEntryDto
                     {
                         EntryType = ThreadEntryType.Handoff,
-                        Content = $"Top durumu güncellendi: {statusStr}",
+                        Content = $"Sorumluluk durumu güncellendi: {label}",
                         NewBallInCourt = newStatus
                     };
                     var res = await _commandService.AddThreadEntryAsync(SelectedInteraction.Id, dto);
@@ -1078,11 +1999,12 @@ namespace KamatekCrm.ViewModels
                         {
                             SelectedInteraction = updated.Value;
                         }
+                        PublishInteractionChanged(SelectedInteraction, InteractionChangeType.Updated);
                     }
                 }
                 catch (Exception ex)
                 {
-                    ReportInteractionException(ex, "Top durumu güncellenemedi.");
+                    ReportInteractionException(ex, "Sorumluluk durumu güncellenemedi.");
                 }
             }
         }
@@ -1091,6 +2013,7 @@ namespace KamatekCrm.ViewModels
         public async Task QuickSnoozeAsync(string option)
         {
             if (SelectedInteraction == null) return;
+            IsSnoozePopoverOpen = false;
             var now = DateTime.UtcNow;
             DateTime snoozeUntil;
             string reason;
@@ -1104,6 +2027,12 @@ namespace KamatekCrm.ViewModels
                 case "+2s":
                     snoozeUntil = now.AddHours(2);
                     reason = "2 saat ertelendi";
+                    break;
+                case "Bugün 16:00":
+                    var localNow = DateTime.Now;
+                    var today16 = new DateTime(localNow.Year, localNow.Month, localNow.Day, 16, 0, 0, DateTimeKind.Local);
+                    snoozeUntil = (today16 > localNow ? today16 : localNow.AddHours(1)).ToUniversalTime();
+                    reason = "Bugün 16:00'a ertelendi";
                     break;
                 case "Yarın 09:30":
                     var t = now.AddDays(1);
@@ -1134,6 +2063,7 @@ namespace KamatekCrm.ViewModels
                     {
                         SelectedInteraction = updated.Value;
                     }
+                    PublishInteractionChanged(SelectedInteraction, InteractionChangeType.Updated);
                     await LoadInteractionsAsync();
                 }
             }
@@ -1166,6 +2096,8 @@ namespace KamatekCrm.ViewModels
                     {
                         SelectedInteraction = updated.Value;
                     }
+                    PublishInteractionChanged(SelectedInteraction, InteractionChangeType.Updated);
+                    await LoadInteractionsAsync();
                 }
             }
             catch (Exception ex)
@@ -1174,27 +2106,47 @@ namespace KamatekCrm.ViewModels
             }
         }
 
-        [RelayCommand]
-        public async Task EscalateToManagerAsync()
+        [RelayCommand(CanExecute = nameof(CanActOnSelected))]
+        public void ToggleEscalationPopover()
+        {
+            IsClosurePopoverOpen = false;
+            IsEscalationPopoverOpen = !IsEscalationPopoverOpen;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanActOnSelected))]
+        public void ToggleClosurePopover()
+        {
+            IsEscalationPopoverOpen = false;
+            IsClosurePopoverOpen = !IsClosurePopoverOpen;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanActOnSelected))]
+        public async Task EscalateToManagerAsync(string? reason = null)
         {
             if (SelectedInteraction == null) return;
+            IsEscalationPopoverOpen = false;
             try
             {
+                var detail = string.IsNullOrWhiteSpace(reason)
+                    ? "Vaka yönetici incelemesine ve kararına sevk edildi."
+                    : $"Vaka yönetici incelemesine sevk edildi — Gerekçe: {reason}";
+
                 var dto = new AddThreadEntryDto
                 {
-                    EntryType = ThreadEntryType.ManagerInstruction,
-                    Content = "★ Vaka yönetici / patron incelemesine ve kararına sevk edildi.",
+                    EntryType = ThreadEntryType.Handoff,
+                    Content = detail,
                     NewBallInCourt = BallInCourtStatus.Manager
                 };
                 var res = await _commandService.AddThreadEntryAsync(SelectedInteraction.Id, dto);
                 if (res.IsSuccess)
                 {
-                    _toastService.ShowSuccess("Vaka yönetici gündemine iletildi.", "Patrona Aktarıldı");
+                    _toastService.ShowSuccess("Vaka yönetici gündemine iletildi.", "Yöneticiye Sevk Edildi");
                     var updated = await _readService.GetByIdAsync(SelectedInteraction.Id);
                     if (updated.IsSuccess && updated.Value != null)
                     {
                         SelectedInteraction = updated.Value;
                     }
+                    PublishInteractionChanged(SelectedInteraction, InteractionChangeType.Updated);
                     await LoadInteractionsAsync();
                 }
             }
@@ -1202,6 +2154,79 @@ namespace KamatekCrm.ViewModels
             {
                 ReportInteractionException(ex, "Vaka yönetici gündemine iletilemedi.");
             }
+        }
+
+        [RelayCommand(CanExecute = nameof(CanActOnSelected))]
+        public async Task ApplyCallOutcomeAsync(string outcome)
+        {
+            if (SelectedInteraction == null || string.IsNullOrWhiteSpace(outcome)) return;
+            IsOutcomePopoverOpen = false;
+            try
+            {
+                var dto = new AddThreadEntryDto
+                {
+                    EntryType = ThreadEntryType.CallAttempt,
+                    CallOutcome = outcome,
+                    Content = $"Arama sonucu: {outcome}"
+                };
+
+                var res = await _commandService.AddThreadEntryAsync(SelectedInteraction.Id, dto);
+                if (!res.IsSuccess)
+                {
+                    ReportInteractionFailure(res.Error, "Arama sonucu kaydedilemedi.");
+                    return;
+                }
+
+                // Ulaşılamadı durumunda akıllı geri arama hatırlatıcısını otomatik kur
+                if (outcome.StartsWith("Ulaşılamadı", StringComparison.OrdinalIgnoreCase))
+                {
+                    var localNow = DateTime.Now;
+                    DateTime followUpUtc;
+                    string snoozeLabel;
+                    if (localNow.Hour < 16)
+                    {
+                        followUpUtc = DateTime.UtcNow.AddHours(2);
+                        snoozeLabel = "+2 saat";
+                    }
+                    else
+                    {
+                        var nextDay = localNow.AddDays(1);
+                        followUpUtc = new DateTime(nextDay.Year, nextDay.Month, nextDay.Day, 9, 30, 0, DateTimeKind.Local).ToUniversalTime();
+                        snoozeLabel = "Yarın 09:30";
+                    }
+                    await _commandService.SnoozeInteractionAsync(
+                        SelectedInteraction.Id,
+                        followUpUtc,
+                        $"Ulaşılamadı — otomatik geri arama ({snoozeLabel})");
+                    _toastService.ShowSuccess($"Arama kaydedildi ve {snoozeLabel} için geri arama planlandı.", "Arama Sonucu");
+                }
+                else
+                {
+                    _toastService.ShowSuccess($"Arama sonucu kaydedildi: {outcome}", "Arama Sonucu");
+                }
+
+                var updated = await _readService.GetByIdAsync(SelectedInteraction.Id);
+                if (updated.IsSuccess && updated.Value != null)
+                {
+                    SelectedInteraction = updated.Value;
+                }
+                PublishInteractionChanged(SelectedInteraction, InteractionChangeType.Updated);
+                await LoadInteractionsAsync();
+            }
+            catch (Exception ex)
+            {
+                ReportInteractionException(ex, "Arama sonucu kaydedilemedi.");
+            }
+        }
+
+        private static void PublishInteractionChanged(CustomerInteractionDto? item, InteractionChangeType changeType)
+        {
+            if (item == null) return;
+            EventAggregator.Instance.Publish(new CustomerInteractionChangedEvent(
+                item.Id,
+                item.InteractionNumber,
+                item.CustomerId,
+                changeType));
         }
 
         [RelayCommand]
@@ -1230,29 +2255,30 @@ namespace KamatekCrm.ViewModels
         private bool CanActOnSelected() => SelectedInteraction != null && SelectedInteraction.Status != InteractionStatus.Completed;
 
         [RelayCommand(CanExecute = nameof(CanActOnSelected))]
-        private async Task CompleteInteractionAsync()
+        private async Task CompleteInteractionAsync(string? closureReason = null)
         {
             if (SelectedInteraction == null) return;
+            IsClosurePopoverOpen = false;
             _loadingService.Show();
             try
             {
+                var reasonText = string.IsNullOrWhiteSpace(closureReason)
+                    ? "Çözüldü"
+                    : closureReason;
+
                 var dto = new UpdateCustomerInteractionStatusDto
                 {
                     InteractionId = SelectedInteraction.Id,
                     NewStatus = InteractionStatus.Completed,
-                    Reason = "Kullanıcı tarafından tamamlandı.",
-                    ResolutionNotes = "Görüşme ve takip tamamlandı."
+                    Reason = $"Kapanış gerekçesi: {reasonText}",
+                    ResolutionNotes = $"Vaka kapatıldı ({reasonText})."
                 };
 
                 var res = await _commandService.UpdateStatusAsync(dto);
                 if (res.IsSuccess)
                 {
-                    _toastService.ShowSuccess($"{SelectedInteraction.InteractionNumber} tamamlandı.", "Tamamlandı");
-                    EventAggregator.Instance.Publish(new CustomerInteractionChangedEvent(
-                        SelectedInteraction.Id,
-                        SelectedInteraction.InteractionNumber,
-                        SelectedInteraction.CustomerId,
-                        InteractionChangeType.StatusChanged));
+                    _toastService.ShowSuccess($"{SelectedInteraction.InteractionNumber} tamamlandı ({reasonText}).", "Tamamlandı");
+                    PublishInteractionChanged(SelectedInteraction, InteractionChangeType.StatusChanged);
                     await LoadInteractionsAsync();
                 }
                 else
@@ -1277,7 +2303,7 @@ namespace KamatekCrm.ViewModels
             try
             {
                 var quotationLauncher = _serviceProvider.GetRequiredService<IQuotationLauncher>();
-                await quotationLauncher.ShowAsync(SelectedInteraction.CustomerId, modal: false);
+                await quotationLauncher.ShowAsync(SelectedInteraction.CustomerId);
 
                 var dto = new UpdateCustomerInteractionStatusDto
                 {
@@ -1316,6 +2342,8 @@ namespace KamatekCrm.ViewModels
             try
             {
                 var serviceJobVm = _serviceProvider.GetRequiredService<ServiceJobViewModel>();
+                await serviceJobVm.InitializeForCreateAsync();
+
                 if (SelectedInteraction.CustomerId.HasValue && SelectedInteraction.CustomerId.Value > 0)
                 {
                     using var scope = _serviceProvider.CreateScope();
@@ -1335,38 +2363,62 @@ namespace KamatekCrm.ViewModels
 
                 serviceJobVm.Description = $"[Talep: {SelectedInteraction.InteractionNumber}] {SelectedInteraction.Subject}\n{SelectedInteraction.Summary}\n{SelectedInteraction.DetailedNotes}".Trim();
 
+                var interactionId = SelectedInteraction.Id;
+                var interactionNumber = SelectedInteraction.InteractionNumber;
+                var interactionCustomerId = SelectedInteraction.CustomerId;
+
+                async Task CompleteConversionAsync()
+                {
+                    try
+                    {
+                        var dto = new UpdateCustomerInteractionStatusDto
+                        {
+                            InteractionId = interactionId,
+                            NewStatus = InteractionStatus.InProgress,
+                            Reason = "Servis iş emrine aktarıldı.",
+                            ResolutionNotes = $"İş emri oluşturuldu. Tarih: {DateTime.UtcNow:dd.MM.yyyy HH:mm}"
+                        };
+                        await _commandService.UpdateStatusAsync(dto);
+
+                        await _commandService.AddThreadEntryAsync(interactionId, new AddThreadEntryDto
+                        {
+                            EntryType = ThreadEntryType.SystemConversion,
+                            Content = "Servis iş emrine dönüştürüldü."
+                        });
+
+                        EventAggregator.Instance.Publish(new CustomerInteractionChangedEvent(
+                            interactionId,
+                            interactionNumber,
+                            interactionCustomerId,
+                            InteractionChangeType.Converted));
+
+                        _toastService.ShowSuccess($"{interactionNumber} iş emrine dönüştürüldü.", "Dönüştürüldü");
+                        await LoadInteractionsAsync();
+                    }
+                    catch (Exception convEx)
+                    {
+                        ReportInteractionException(convEx, "Kayıt iş emrine dönüştürme sonrası güncellenemedi.");
+                    }
+                }
+
+                var tabLauncher = App.ServiceProvider.GetService<IWorkspaceTabLauncher>();
+                if (tabLauncher != null)
+                {
+                    tabLauncher.OpenNewServiceJobTab(serviceJobVm, $"Yeni İş Emri ({interactionNumber})", () =>
+                        CompleteConversionAsync().SafeFireAndForget("CustomerInteractionsViewModel.CompleteJobConversion"));
+                    return;
+                }
+
                 var window = new NewServiceJobWindow(serviceJobVm)
                 {
-                    Owner = Application.Current?.MainWindow,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner
+                    Owner = null,
+                    Topmost = false,
+                    ShowInTaskbar = true
                 };
-
-                if (window.ShowDialog() == true)
-                {
-                    var dto = new UpdateCustomerInteractionStatusDto
-                    {
-                        InteractionId = SelectedInteraction.Id,
-                        NewStatus = InteractionStatus.InProgress,
-                        Reason = "Servis iş emrine aktarıldı.",
-                        ResolutionNotes = $"İş emri oluşturuldu. Tarih: {DateTime.UtcNow:dd.MM.yyyy HH:mm}"
-                    };
-                    await _commandService.UpdateStatusAsync(dto);
-
-                    await _commandService.AddThreadEntryAsync(SelectedInteraction.Id, new AddThreadEntryDto
-                    {
-                        EntryType = ThreadEntryType.SystemConversion,
-                        Content = "Servis iş emrine dönüştürüldü."
-                    });
-
-                    EventAggregator.Instance.Publish(new CustomerInteractionChangedEvent(
-                        SelectedInteraction.Id,
-                        SelectedInteraction.InteractionNumber,
-                        SelectedInteraction.CustomerId,
-                        InteractionChangeType.Converted));
-
-                    _toastService.ShowSuccess($"{SelectedInteraction.InteractionNumber} iş emrine dönüştürüldü.", "Dönüştürüldü");
-                    await LoadInteractionsAsync();
-                }
+                WorkstationWindowRegistry.Register($"NewServiceJob:{interactionId}:{Guid.NewGuid():N}", window);
+                serviceJobVm.SaveCompleted += () =>
+                    CompleteConversionAsync().SafeFireAndForget("CustomerInteractionsViewModel.CompleteJobConversionWindow");
+                window.Show();
             }
             catch (Exception ex)
             {

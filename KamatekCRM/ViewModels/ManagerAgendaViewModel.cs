@@ -73,6 +73,25 @@ namespace KamatekCrm.ViewModels
         public bool HasOverdue => OverdueCount > 0;
     }
 
+    public class StaffWorkloadItemViewModel : ViewModelBase
+    {
+        public int UserId { get; set; }
+        public string DisplayName { get; set; } = string.Empty;
+        public int TotalCount { get; set; }
+        public int OverdueCount { get; set; }
+        public bool HasOverdue => OverdueCount > 0;
+        public string Label => OverdueCount > 0
+            ? $"{DisplayName}: {TotalCount} ({OverdueCount} geciken)"
+            : $"{DisplayName}: {TotalCount}";
+
+        private bool _isSelected;
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set => SetProperty(ref _isSelected, value);
+        }
+    }
+
     public partial class ManagerAgendaViewModel : ViewModelBase
     {
         private readonly ICustomerInteractionReadService _readService;
@@ -105,6 +124,23 @@ namespace KamatekCrm.ViewModels
         public ObservableCollection<UserListItemDto> Users { get; } = new();
         public ObservableCollection<AgendaDayStripItemViewModel> DayStrip { get; } = new();
         public ObservableCollection<InteractionThreadEntry> SelectedAgendaItemThread { get; } = new();
+        public ObservableCollection<StaffWorkloadItemViewModel> StaffWorkload { get; } = new();
+
+        public bool HasStaffWorkload => StaffWorkload.Count > 0;
+        public bool HasOverdueItems => OverdueCount > 0;
+
+        private UserListItemDto? _reassignTargetUser;
+        public UserListItemDto? ReassignTargetUser
+        {
+            get => _reassignTargetUser;
+            set
+            {
+                if (SetProperty(ref _reassignTargetUser, value))
+                {
+                    ReassignSelectedItemCommand.NotifyCanExecuteChanged();
+                }
+            }
+        }
 
         private IDisposable? _interactionChangedSubscription;
 
@@ -128,6 +164,10 @@ namespace KamatekCrm.ViewModels
                     SnoozeItemCommand.NotifyCanExecuteChanged();
                     NavigateToSourceCommand.NotifyCanExecuteChanged();
                     SendManagerInstructionCommand.NotifyCanExecuteChanged();
+                    ReassignSelectedItemCommand.NotifyCanExecuteChanged();
+                    ReassignTargetUser = value?.AssignedToUserId is > 0
+                        ? Users.FirstOrDefault(u => u.Id == value.AssignedToUserId.Value)
+                        : null;
                     PopulateSelectedItemDetails();
                 }
             }
@@ -375,8 +415,9 @@ namespace KamatekCrm.ViewModels
 
             // 1. Geciken Sözler & SLA
             OverdueCount = scopedItems.Count(x => x.IsOverdue);
+            OnPropertyChanged(nameof(HasOverdueItems));
 
-            // 2. Patron Kararı Bekleyenler
+            // 2. Yönetici Kararı Bekleyenler
             ManagerDecisionCount = scopedItems.Count(x =>
                 x.BallInCourt == BallInCourtStatus.Manager ||
                 x.RequiresManagerAttention ||
@@ -398,6 +439,7 @@ namespace KamatekCrm.ViewModels
         {
             var scopedList = GetRoleAndUserScopedItems().ToList();
             UpdateMetrics(scopedList);
+            UpdateStaffWorkload();
 
             var query = scopedList.AsEnumerable();
             var todayUtc = DateTime.UtcNow.Date;
@@ -530,6 +572,104 @@ namespace KamatekCrm.ViewModels
             InstructionText = templateText;
         }
 
+        private void UpdateStaffWorkload()
+        {
+            var baseItems = _allAgendaItems.Where(x => x.AssignedToUserId is > 0 && !string.IsNullOrWhiteSpace(x.AssignedToUsername));
+            var grouped = baseItems
+                .GroupBy(x => new { Id = x.AssignedToUserId!.Value, Name = x.AssignedToUsername! })
+                .Select(g => new StaffWorkloadItemViewModel
+                {
+                    UserId = g.Key.Id,
+                    DisplayName = g.Key.Name,
+                    TotalCount = g.Count(),
+                    OverdueCount = g.Count(x => x.IsOverdue),
+                    IsSelected = SelectedUser != null && SelectedUser.Id == g.Key.Id
+                })
+                .OrderByDescending(x => x.OverdueCount)
+                .ThenByDescending(x => x.TotalCount)
+                .Take(8)
+                .ToList();
+
+            StaffWorkload.Clear();
+            foreach (var item in grouped)
+                StaffWorkload.Add(item);
+            OnPropertyChanged(nameof(HasStaffWorkload));
+        }
+
+        [RelayCommand]
+        public void SelectStaffWorkload(StaffWorkloadItemViewModel? chip)
+        {
+            if (chip == null) return;
+            if (SelectedUser != null && SelectedUser.Id == chip.UserId)
+            {
+                SelectedUser = Users.FirstOrDefault(u => u.Id == 0) ?? AllUsersOption;
+            }
+            else
+            {
+                var matched = Users.FirstOrDefault(u => u.Id == chip.UserId);
+                if (matched != null)
+                    SelectedUser = matched;
+            }
+        }
+
+        private bool CanReassignSelectedItem() =>
+            SelectedAgendaItem != null &&
+            SelectedAgendaItem.SourceType == "Interaction" &&
+            SelectedAgendaItem.SourceEntityId is > 0 &&
+            ReassignTargetUser != null &&
+            ReassignTargetUser.Id > 0;
+
+        [RelayCommand(CanExecute = nameof(CanReassignSelectedItem))]
+        public async Task ReassignSelectedItemAsync()
+        {
+            if (SelectedAgendaItem == null || ReassignTargetUser == null || ReassignTargetUser.Id <= 0) return;
+            _loadingService.Show();
+            try
+            {
+                int targetId = SelectedAgendaItem.SourceEntityId ?? SelectedAgendaItem.Id;
+                var res = await _commandService.AssignUserAsync(targetId, ReassignTargetUser.Id, ReassignTargetUser.AdSoyad);
+                if (res.IsSuccess)
+                {
+                    _toastService.ShowSuccess("Sorumlu Güncellendi", $"{SelectedAgendaItem.InteractionNumber} → {ReassignTargetUser.AdSoyad} olarak atandı.");
+                    EventAggregator.Instance.Publish(new CustomerInteractionChangedEvent(
+                        targetId,
+                        SelectedAgendaItem.InteractionNumber,
+                        SelectedAgendaItem.CustomerId,
+                        InteractionChangeType.Updated));
+                    await LoadAgendaAsync();
+                }
+                else
+                {
+                    _toastService.ShowError("Hata", res.Error ?? "Sorumlu atanamadı.");
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Yönetici gündeminde sorumlu atama hatası: {BaseMessage}", ex.GetBaseException().Message);
+                _toastService.ShowError("Hata", "Sorumlu atama işlemi başarısız oldu.");
+            }
+            finally
+            {
+                _loadingService.Hide();
+            }
+        }
+
+        public void SelectNextAgendaItem()
+        {
+            if (AgendaItems.Count == 0) return;
+            if (SelectedAgendaItem == null) { SelectedAgendaItem = AgendaItems[0]; return; }
+            var idx = AgendaItems.IndexOf(SelectedAgendaItem);
+            if (idx >= 0 && idx + 1 < AgendaItems.Count) SelectedAgendaItem = AgendaItems[idx + 1];
+        }
+
+        public void SelectPreviousAgendaItem()
+        {
+            if (AgendaItems.Count == 0) return;
+            if (SelectedAgendaItem == null) { SelectedAgendaItem = AgendaItems[0]; return; }
+            var idx = AgendaItems.IndexOf(SelectedAgendaItem);
+            if (idx > 0) SelectedAgendaItem = AgendaItems[idx - 1];
+        }
+
         private bool CanSendInstruction() => SelectedAgendaItem != null && !string.IsNullOrWhiteSpace(InstructionText);
 
         [RelayCommand(CanExecute = nameof(CanSendInstruction))]
@@ -540,18 +680,26 @@ namespace KamatekCrm.ViewModels
             try
             {
                 int targetId = SelectedAgendaItem.SourceEntityId ?? SelectedAgendaItem.Id;
+                var interactionNo = SelectedAgendaItem.InteractionNumber;
+                var customerId = SelectedAgendaItem.CustomerId;
+
                 var dto = new AddThreadEntryDto
                 {
                     EntryType = ThreadEntryType.ManagerInstruction,
-                    Content = $"★ PATRON TALİMATI: {InstructionText.Trim()}",
+                    Content = $"[YÖNETİCİ TALİMATI] {InstructionText.Trim()}",
                     UpdateBallInCourt = BallInCourtStatus.Us
                 };
 
                 var res = await _commandService.AddThreadEntryAsync(targetId, dto);
                 if (res.IsSuccess)
                 {
-                    _toastService.ShowSuccess("Talimat İletildi", "Patron talimatı eklendi ve vaka ekibe devredildi.");
+                    _toastService.ShowSuccess("Talimat İletildi", "Yönetici talimatı eklendi ve vaka ekibe devredildi.");
                     InstructionText = string.Empty;
+                    EventAggregator.Instance.Publish(new CustomerInteractionChangedEvent(
+                        targetId,
+                        interactionNo,
+                        customerId,
+                        InteractionChangeType.Updated));
                     await LoadAgendaAsync();
 
                     var updated = await _readService.GetByIdAsync(targetId);
@@ -567,7 +715,8 @@ namespace KamatekCrm.ViewModels
             }
             catch (Exception ex)
             {
-                _toastService.ShowError("Hata", ex.Message ?? "Talimat gönderilemedi.");
+                Serilog.Log.Error(ex, "Yönetici talimatı gönderilemedi: {BaseMessage}", ex.GetBaseException().Message);
+                _toastService.ShowError("Hata", "Talimat gönderilemedi.");
             }
             finally
             {
@@ -613,7 +762,7 @@ namespace KamatekCrm.ViewModels
                     {
                         InteractionId = current.SourceEntityId ?? current.Id,
                         NewStatus = InteractionStatus.Completed,
-                        Reason = "Patron kokpitinden onaylandı ve tamamlandı.",
+                        Reason = "Yönetici gündeminden onaylandı ve kapatıldı.",
                         ResolutionNotes = $"Yönetici tarafından sonuçlandırıldı ({DateTime.UtcNow:dd.MM.yyyy HH:mm})."
                     };
 

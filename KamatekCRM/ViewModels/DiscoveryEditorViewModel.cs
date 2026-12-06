@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
+using KamatekCrm.ApplicationCore.DTOs.Users;
 using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.Shared.Services;
 using KamatekCrm.Services;
@@ -99,6 +100,8 @@ namespace KamatekCrm.ViewModels
         private readonly IDialogService _dialogService;
         private readonly IToastService _toastService;
         private readonly IDraftStorageService _draftStorageService;
+        private readonly ISmartAlertEngine? _alertEngine;
+        private readonly IUserAppService? _userAppService;
 
         public event Action? RequestClose;
         public event Action? RequestCloseWithSuccess;
@@ -109,6 +112,44 @@ namespace KamatekCrm.ViewModels
         public ObservableCollection<DiscoveryMaterialRow> Materials { get; } = new();
         public ObservableCollection<DiscoveryVisitRow> Visits { get; } = new();
         public ObservableCollection<string> Photos { get; } = new();
+        public ObservableCollection<UserListItemDto> Technicians { get; } = new();
+        public ObservableCollection<DateTime> SuggestedFreeSlots { get; } = new();
+
+        // ── Personel & Tarih Çakışma Kontrolü (SmartAlertEngine) ──
+        private UserListItemDto? _selectedTechnician;
+        public UserListItemDto? SelectedTechnician
+        {
+            get => _selectedTechnician;
+            set
+            {
+                if (SetProperty(ref _selectedTechnician, value) && value != null)
+                {
+                    TechnicianName = value.FullName;
+                    CheckScheduleConflictAsync().SafeFireAndForget("DiscoveryEditorViewModel.CheckScheduleConflict");
+                }
+            }
+        }
+
+        private DateTime? _scheduledVisitDate = DateTime.Today.AddHours(10);
+        public DateTime? ScheduledVisitDate
+        {
+            get => _scheduledVisitDate;
+            set
+            {
+                if (SetProperty(ref _scheduledVisitDate, value))
+                {
+                    CheckScheduleConflictAsync().SafeFireAndForget("DiscoveryEditorViewModel.CheckScheduleConflict");
+                }
+            }
+        }
+
+        private bool _hasScheduleConflict;
+        public bool HasScheduleConflict { get => _hasScheduleConflict; private set => SetProperty(ref _hasScheduleConflict, value); }
+
+        private string _conflictWarningText = string.Empty;
+        public string ConflictWarningText { get => _conflictWarningText; private set => SetProperty(ref _conflictWarningText, value); }
+
+        public string CustomerAddress { get; private set; } = string.Empty;
 
         // ── Teknik rapor ──
         private string _technicalNotes = string.Empty;
@@ -142,7 +183,9 @@ namespace KamatekCrm.ViewModels
             IServiceJobCommandService commandService,
             IDialogService dialogService,
             IToastService toastService,
-            IDraftStorageService? draftStorageService = null)
+            IDraftStorageService? draftStorageService = null,
+            ISmartAlertEngine? alertEngine = null,
+            IUserAppService? userAppService = null)
         {
             _jobId = jobId;
             _readService = readService;
@@ -150,6 +193,8 @@ namespace KamatekCrm.ViewModels
             _dialogService = dialogService;
             _toastService = toastService;
             _draftStorageService = draftStorageService ?? new DraftStorageService();
+            _alertEngine = alertEngine;
+            _userAppService = userAppService;
 
             Materials.CollectionChanged += (_, _) => RefreshCompletionCheck();
             Visits.CollectionChanged += (_, _) =>
@@ -163,6 +208,57 @@ namespace KamatekCrm.ViewModels
         public string PhotoSummary => Photos.Count == 0
             ? "Fotoğraf eklenmedi"
             : $"{Photos.Count} fotoğraf/belge";
+
+        private async Task CheckScheduleConflictAsync()
+        {
+            if (_isInitializing || _alertEngine == null || SelectedTechnician == null || !ScheduledVisitDate.HasValue)
+            {
+                HasScheduleConflict = false;
+                ConflictWarningText = string.Empty;
+                SuggestedFreeSlots.Clear();
+                return;
+            }
+
+            try
+            {
+                var proposedUtc = ScheduledVisitDate.Value.Kind == DateTimeKind.Utc
+                    ? ScheduledVisitDate.Value
+                    : DateTime.SpecifyKind(ScheduledVisitDate.Value, DateTimeKind.Local).ToUniversalTime();
+
+                var check = await _alertEngine.CheckTechnicianSlotAsync(
+                    SelectedTechnician.Id,
+                    proposedUtc,
+                    durationMinutes: 120,
+                    excludeJobId: _jobId);
+
+                SuggestedFreeSlots.Clear();
+                if (check.IsSuccess && check.Value != null && check.Value.HasConflict)
+                {
+                    HasScheduleConflict = true;
+                    ConflictWarningText = $"Çakışma: {string.Join(", ", check.Value.ConflictingJobSummaries)}";
+                    foreach (var slot in check.Value.SuggestedFreeSlotsUtc)
+                    {
+                        SuggestedFreeSlots.Add(slot.ToLocalTime());
+                    }
+                }
+                else
+                {
+                    HasScheduleConflict = false;
+                    ConflictWarningText = string.Empty;
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Keşif teknisyen çakışma kontrolü başarısız oldu.");
+            }
+        }
+
+        [RelayCommand]
+        private void ApplySuggestedSlot(DateTime slotLocal)
+        {
+            ScheduledVisitDate = slotLocal;
+            _toastService.ShowInfo($"Uygun saat seçildi: {slotLocal:dd.MM.yyyy HH:mm}");
+        }
 
         public bool HasNoVisits => Visits.Count == 0;
 
@@ -197,6 +293,22 @@ namespace KamatekCrm.ViewModels
 
                 HeaderTitle = $"Keşif Raporu — {document.Value.CustomerName}";
                 HeaderSubtitle = $"İş #{_jobId:D6} • {document.Value.Description}";
+                CustomerAddress = string.IsNullOrWhiteSpace(document.Value.CustomerAddress)
+                    ? "Adres belirtilmemiş"
+                    : document.Value.CustomerAddress;
+
+                if (_userAppService != null)
+                {
+                    var usersRes = await _userAppService.GetAllAsync();
+                    Technicians.Clear();
+                    if (usersRes.IsSuccess && usersRes.Value != null)
+                    {
+                        foreach (var u in usersRes.Value.Where(x => x.IsActive))
+                        {
+                            Technicians.Add(u);
+                        }
+                    }
+                }
 
                 var discovery = workflow.Value.Discovery;
                 HasReport = discovery is not null;
@@ -230,7 +342,15 @@ namespace KamatekCrm.ViewModels
 
                 OnPropertyChanged(nameof(HeaderTitle));
                 OnPropertyChanged(nameof(HeaderSubtitle));
+                OnPropertyChanged(nameof(CustomerAddress));
                 OnPropertyChanged(nameof(PhotoSummary));
+
+                if (!string.IsNullOrWhiteSpace(TechnicianName) && Technicians.Count > 0)
+                {
+                    _selectedTechnician = Technicians.FirstOrDefault(u =>
+                        string.Equals(u.FullName, TechnicianName, StringComparison.OrdinalIgnoreCase));
+                    OnPropertyChanged(nameof(SelectedTechnician));
+                }
             }
             finally
             {
@@ -238,6 +358,7 @@ namespace KamatekCrm.ViewModels
             }
 
             RefreshCompletionCheck();
+            await CheckScheduleConflictAsync();
             return true;
         }
 

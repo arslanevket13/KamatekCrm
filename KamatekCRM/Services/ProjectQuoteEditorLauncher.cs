@@ -24,14 +24,30 @@ public sealed class ProjectQuoteEditorLauncher : IProjectQuoteEditorLauncher
 
     public void ShowNew()
     {
+        var tabLauncher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
+        if (tabLauncher is not null)
+        {
+            tabLauncher.OpenProjectQuoteTab(null);
+            return;
+        }
+
+        var key = $"quote-new-{Guid.NewGuid():N}";
         var window = CreateWindow();
         WindowPlacementService.Attach(window, "ProjectQuoteEditor");
+        WorkstationWindowRegistry.Register(key, window);
         window.Closed += (_, _) => EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Quote"));
         window.Show();
     }
 
     public void ShowEdit(int projectId)
     {
+        var tabLauncher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
+        if (tabLauncher is not null)
+        {
+            tabLauncher.OpenProjectQuoteTab(projectId);
+            return;
+        }
+
         var key = $"ProjectQuote:{projectId}";
         if (WorkstationWindowRegistry.TryActivate(key)) return;
 

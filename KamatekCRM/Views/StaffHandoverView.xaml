@@ -1,0 +1,81 @@
+﻿<UserControl x:Class="KamatekCrm.Views.StaffHandoverView"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:components="clr-namespace:KamatekCrm.Components"
+        Background="{DynamicResource DsCanvasBrush}">
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="Esc" Command="{Binding CancelCommand}"/>
+    </UserControl.InputBindings>
+
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <TextBlock Text="Personel Görev Devri" Style="{StaticResource DsPageTitle}"/>
+            <TextBlock Text="İzin veya ayrılma durumunda tüm açık talep, iş emri ve montajları geçmişi bozmadan toplu devredin."
+                       Style="{StaticResource DsBodySecondary}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Border Style="{StaticResource DsCleanSurface}">
+                <StackPanel>
+                    <TextBlock Text="Devreden Personel *" Style="{StaticResource DsFieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding Users}" SelectedItem="{Binding FromUser}"
+                              DisplayMemberPath="AdSoyad" Style="{StaticResource DsCompactComboBox}" Margin="0,0,0,10"/>
+
+                    <!-- Canlı Açık İş Yükü Önizleme Çipleri -->
+                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,12">
+                        <components:MicroKpiChip Label="Açık İş Emri" Count="{Binding OpenJobsCount}" Tone="Accent" Margin="0,0,6,4"/>
+                        <components:MicroKpiChip Label="Açık Talep" Count="{Binding OpenInteractionsCount}" Tone="Warning" Margin="0,0,6,4"/>
+                        <components:MicroKpiChip Label="Açık Montaj" Count="{Binding OpenInstallationsCount}" Tone="Neutral" Margin="0,0,0,4"/>
+                    </WrapPanel>
+
+                    <TextBlock Text="1. Devralan Personel *" Style="{StaticResource DsFieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding Users}" SelectedItem="{Binding ToUser}"
+                              DisplayMemberPath="AdSoyad" Style="{StaticResource DsCompactComboBox}" Margin="0,0,0,10"/>
+
+                    <TextBlock Text="2. Devralan Personel (Opsiyonel — İş Yükünü Bölüştür)" Style="{StaticResource DsFieldLabel}"/>
+                    <ComboBox ItemsSource="{Binding Users}" SelectedItem="{Binding SecondaryToUser}"
+                              DisplayMemberPath="AdSoyad" Style="{StaticResource DsCompactComboBox}" Margin="0,0,0,10"/>
+
+                    <!-- Çakışma ve Yoğunluk Uyarıları -->
+                    <Border Visibility="{Binding HasConflictWarnings, Converter={StaticResource BoolToVis}}"
+                            Background="{DynamicResource StatusWarningBg}"
+                            BorderBrush="{DynamicResource StatusWarningFg}"
+                            BorderThickness="1" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="ÇAKIŞMA VE YOĞUNLUK UYARILARI" FontSize="10.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource StatusWarningFg}" Margin="0,0,0,4"/>
+                            <ItemsControl ItemsSource="{Binding ConflictWarnings}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" FontSize="11.5" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,1"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Devir Gerekçesi (Zaman Çizelgesine İşlenir) *" Style="{StaticResource DsFieldLabel}"/>
+                    <components:SmartNoteEditor Text="{Binding Reason, UpdateSourceTrigger=PropertyChanged}"
+                                                Placeholder="Örn: Yıllık izin (01-10 Aralık) veya görev değişikliği..."
+                                                MinHeight="64" MaxAutoHeight="150"/>
+                </StackPanel>
+            </Border>
+        </ScrollViewer>
+
+        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button Content="İptal" Style="{StaticResource DsButtonSecondary}" Margin="0,0,8,0"
+                    Command="{Binding CancelCommand}"/>
+            <Button Content="Görevleri Devret" Style="{StaticResource DsButtonPrimary}"
+                    Command="{Binding ExecuteHandoverCommand}"/>
+        </StackPanel>
+    </Grid>
+</UserControl>
+
