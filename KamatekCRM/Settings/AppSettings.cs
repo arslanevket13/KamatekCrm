@@ -224,21 +224,59 @@ namespace KamatekCrm.Settings
             }
         }
 
-        #region Managed Local Postgres, First-Run, Auto-Login & Recovery Key
+        #region System Postgres, First-Run, Auto-Login & Recovery Key
+
+        public enum DatabaseRuntimeMode
+        {
+            Unconfigured = 0,
+            SystemPostgres = 1,
+            Client = 2
+        }
 
         private static LocalRuntimeSettingsModel? _cachedLocalRuntime;
         private static readonly object _localRuntimeLock = new();
 
-        public static bool IsManagedLocalPostgres
+        public static DatabaseRuntimeMode DatabaseMode
         {
-            get => GetLocalRuntimeSettings().IsManagedLocalPostgres;
-            set => UpdateLocalRuntimeSettings(s => s.IsManagedLocalPostgres = value);
+            get
+            {
+                var state = GetLocalRuntimeSettings();
+                if (!string.IsNullOrWhiteSpace(state.DatabaseMode) &&
+                    Enum.TryParse<DatabaseRuntimeMode>(state.DatabaseMode, ignoreCase: true, out var parsed))
+                {
+                    return parsed;
+                }
+
+                if (!string.IsNullOrWhiteSpace(state.EncryptedConnectionString))
+                    return DatabaseRuntimeMode.Client;
+
+                return DatabaseRuntimeMode.Unconfigured;
+            }
+            set => UpdateLocalRuntimeSettings(s => s.DatabaseMode = value.ToString());
         }
 
-        public static int ManagedPostgresPort
+        public static string? SystemPostgresBinDirectory
         {
-            get => GetLocalRuntimeSettings().ManagedPostgresPort;
-            set => UpdateLocalRuntimeSettings(s => s.ManagedPostgresPort = value);
+            get => GetLocalRuntimeSettings().SystemPostgresBinDirectory;
+            set => UpdateLocalRuntimeSettings(s => s.SystemPostgresBinDirectory = value);
+        }
+
+        public static string? SystemPostgresServiceName
+        {
+            get => GetLocalRuntimeSettings().SystemPostgresServiceName;
+            set => UpdateLocalRuntimeSettings(s => s.SystemPostgresServiceName = value);
+        }
+
+        public static string? SystemPostgresVersion
+        {
+            get => GetLocalRuntimeSettings().SystemPostgresVersion;
+            set => UpdateLocalRuntimeSettings(s => s.SystemPostgresVersion = value);
+        }
+
+        public static int SystemPostgresPort
+        {
+            get => GetLocalRuntimeSettings().SystemPostgresPort;
+            set => UpdateLocalRuntimeSettings(s => s.SystemPostgresPort = value);
         }
 
         public static bool AllowLanAccess
@@ -271,17 +309,55 @@ namespace KamatekCrm.Settings
             set => UpdateLocalRuntimeSettings(s => s.RecoveryKeyHash = value);
         }
 
-        public static void SaveManagedPostgresState(string plainConnectionString, int port, bool allowLanAccess)
+        /// <summary>
+        /// Bağımsız sistem PostgreSQL (SystemPostgres) kurulumunun yalnızca uygulama rolü
+        /// (kamatek_app) bağlantı bilgisini DPAPI ile şifreleyerek kaydeder.
+        /// Superuser (postgres) parolası asla diske yazılmaz.
+        /// </summary>
+        public static void SaveSystemPostgresState(
+            string plainAppConnectionString,
+            string? binDirectory,
+            string? serviceName,
+            string? version,
+            int port,
+            bool allowLanAccess = false)
         {
-            var protectedConn = Security.DataProtectionHelper.ProtectConnectionStringPassword(plainConnectionString);
+            var protectedConn = Security.DataProtectionHelper.ProtectConnectionStringPassword(plainAppConnectionString);
             UpdateLocalRuntimeSettings(s =>
             {
-                s.IsManagedLocalPostgres = true;
-                s.ManagedPostgresPort = port;
+                s.DatabaseMode = nameof(DatabaseRuntimeMode.SystemPostgres);
+                s.SystemPostgresBinDirectory = binDirectory;
+                s.SystemPostgresServiceName = serviceName;
+                s.SystemPostgresVersion = version;
+                s.SystemPostgresPort = port > 0 ? port : 5432;
                 s.AllowLanAccess = allowLanAccess;
                 s.EncryptedConnectionString = protectedConn;
             });
             TrySyncAppSettingsConnectionString(protectedConn);
+        }
+
+        /// <summary>
+        /// İstemci (LAN) modunu kaydeder.
+        /// </summary>
+        public static void SaveClientModeState(string? plainConnectionString = null)
+        {
+            string? protectedConn = string.IsNullOrWhiteSpace(plainConnectionString)
+                ? null
+                : Security.DataProtectionHelper.ProtectConnectionStringPassword(plainConnectionString);
+
+            UpdateLocalRuntimeSettings(s =>
+            {
+                s.DatabaseMode = nameof(DatabaseRuntimeMode.Client);
+                if (!string.IsNullOrWhiteSpace(protectedConn))
+                {
+                    s.EncryptedConnectionString = protectedConn;
+                }
+            });
+
+            if (!string.IsNullOrWhiteSpace(protectedConn))
+            {
+                TrySyncAppSettingsConnectionString(protectedConn);
+            }
         }
 
         public static void SaveAutoLoginSession(int userId, string username)
@@ -327,6 +403,20 @@ namespace KamatekCrm.Settings
 
         public static string LocalRuntimeSettingsFilePath => GetLocalRuntimeSettingsPath();
 
+        public static string MachineRuntimeSettingsFilePath => GetMachineRuntimeSettingsPath();
+
+        public static string? SystemPostgresDataDirectory
+        {
+            get => GetLocalRuntimeSettings().SystemPostgresDataDirectory;
+            set => UpdateLocalRuntimeSettings(s => s.SystemPostgresDataDirectory = value);
+        }
+
+        public static bool UseManagedPgCtl
+        {
+            get => GetLocalRuntimeSettings().UseManagedPgCtl;
+            set => UpdateLocalRuntimeSettings(s => s.UseManagedPgCtl = value);
+        }
+
         private static string GetLocalRuntimeSettingsPath()
         {
             string folder = Path.Combine(
@@ -334,6 +424,60 @@ namespace KamatekCrm.Settings
                 "KamatekCRM");
             Directory.CreateDirectory(folder);
             return Path.Combine(folder, "local_runtime_settings.json");
+        }
+
+        private static string GetMachineRuntimeSettingsPath()
+        {
+            string folder = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "KamatekCRM");
+            return Path.Combine(folder, "runtime_settings.json");
+        }
+
+        /// <summary>
+        /// Kurulum sihirbazı (elevated Admin) tarafından tüm Windows kullanıcılarının okuyabileceği
+        /// makine-geneli C:\ProgramData\KamatekCRM\runtime_settings.json dosyasını LocalMachine DPAPI ile yazar.
+        /// </summary>
+        public static void SaveMachineRuntimeSettings(
+            DatabaseRuntimeMode mode,
+            string plainConnectionString,
+            int postgresPort,
+            bool allowLanAccess,
+            string? binDirectory = null,
+            string? serviceName = null,
+            string? dataDirectory = null,
+            bool useManagedPgCtl = false,
+            string? postgresVersion = null)
+        {
+            var path = GetMachineRuntimeSettingsPath();
+            var dir = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
+
+            var protectedConn = Security.DataProtectionHelper.ProtectForMachine(plainConnectionString);
+            var model = new LocalRuntimeSettingsModel
+            {
+                DatabaseMode = mode.ToString(),
+                SystemPostgresBinDirectory = binDirectory,
+                SystemPostgresServiceName = serviceName,
+                SystemPostgresDataDirectory = dataDirectory,
+                SystemPostgresVersion = postgresVersion,
+                SystemPostgresPort = postgresPort,
+                AllowLanAccess = allowLanAccess,
+                UseManagedPgCtl = useManagedPgCtl,
+                IsFirstRunCompleted = true,
+                EncryptedConnectionString = protectedConn
+            };
+
+            var json = System.Text.Json.JsonSerializer.Serialize(
+                model,
+                new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(path, json);
+
+            lock (_localRuntimeLock)
+            {
+                _cachedLocalRuntime = model;
+            }
         }
 
         private static LocalRuntimeSettingsModel GetLocalRuntimeSettings()
@@ -344,6 +488,7 @@ namespace KamatekCrm.Settings
             {
                 if (_cachedLocalRuntime is not null) return _cachedLocalRuntime;
 
+                // 1. Öncelik: Kullanıcıya özel %LocalAppData%\KamatekCRM\local_runtime_settings.json (Dev + kullanıcı ayarı)
                 try
                 {
                     var path = GetLocalRuntimeSettingsPath();
@@ -360,7 +505,27 @@ namespace KamatekCrm.Settings
                 }
                 catch (Exception ex)
                 {
-                    Serilog.Log.Warning(ex, "local_runtime_settings.json okunamadı; varsayılan değerler kullanılıyor.");
+                    Serilog.Log.Warning(ex, "local_runtime_settings.json okunamadı; makine-geneli ayarlara bakılıyor.");
+                }
+
+                // 2. Fallback: Kurulum sihirbazı tarafından yazılan makine-geneli C:\ProgramData\KamatekCRM\runtime_settings.json
+                try
+                {
+                    var machinePath = GetMachineRuntimeSettingsPath();
+                    if (File.Exists(machinePath))
+                    {
+                        var json = File.ReadAllText(machinePath);
+                        var loaded = System.Text.Json.JsonSerializer.Deserialize<LocalRuntimeSettingsModel>(json);
+                        if (loaded is not null)
+                        {
+                            _cachedLocalRuntime = loaded;
+                            return _cachedLocalRuntime;
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "Makine-geneli runtime_settings.json okunamadı; varsayılan değerler kullanılıyor.");
                 }
 
                 _cachedLocalRuntime = new LocalRuntimeSettingsModel();
@@ -426,9 +591,14 @@ namespace KamatekCrm.Settings
 
         private sealed class LocalRuntimeSettingsModel
         {
-            public bool IsManagedLocalPostgres { get; set; }
-            public int ManagedPostgresPort { get; set; } = 5439;
+            public string? DatabaseMode { get; set; }
+            public string? SystemPostgresBinDirectory { get; set; }
+            public string? SystemPostgresServiceName { get; set; }
+            public string? SystemPostgresDataDirectory { get; set; }
+            public string? SystemPostgresVersion { get; set; }
+            public int SystemPostgresPort { get; set; } = 5432;
             public bool AllowLanAccess { get; set; }
+            public bool UseManagedPgCtl { get; set; }
             public bool IsFirstRunCompleted { get; set; }
             public bool AutoLoginEnabled { get; set; }
             public string? AutoLoginEncryptedToken { get; set; }

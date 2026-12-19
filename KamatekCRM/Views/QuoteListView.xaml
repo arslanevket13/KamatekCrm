@@ -87,11 +87,18 @@
                                          Command="{Binding FilterRejectedCommand}" Margin="0,0,8,4"/>
             </WrapPanel>
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                <TextBlock Text="Kazanma:" Style="{StaticResource DsFieldLabel}" Margin="0,0,4,0" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding WinRateDisplay}" Style="{StaticResource DsNumericValue}"
+                           Typography.NumeralAlignment="Tabular"
+                           Foreground="{DynamicResource ThemePrimary}" Margin="0,0,14,0" VerticalAlignment="Center"
+                           AutomationProperties.Name="Teklif kazanma oranı"/>
                 <TextBlock Text="Bekleyen:" Style="{StaticResource DsFieldLabel}" Margin="0,0,4,0" VerticalAlignment="Center"/>
                 <TextBlock Text="{Binding TotalPendingAmountDisplay}" Style="{StaticResource DsNumericValue}"
+                           Typography.NumeralAlignment="Tabular"
                            Foreground="{DynamicResource DsAccentFgBrush}" Margin="0,0,14,0" VerticalAlignment="Center"/>
                 <TextBlock Text="Onaylı:" Style="{StaticResource DsFieldLabel}" Margin="0,0,4,0" VerticalAlignment="Center"/>
                 <TextBlock Text="{Binding TotalApprovedAmountDisplay}" Style="{StaticResource DsNumericValue}"
+                           Typography.NumeralAlignment="Tabular"
                            Foreground="{DynamicResource DsSuccessFgBrush}" VerticalAlignment="Center"/>
             </StackPanel>
         </DockPanel>
@@ -119,8 +126,12 @@
                                Visibility="{Binding SearchText, Converter={StaticResource NullToVis}}"/>
                 </Grid>
 
-                <!-- Filtre Gösterimi -->
+                <!-- Filtre Gösterimi + Keşiften Gelenler -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ToggleButton IsChecked="{Binding FilterDiscoveryOnly, Mode=TwoWay}"
+                                  Content="Keşiften Gelenler"
+                                  Height="32" Padding="10,0" Margin="0,0,10,0" FontSize="12" FontWeight="SemiBold"
+                                  AutomationProperties.Name="Yalnızca keşiften gelen teklifleri göster"/>
                     <TextBlock Text="Filtre:" FontSize="12"
                                Foreground="{DynamicResource ThemeTextSecondary}"
                                VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -216,8 +227,27 @@
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
 
-                        <!-- Proje Adı -->
-                        <DataGridTextColumn Header="Proje Adı" Binding="{Binding Title}" Width="*"/>
+                        <!-- Proje Adı + Keşiften Rozeti -->
+                        <DataGridTemplateColumn Header="Proje Adı" Width="*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Title}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                        <Border Background="{DynamicResource BadgeInfoBgBrush}" CornerRadius="4" Padding="6,2" Margin="8,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding DiscoveryJobId, Converter={StaticResource NullToVis}}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="Keşiften" FontSize="10.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource BadgeInfoFgBrush}"/>
+                                                <TextBlock Text="{Binding DiscoveryJobStatus, StringFormat=' · {0}'}" FontSize="10.5"
+                                                           Foreground="{DynamicResource BadgeInfoFgBrush}"
+                                                           Visibility="{Binding DiscoveryJobStatus, Converter={StaticResource NullToVis}}"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
 
                         <!-- Müşteri -->
                         <DataGridTextColumn Header="Müşteri" Binding="{Binding CustomerName}" Width="160"/>
@@ -233,9 +263,9 @@
                             </DataGridTextColumn.ElementStyle>
                         </DataGridTextColumn>
 
-                        <!-- Net Kâr (RBAC guarded: Admin/Manager only) -->
+                        <!-- Net Kâr (RBAC ViewCosts guarded) -->
                         <DataGridTextColumn Header="Net Kâr" Binding="{Binding TotalProfit, StringFormat='₺{0:N2}'}" Width="115"
-                                            Visibility="{Binding Data.CanViewProfitMargins, Source={StaticResource VmProxy}, Converter={StaticResource BoolToVis}}">
+                                            Visibility="{Binding Data.CanViewCost, Source={StaticResource VmProxy}, Converter={StaticResource BoolToVis}}">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>

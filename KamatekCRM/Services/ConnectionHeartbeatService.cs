@@ -36,7 +36,14 @@ namespace KamatekCrm.Services
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            await Task.Delay(5000, stoppingToken);
+            try
+            {
+                await Task.Delay(5000, stoppingToken);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
 
             while (!stoppingToken.IsCancellationRequested)
             {
@@ -97,7 +104,14 @@ namespace KamatekCrm.Services
                     }
                 }
 
-                await Task.Delay(nextDelay, stoppingToken);
+                try
+                {
+                    await Task.Delay(nextDelay, stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
             }
         }
 

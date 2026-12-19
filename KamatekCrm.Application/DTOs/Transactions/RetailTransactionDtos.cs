@@ -24,7 +24,12 @@ public sealed record CompleteSaleCommand(
     IReadOnlyCollection<PaymentAllocationInput> Payments,
     string? Notes,
     string CreatedBy,
-    string IdempotencyKey);
+    string IdempotencyKey,
+    string? ExcludeReservationReferenceType = null,
+    string? ExcludeReservationReferenceId = null,
+    bool DeferPhysicalStockDeduction = false,
+    DateTime? DueDateUtc = null,
+    bool CreateCustomerCustodyReservations = false);
 
 public sealed record SaleTransactionResult(int SalesOrderId, string OrderNumber, bool WasAlreadyProcessed);
 

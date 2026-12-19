@@ -1,304 +1,1092 @@
-﻿<UserControl x:Class="KamatekCrm.Views.UsersView"
+<UserControl x:Class="KamatekCrm.Views.UsersView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:components="clr-namespace:KamatekCrm.Components"
+             xmlns:helpers="clr-namespace:KamatekCrm.Helpers"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             Background="{DynamicResource SurfacePageBrush}">
+             Background="{DynamicResource DsCanvasBrush}">
 
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+        <helpers:BindingProxy x:Key="ViewModelProxy" Data="{Binding}"/>
     </UserControl.Resources>
 
-    <Grid Margin="20,16">
+    <UserControl.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CloseDrawerCommand}"/>
+    </UserControl.InputBindings>
+
+    <Grid Margin="18,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/> <!-- Row 0: Header -->
-            <RowDefinition Height="Auto"/> <!-- Row 1: KPI Cards -->
-            <RowDefinition Height="Auto"/> <!-- Row 2: Search & Filters -->
-            <RowDefinition Height="*"/>    <!-- Row 3: Users DataGrid & Detail Panel -->
+            <RowDefinition Height="Auto"/> <!-- Row 1: KPI Strip -->
+            <RowDefinition Height="Auto"/> <!-- Row 2: Search + Role/Status Chips -->
+            <RowDefinition Height="*"/>    <!-- Row 3: Users Directory DataGrid -->
+            <RowDefinition Height="Auto"/> <!-- Row 4: Paging Footer -->
         </Grid.RowDefinitions>
 
-        <!-- ═══════════════ ROW 0: HEADER ═══════════════ -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Grid.Column="0" Orientation="Horizontal">
-                <ui:SymbolIcon Symbol="People24" FontSize="26" Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center" Margin="0,0,12,0"/>
-                <StackPanel VerticalAlignment="Center">
-                    <TextBlock Text="Kullanıcı Yönetim Merkezi" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                    <TextBlock Text="Sistem kullanıcı yetkilerini, hesap durumlarını ve parolalarını yönetin" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+        <!-- ═══════════════ ROW 0: HEADER + AUDIT EXPORTS ═══════════════ -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,12">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Content="Denetim PDF"
+                               Icon="{ui:SymbolIcon DocumentPdf24}"
+                               Command="{Binding ExportSecurityAuditPdfCommand}"
+                               Appearance="Secondary"
+                               Height="34"
+                               Padding="10,0"
+                               Margin="0,0,6,0"
+                               Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.Name="Güvenlik denetim PDF raporu dışa aktar"/>
+                    <ui:Button Content="Denetim CSV"
+                               Icon="{ui:SymbolIcon Table24}"
+                               Command="{Binding ExportSecurityAuditCsvCommand}"
+                               Appearance="Secondary"
+                               Height="34"
+                               Padding="10,0"
+                               Margin="0,0,6,0"
+                               Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.Name="Güvenlik denetim CSV raporu dışa aktar"/>
+                    <ui:Button Content="Yenile"
+                               Icon="{ui:SymbolIcon ArrowClockwise24}"
+                               Command="{Binding RefreshCommand}"
+                               Appearance="Secondary"
+                               Height="34"
+                               Padding="10,0"
+                               Margin="0,0,6,0"
+                               AutomationProperties.Name="Kullanıcı listesini yenile"/>
+                    <ui:Button Content="Yeni Kullanıcı"
+                               Icon="{ui:SymbolIcon PersonAdd24}"
+                               Command="{Binding OpenCreateUserDrawerCommand}"
+                               Appearance="Primary"
+                               Height="34"
+                               Padding="12,0"
+                               Visibility="{Binding IsAdmin, Converter={StaticResource BoolToVis}}"
+                               AutomationProperties.Name="Yeni kullanıcı oluştur"/>
                 </StackPanel>
-            </StackPanel>
 
-            <!-- Current User Info -->
-            <Border Grid.Column="2" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="10" Padding="14,6"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                <StackPanel Orientation="Horizontal">
-                    <ui:SymbolIcon Symbol="Person24" FontSize="20" Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="40" Height="40" CornerRadius="10" Margin="0,0,12,0"
+                            Background="{DynamicResource ThemePrimaryLight}">
+                        <ui:SymbolIcon Symbol="People24" FontSize="22" Foreground="{DynamicResource ThemePrimary}"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="{Binding CurrentUserName}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextHeadingBrush}"/>
-                        <TextBlock Text="{Binding CurrentUserRole}" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource ThemePrimary}"/>
+                        <TextBlock Text="Kullanıcılar, Roller &amp; Güvenlik Merkezi"
+                                   FontSize="19" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="500k ölçekli dizin, DB kalıcı kilitleme, dinamik RBAC, aktif oturumlar ve denetim raporları"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,1,0,0"/>
                     </StackPanel>
                 </StackPanel>
-            </Border>
-        </Grid>
+            </DockPanel>
 
-        <!-- ═══════════════ ROW 1: KPI CARDS ═══════════════ -->
-        <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,12">
-            <components:KmKpiCard Title="Toplam Kullanıcı"
-                                   Value="{Binding TotalUsersCount}"
-                                   Icon="&#xE716;"
-                                   MaxHeight="76"
-                                   AccentBrush="{DynamicResource ThemePrimary}"
-                                   Margin="0,0,10,0"/>
-            <components:KmKpiCard Title="Aktif Personel"
-                                   Value="{Binding ActiveTechniciansCount}"
-                                   Icon="&#xE90F;"
-                                   MaxHeight="76"
-                                   AccentBrush="{DynamicResource ThemeSuccess}"
-                                   Margin="0,0,10,0"/>
-            <components:KmKpiCard Title="Yöneticiler"
-                                   Value="{Binding AdminCount}"
-                                   Icon="&#xE7EF;"
-                                   MaxHeight="76"
-                                   AccentBrush="{DynamicResource ThemeWarning}"
-                                   Margin="0,0,0,0"/>
+            <!-- Inline Exported Report Ready Banner (0 ShowDialog) -->
+            <Border Margin="0,8,0,0" Padding="10,6" CornerRadius="8"
+                    Background="{DynamicResource StatusSuccessBg}"
+                    Visibility="{Binding HasLastExportedReport, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Content="Dosyayı Aç"
+                                   Command="{Binding OpenLastExportedReportCommand}"
+                                   Appearance="Primary"
+                                   Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                   AutomationProperties.Name="Oluşturulan denetim raporunu aç"/>
+                        <ui:Button Content="Kapat"
+                                   Command="{Binding DismissExportBannerCommand}"
+                                   Appearance="Secondary"
+                                   Height="26" Padding="8,0" FontSize="11"
+                                   AutomationProperties.Name="Rapor bildirimini kapat"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding LastExportedReportBanner}"
+                               FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource StatusSuccessFg}"
+                               VerticalAlignment="Center"/>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+
+        <!-- ═══════════════ ROW 1: KPI STRIP (5 METRICS) ═══════════════ -->
+        <UniformGrid Grid.Row="1" Columns="5" Margin="0,0,0,12">
+            <Border CornerRadius="10" Padding="12,8" Margin="0,0,8,0"
+                    Background="{DynamicResource DsSurfaceBrush}"
+                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="Toplam Kullanıcı" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBlock Text="{Binding TotalUsersCount}" FontSize="18" FontWeight="Bold"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <Border CornerRadius="10" Padding="12,8" Margin="0,0,8,0"
+                    Background="{DynamicResource StatusSuccessBg}"
+                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="Aktif Hesap" FontSize="11" Foreground="{DynamicResource StatusSuccessFg}"/>
+                    <TextBlock Text="{Binding ActiveUsersCount}" FontSize="18" FontWeight="Bold"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusSuccessFg}"/>
+                </StackPanel>
+            </Border>
+
+            <Border CornerRadius="10" Padding="12,8" Margin="0,0,8,0"
+                    Background="{DynamicResource StatusWarningBg}"
+                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="Kilitli Hesap" FontSize="11" Foreground="{DynamicResource StatusWarningFgDark}"/>
+                    <TextBlock Text="{Binding LockedUsersCount}" FontSize="18" FontWeight="Bold"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusWarningFgDark}"/>
+                </StackPanel>
+            </Border>
+
+            <Border CornerRadius="10" Padding="12,8" Margin="0,0,8,0"
+                    Background="{DynamicResource StatusInfoBg}"
+                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="Yönetici (Admin)" FontSize="11" Foreground="{DynamicResource StatusInfoFg}"/>
+                    <TextBlock Text="{Binding AdminCount}" FontSize="18" FontWeight="Bold"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusInfoFg}"/>
+                </StackPanel>
+            </Border>
+
+            <Border CornerRadius="10" Padding="12,8"
+                    Background="{DynamicResource DsSurfaceBrush}"
+                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="Aktif Teknisyen" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBlock Text="{Binding ActiveTechniciansCount}" FontSize="18" FontWeight="Bold"
+                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource ThemePrimary}"/>
+                </StackPanel>
+            </Border>
         </UniformGrid>
 
-        <!-- ═══════════════ ROW 2: TOOLBAR & SEARCH ═══════════════ -->
-        <Border Grid.Row="2" CornerRadius="10" Padding="12,8" Margin="0,0,0,12"
-                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MaxWidth="320"/>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
+        <!-- ═══════════════ ROW 2: SEARCH + FILTER CHIPS ═══════════════ -->
+        <Border Grid.Row="2" CornerRadius="10" Padding="12,10" Margin="0,0,0,10"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+            <StackPanel>
+                <Grid Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="320"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
 
-                <!-- Search Input -->
-                <ui:TextBox Grid.Column="0" Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                            PlaceholderText="Kullanıcı adı veya ad soyad ile ara..."
-                            Icon="{ui:SymbolIcon Search24}" Height="38"/>
+                    <ui:TextBox Grid.Column="0"
+                                Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                PlaceholderText="Ad, soyad, kullanıcı adı veya telefon ara..."
+                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                Icon="{ui:SymbolIcon Search24}"
+                                Height="36" FontSize="13"
+                                AutomationProperties.Name="Kullanıcı ara"/>
 
-                <!-- Filters -->
-                <components:KmFilterPanel Grid.Column="1" Margin="14,0,0,0"
-                                           CategoryItems="{Binding CategoryItems}"
-                                           SelectedCategory="{Binding SelectedCategory}"
-                                           StatusItems="{Binding StatusItems}"
-                                           SelectedStatus="{Binding SelectedStatus}"/>
+                    <!-- Durum Filtre Çipleri -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Durum:" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ItemsControl ItemsSource="{Binding StatusFilterChips}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <ui:Button Content="{Binding}"
+                                               Command="{Binding Data.SelectStatusFilterChipCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Secondary"
+                                               Height="28" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                               AutomationProperties.Name="{Binding StringFormat='Durum filtresi: {0}'}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
 
-                <!-- Actions -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                    <ui:Button Content="Yenile" Icon="{ui:SymbolIcon ArrowSync24}"
-                               Command="{Binding RefreshCommand}" Appearance="Secondary"
-                               Height="38" Padding="14,0" Margin="0,0,8,0" Cursor="Hand"/>
-                    
-                    <ui:Button Content="Yeni Kullanıcı Ekle" Icon="{ui:SymbolIcon PersonAdd24}"
-                               Command="{Binding AddUserCommand}"
-                               Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource TextOnPrimaryBrush}" FontWeight="SemiBold"
-                               Height="38" Padding="16,0" IsEnabled="{Binding IsAdmin}" Cursor="Hand"/>
-                </StackPanel>
-            </Grid>
+                    <ui:Button Grid.Column="3"
+                               Content="Filtreleri Temizle"
+                               Command="{Binding ClearFiltersCommand}"
+                               Appearance="Secondary"
+                               Height="30" Padding="10,0" FontSize="11"
+                               AutomationProperties.Name="Tüm filtreleri temizle"/>
+                </Grid>
+
+                <!-- Rol Filtre Çipleri -->
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Rol:" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ItemsControl ItemsSource="{Binding RoleFilterChips}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <ui:Button Content="{Binding}"
+                                               Command="{Binding Data.SelectRoleFilterChipCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Secondary"
+                                               Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                               AutomationProperties.Name="{Binding StringFormat='Rol filtresi: {0}'}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </StackPanel>
         </Border>
 
-        <!-- ═══════════════ ROW 3: MAIN GRID (LEFT: USERS TABLE, RIGHT: USER PROFILE PREVIEW CARD) ═══════════════ -->
-        <Grid Grid.Row="3">
+        <!-- ═══════════════ ROW 3: USERS DIRECTORY DATAGRID ═══════════════ -->
+        <Border Grid.Row="3" CornerRadius="10"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1"
+                ClipToBounds="True">
+            <DataGrid x:Name="UsersDataGrid"
+                      ItemsSource="{Binding DirectoryUsers}"
+                      SelectedItem="{Binding SelectedDirectoryUser, Mode=TwoWay}"
+                      AutoGenerateColumns="False"
+                      IsReadOnly="True"
+                      CanUserAddRows="False"
+                      CanUserDeleteRows="False"
+                      HeadersVisibility="Column"
+                      ColumnHeaderHeight="36"
+                      RowHeight="48"
+                      GridLinesVisibility="Horizontal"
+                      Background="Transparent"
+                      BorderThickness="0"
+                      AutomationProperties.Name="Kullanıcı dizini tablosu">
+                <DataGrid.Columns>
+                    <!-- Kullanıcı + 36x36 Circular Avatar / Monogram -->
+                    <DataGridTemplateColumn Header="Kullanıcı" Width="*" MinWidth="210">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="8,4">
+                                    <Border Width="36" Height="36" CornerRadius="18" Margin="0,0,10,0"
+                                            Background="{DynamicResource ThemePrimaryLight}"
+                                            BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1"
+                                            ClipToBounds="True">
+                                        <Grid>
+                                            <TextBlock Text="{Binding FullName, Converter={StaticResource MonogramText}}"
+                                                       FontSize="12" FontWeight="Bold"
+                                                       Foreground="{DynamicResource ThemePrimary}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                            <Image Source="{Binding AvatarPath, Converter={StaticResource LogoPathToImage}, ConverterParameter=72}"
+                                                   Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding FullName}" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding Username, StringFormat='@{0}'}" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- Rol Rozeti -->
+                    <DataGridTemplateColumn Header="Rol" Width="136">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Border CornerRadius="8" Padding="8,3" HorizontalAlignment="Left" VerticalAlignment="Center"
+                                        Background="{DynamicResource StatusInfoBg}">
+                                    <TextBlock Text="{Binding RoleDisplay}" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource StatusInfoFg}"/>
+                                </Border>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- Durum / Kilit Rozeti -->
+                    <DataGridTemplateColumn Header="Durum" Width="120">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border CornerRadius="8" Padding="8,3" Background="{DynamicResource StatusSuccessBg}"
+                                            Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Aktif" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource StatusSuccessFg}"/>
+                                    </Border>
+                                    <Border CornerRadius="8" Padding="8,3" Background="{DynamicResource SurfaceSubtleBrush}"
+                                            Visibility="{Binding IsActive, Converter={StaticResource InverseBoolToVis}}">
+                                        <TextBlock Text="Pasif" FontSize="11" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    </Border>
+                                    <Border CornerRadius="8" Padding="6,3" Margin="4,0,0,0" Background="{DynamicResource StatusWarningBg}"
+                                            Visibility="{Binding IsLockedOut, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Kilitli" FontSize="11" FontWeight="Bold"
+                                                   Foreground="{DynamicResource StatusWarningFgDark}"/>
+                                    </Border>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- Son Giriş (.ToLocalTime()) -->
+                    <DataGridTemplateColumn Header="Son Giriş" Width="136">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <TextBlock Text="{Binding LastLoginLocalDisplay}"
+                                           FontSize="12"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+
+                    <!-- Satır İçi Hızlı İşlemler -->
+                    <DataGridTemplateColumn Header="Hızlı İşlemler" Width="335">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center"
+                                            Visibility="{Binding Data.IsAdmin, Source={StaticResource ViewModelProxy}, Converter={StaticResource BoolToVis}}">
+                                    <ui:Button Content="Düzenle"
+                                               Command="{Binding Data.OpenEditProfileDrawerCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Secondary"
+                                               Height="28" Padding="8,0" FontSize="11" Margin="0,0,4,0"
+                                               AutomationProperties.Name="{Binding FullName, StringFormat='Düzenle: {0}'}"/>
+                                    <ui:Button Content="Yetkiler"
+                                               Command="{Binding Data.OpenPermissionsDrawerCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Secondary"
+                                               Height="28" Padding="8,0" FontSize="11" Margin="0,0,4,0"
+                                               AutomationProperties.Name="{Binding FullName, StringFormat='Yetki matrisi: {0}'}"/>
+                                    <ui:Button Content="Şifre Sıfırla"
+                                               Command="{Binding Data.OpenResetPasswordDrawerCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Secondary"
+                                               Height="28" Padding="8,0" FontSize="11" Margin="0,0,4,0"
+                                               AutomationProperties.Name="{Binding FullName, StringFormat='Şifre sıfırla: {0}'}"/>
+                                    <ui:Button Content="Kilidi Aç"
+                                               Command="{Binding Data.UnlockUserCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Primary"
+                                               Height="28" Padding="8,0" FontSize="11" Margin="0,0,4,0"
+                                               Visibility="{Binding IsLockedOut, Converter={StaticResource BoolToVis}}"
+                                               AutomationProperties.Name="{Binding FullName, StringFormat='Kilidi aç: {0}'}"/>
+                                    <ui:Button Content="Pasife Al"
+                                               Command="{Binding Data.OpenConfirmDeactivateDrawerCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Secondary"
+                                               Height="28" Padding="8,0" FontSize="11"
+                                               Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}"
+                                               AutomationProperties.Name="{Binding FullName, StringFormat='Pasife al: {0}'}"/>
+                                    <ui:Button Content="Aktifleştir"
+                                               Command="{Binding Data.ReactivateUserCommand, Source={StaticResource ViewModelProxy}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Primary"
+                                               Height="28" Padding="8,0" FontSize="11"
+                                               Visibility="{Binding IsActive, Converter={StaticResource InverseBoolToVis}}"
+                                               AutomationProperties.Name="{Binding FullName, StringFormat='Aktifleştir: {0}'}"/>
+                                </StackPanel>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
+                </DataGrid.Columns>
+            </DataGrid>
+        </Border>
+
+        <!-- ═══════════════ ROW 4: PAGING FOOTER ═══════════════ -->
+        <DockPanel Grid.Row="4" Margin="0,10,0,0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <ui:Button Content="Önceki"
+                           Command="{Binding PreviousPageCommand}"
+                           Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,6,0"
+                           AutomationProperties.Name="Önceki kullanıcı sayfası"/>
+                <ui:Button Content="Sonraki"
+                           Command="{Binding NextPageCommand}"
+                           Appearance="Secondary" Height="30" Padding="10,0"
+                           AutomationProperties.Name="Sonraki kullanıcı sayfası"/>
+            </StackPanel>
+            <TextBlock Text="{Binding PageDisplay}"
+                       FontSize="12"
+                       Typography.NumeralAlignment="Tabular"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       VerticalAlignment="Center"/>
+        </DockPanel>
+
+        <!-- ═══════════════ INLINE SLIDE-OVER DRAWER (0 ShowDialog, Esc Closes) ═══════════════ -->
+        <Grid Grid.Row="0" Grid.RowSpan="5"
+              Visibility="{Binding IsDrawerOpen, Converter={StaticResource BoolToVis}}"
+              Panel.ZIndex="20">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="320"/>
+                <ColumnDefinition Width="540"/>
             </Grid.ColumnDefinitions>
 
-            <!-- LEFT: USERS DATAGRID -->
-            <Border Grid.Column="0" Margin="0,0,14,0" CornerRadius="10" Padding="0"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+            <!-- Dimmed Backdrop -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource DsCanvasBrush}"
+                    Opacity="0.65"/>
+
+            <!-- Slide-Over Panel -->
+            <Border Grid.Column="1"
+                    CornerRadius="12"
+                    Background="{DynamicResource DsSurfaceBrush}"
+                    BorderBrush="{DynamicResource DsDividerBrush}"
+                    BorderThickness="1"
+                    Padding="18">
                 <Grid>
-                    <DataGrid x:Name="UsersDataGrid" ItemsSource="{Binding Users}"
-                              SelectedItem="{Binding SelectedUser}"
-                              AutoGenerateColumns="False"
-                              IsReadOnly="True"
-                              SelectionMode="Single"
-                              RowHeight="48"
-                              Background="Transparent" BorderThickness="0"
-                              GridLinesVisibility="Horizontal" HeadersVisibility="Column"
-                              AlternatingRowBackground="{DynamicResource HoverOverlayBrush}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="#" Binding="{Binding Id}" Width="50"/>
-
-                            <DataGridTemplateColumn Header="Kullanıcı Bilgisi" Width="*" MinWidth="180">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <components:KmAvatar FullName="{Binding AdSoyad}" 
-                                                                 Size="Medium" 
-                                                                 VerticalAlignment="Center" 
-                                                                 Margin="0,0,12,0"/>
-                                            <StackPanel VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding AdSoyad}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextHeadingBrush}"/>
-                                                <TextBlock Text="{Binding Username}" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11"/>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="Rol" Width="120">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <Border CornerRadius="8" Padding="8,4" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                            <Border.Style>
-                                                <Style TargetType="Border">
-                                                    <Setter Property="Background" Value="{DynamicResource AccentOverlayBrush}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding Role}" Value="Admin">
-                                                            <Setter Property="Background" Value="{DynamicResource StatusWarningBg}"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding Role}" Value="Technician">
-                                                            <Setter Property="Background" Value="{DynamicResource StatusInfoBg}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Border.Style>
-                                            <TextBlock FontSize="11" FontWeight="Bold">
-                                                <TextBlock.Style>
-                                                    <Style TargetType="TextBlock">
-                                                        <Style.Triggers>
-                                                            <DataTrigger Binding="{Binding Role}" Value="Admin">
-                                                                <Setter Property="Text" Value="👑 Patron"/>
-                                                                <Setter Property="Foreground" Value="{DynamicResource StatusWarningFg}"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding Role}" Value="Technician">
-                                                                <Setter Property="Text" Value="🔧 Personel"/>
-                                                                <Setter Property="Foreground" Value="{DynamicResource StatusInfoFg}"/>
-                                                            </DataTrigger>
-                                                            <DataTrigger Binding="{Binding Role}" Value="Viewer">
-                                                                <Setter Property="Text" Value="👁️ İzleyici"/>
-                                                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                                            </DataTrigger>
-                                                        </Style.Triggers>
-                                                    </Style>
-                                                </TextBlock.Style>
-                                            </TextBlock>
-                                        </Border>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTemplateColumn Header="Durum" Width="90">
-                                <DataGridTemplateColumn.CellTemplate>
-                                    <DataTemplate>
-                                        <components:KmStatusBadge VerticalAlignment="Center">
-                                            <components:KmStatusBadge.Style>
-                                                <Style TargetType="components:KmStatusBadge">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                            <Setter Property="Status" Value="Success"/>
-                                                            <Setter Property="Text" Value="Aktif"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding IsActive}" Value="False">
-                                                            <Setter Property="Status" Value="Error"/>
-                                                            <Setter Property="Text" Value="Pasif"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </components:KmStatusBadge.Style>
-                                        </components:KmStatusBadge>
-                                    </DataTemplate>
-                                </DataGridTemplateColumn.CellTemplate>
-                            </DataGridTemplateColumn>
-
-                            <DataGridTextColumn Header="Kayıt Tarihi" Binding="{Binding CreatedDate, StringFormat={}{0:dd.MM.yyyy}, TargetNullValue='-'}" Width="110"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
-
-                    <components:KmEmptyState Panel.ZIndex="1"
-                                             Icon="&#xE77B;" Title="Kullanıcı Bulunamadı"
-                                             Message="Arama kriterlerine uygun kullanıcı yok."
-                                             AutomationProperties.Name="Kullanıcı listesi boş"
-                                             Visibility="{Binding HasItems, ElementName=UsersDataGrid, Converter={StaticResource InvertedBoolToVis}}"/>
-                </Grid>
-            </Border>
-
-            <!-- RIGHT: SELECTED USER PROFILE PREVIEW CARD -->
-            <Border Grid.Column="1" CornerRadius="10" Padding="16"
-                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
-                <Grid>
-                    <!-- Empty State when no user is selected -->
-                    <components:KmEmptyState Icon="&#xE77B;" Title="Kullanıcı Seçilmedi"
-                                             Message="Detaylarını görüntülemek ve işlem yapmak için listeden bir kullanıcı seçin."
-                                             VerticalAlignment="Center" HorizontalAlignment="Center"
-                                             Visibility="{Binding HasSelectedUser, Converter={StaticResource InvertedBoolToVis}}"/>
-
-                    <!-- User Detail Content -->
-                    <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                  Visibility="{Binding HasSelectedUser, Converter={StaticResource BoolToVis}}">
-                        <StackPanel DataContext="{Binding SelectedUser}">
-                            <!-- Header Avatar & Name -->
-                            <StackPanel HorizontalAlignment="Center" Margin="0,0,0,14">
-                                <components:KmAvatar FullName="{Binding AdSoyad}" Size="Large" HorizontalAlignment="Center" Margin="0,0,0,8"/>
-                                <TextBlock Text="{Binding AdSoyad}" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}" HorizontalAlignment="Center" TextAlignment="Center"/>
-                                <TextBlock Text="{Binding Username, StringFormat='@{0}'}" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    <!-- Drawer Header with 36x36 Avatar -->
+                    <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                        <ui:Button DockPanel.Dock="Right"
+                                   Command="{Binding CloseDrawerCommand}"
+                                   Appearance="Secondary"
+                                   Height="32" Width="32" Padding="0"
+                                   ToolTip="Kapat (Esc)"
+                                   AutomationProperties.Name="Çekmeceyi kapat">
+                            <ui:SymbolIcon Symbol="Dismiss24"/>
+                        </ui:Button>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="36" Height="36" CornerRadius="18" Margin="0,0,10,0"
+                                    Background="{DynamicResource ThemePrimaryLight}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1"
+                                    ClipToBounds="True">
+                                <Grid>
+                                    <TextBlock Text="{Binding DrawerTitle, Converter={StaticResource MonogramText}}"
+                                               FontSize="12" FontWeight="Bold"
+                                               Foreground="{DynamicResource ThemePrimary}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <Image Source="{Binding DrawerAvatarPath, Converter={StaticResource LogoPathToImage}, ConverterParameter=72}"
+                                           Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality"/>
+                                </Grid>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding DrawerTitle}" FontSize="15" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                <TextBlock Text="{Binding DrawerSubtitle}" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,1,0,0"/>
                             </StackPanel>
+                        </StackPanel>
+                    </DockPanel>
 
-                            <Separator Margin="0,0,0,14" Background="{DynamicResource BorderSubtleBrush}"/>
+                    <!-- Inline Status / Error / Clipboard Banner + 4 Drawer Sub-Tabs -->
+                    <StackPanel Grid.Row="1">
+                        <DockPanel Margin="0,0,0,10" Visibility="{Binding ShowDrawerSubTabs, Converter={StaticResource BoolToVis}}">
+                            <Border DockPanel.Dock="Right" CornerRadius="10" Padding="7,2" VerticalAlignment="Center"
+                                    Background="{DynamicResource StatusWarningBg}"
+                                    Visibility="{Binding HasDirtyPermissionChanges, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding DirtyPermissionBadgeText}" FontSize="10" FontWeight="Bold"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource StatusWarningFgDark}"/>
+                            </Border>
+                            <StackPanel Orientation="Horizontal">
+                                <ui:Button Content="Profil"
+                                           Command="{Binding SwitchDrawerTabCommand}"
+                                           CommandParameter="0"
+                                           Appearance="Secondary"
+                                           Height="28" Padding="10,0" FontSize="11" Margin="0,0,4,0"
+                                           AutomationProperties.Name="Profil sekmesi"/>
+                                <ui:Button Content="Yetkiler"
+                                           Command="{Binding SwitchDrawerTabCommand}"
+                                           CommandParameter="1"
+                                           Appearance="Secondary"
+                                           Height="28" Padding="10,0" FontSize="11" Margin="0,0,4,0"
+                                           AutomationProperties.Name="Yetki matrisi sekmesi"/>
+                                <ui:Button Content="Oturumlar"
+                                           Command="{Binding SwitchDrawerTabCommand}"
+                                           CommandParameter="2"
+                                           Appearance="Secondary"
+                                           Height="28" Padding="10,0" FontSize="11" Margin="0,0,4,0"
+                                           AutomationProperties.Name="Oturumlar ve güvenlik sekmesi"/>
+                                <ui:Button Content="Aktivite"
+                                           Command="{Binding SwitchDrawerTabCommand}"
+                                           CommandParameter="3"
+                                           Appearance="Secondary"
+                                           Height="28" Padding="10,0" FontSize="11"
+                                           AutomationProperties.Name="Aktivite geçmişi sekmesi"/>
+                            </StackPanel>
+                        </DockPanel>
 
-                            <!-- User Info List -->
-                            <StackPanel Margin="0,0,0,14">
-                                <TextBlock Text="TELEFON" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock Text="{Binding Phone, TargetNullValue='Belirtilmemiş'}" FontSize="13" Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,10"/>
+                        <Border CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                                Background="{DynamicResource StatusWarningBg}"
+                                Visibility="{Binding HasDrawerStatusBanner, Converter={StaticResource BoolToVis}}">
+                            <TextBlock Text="{Binding DrawerStatusBanner}"
+                                       FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource StatusWarningFgDark}"
+                                       TextWrapping="Wrap"/>
+                        </Border>
+                    </StackPanel>
 
-                                <TextBlock Text="HESAP DURUMU" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                <StackPanel Orientation="Horizontal" Margin="0,4,0,10">
-                                    <components:KmStatusBadge>
-                                        <components:KmStatusBadge.Style>
-                                            <Style TargetType="components:KmStatusBadge">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                        <Setter Property="Status" Value="Success"/>
-                                                        <Setter Property="Text" Value="Aktif Kullanıcı"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsActive}" Value="False">
-                                                        <Setter Property="Status" Value="Error"/>
-                                                        <Setter Property="Text" Value="Pasif / Engelli"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </components:KmStatusBadge.Style>
-                                    </components:KmStatusBadge>
+                    <!-- Scrollable Drawer Body -->
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="0,0,4,0">
+                        <StackPanel>
+                            <!-- TAB 0: PROFIL & GUVENLIK / CREATE / RESET / DEACTIVATE -->
+                            <StackPanel Visibility="{Binding IsProfileDrawerTab, Converter={StaticResource BoolToVis}}">
+                            <!-- CREATE / EDIT PROFILE FIELDS -->
+                            <StackPanel Visibility="{Binding IsCreateOrEditMode, Converter={StaticResource BoolToVis}}">
+                                <!-- Inline Profil Fotoğrafı Yükleyici (EditProfile) -->
+                                <components:LogoUploadControl Margin="0,0,0,12"
+                                                              TitleText="Profil Fotoğrafı (Avatar)"
+                                                              SubtitleText="Sürükle-bırak veya seç (.png, .jpg, .webp, max 5 MB)"
+                                                              PreviewSize="44"
+                                                              LogoPath="{Binding DrawerAvatarPath, Mode=TwoWay}"
+                                                              DisplayName="{Binding DrawerAd}"
+                                                              FileSelectedCommand="{Binding UploadDrawerAvatarCommand}"
+                                                              RemoveCommand="{Binding RemoveDrawerAvatarCommand}"
+                                                              Visibility="{Binding ShowDrawerSubTabs, Converter={StaticResource BoolToVis}}"/>
+
+                                <StackPanel Margin="0,0,0,10" Visibility="{Binding IsCreateMode, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="Kullanıcı Adı *" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                    <ui:TextBox Text="{Binding DrawerUsername, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Örn: ahmet.yilmaz"
+                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                Height="36"
+                                                AutomationProperties.Name="Kullanıcı adı"/>
                                 </StackPanel>
 
-                                <TextBlock Text="KAYIT TARİHİ" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock Text="{Binding CreatedDate, StringFormat={}{0:dd MMMM yyyy HH:mm}}" FontSize="13" Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Ad *" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                        <ui:TextBox Text="{Binding DrawerAd, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="Ad"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    Height="36"
+                                                    AutomationProperties.Name="Ad"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Soyad *" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                        <ui:TextBox Text="{Binding DrawerSoyad, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="Soyad"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    Height="36"
+                                                    AutomationProperties.Name="Soyad"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Telefon" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                        <ui:TextBox Text="{Binding DrawerPhone, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="05XX XXX XX XX"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    Height="36"
+                                                    AutomationProperties.Name="Telefon"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Maks. İskonto (%)" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                        <ui:TextBox Text="{Binding DrawerMaxDiscountPercent, UpdateSourceTrigger=PropertyChanged, TargetNullValue=''}"
+                                                    PlaceholderText="Limitsiz"
+                                                    Typography.NumeralAlignment="Tabular"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    Height="36"
+                                                    AutomationProperties.Name="Maksimum iskonto yüzdesi"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <!-- Visual Role Selection Cards -->
+                                <TextBlock Text="Rol Seçimi *" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                                <ItemsControl ItemsSource="{Binding RoleCardOptions}" Margin="0,0,0,12">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <ui:Button Command="{Binding Data.SelectDrawerRoleCardCommand, Source={StaticResource ViewModelProxy}}"
+                                                       CommandParameter="{Binding}"
+                                                       Appearance="Secondary"
+                                                       HorizontalAlignment="Stretch"
+                                                       HorizontalContentAlignment="Stretch"
+                                                       Padding="10,7"
+                                                       Margin="0,0,0,6"
+                                                       AutomationProperties.Name="{Binding DisplayTitle}">
+                                                <DockPanel>
+                                                    <Border DockPanel.Dock="Right" CornerRadius="8" Padding="6,2"
+                                                            Background="{DynamicResource StatusSuccessBg}"
+                                                            Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="Seçili" FontSize="10" FontWeight="Bold"
+                                                                   Foreground="{DynamicResource StatusSuccessFg}"/>
+                                                    </Border>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding DisplayTitle}" FontSize="12" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        <TextBlock Text="{Binding Summary}" FontSize="11"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </ui:Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <StackPanel Margin="0,0,0,10">
+                                    <CheckBox Content="Hesap Aktif" IsChecked="{Binding DrawerIsActive, Mode=TwoWay}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                    <CheckBox Content="Maliyet Altı Satış Yapabilir" IsChecked="{Binding DrawerCanSellBelowCost, Mode=TwoWay}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                    <CheckBox Content="Finans &amp; Kasa Erişimi" IsChecked="{Binding DrawerCanViewFinance, Mode=TwoWay}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                    <CheckBox Content="Satın Alma Onayı" IsChecked="{Binding DrawerCanApprovePurchase, Mode=TwoWay}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                    <CheckBox Content="Kayıt Silme Yetkisi" IsChecked="{Binding DrawerCanDeleteRecords, Mode=TwoWay}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                </StackPanel>
                             </StackPanel>
 
-                            <Separator Margin="0,0,0,14" Background="{DynamicResource BorderSubtleBrush}"/>
+                            <!-- SMART PASSWORD SECTION (Create & ResetPassword) -->
+                            <Border CornerRadius="10" Padding="12" Margin="0,4,0,10"
+                                    Background="{DynamicResource DsCanvasBrush}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1"
+                                    Visibility="{Binding ShowPasswordSection, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <ui:Button DockPanel.Dock="Right"
+                                                   Content="Geçici Parola Üret &amp; Kopyala"
+                                                   Icon="{ui:SymbolIcon Key24}"
+                                                   Command="{Binding GenerateAndCopyTempPasswordCommand}"
+                                                   Appearance="Secondary"
+                                                   Height="28" Padding="10,0" FontSize="11"
+                                                   AutomationProperties.Name="Güçlü geçici parola üret ve panoya kopyala"/>
+                                        <TextBlock Text="Parola *" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                    </DockPanel>
 
-                            <!-- Actions for Selected User -->
-                            <StackPanel>
-                                <ui:Button Content="Bilgileri Düzenle" Icon="{ui:SymbolIcon Edit24}"
-                                           Command="{Binding DataContext.EditUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                           Appearance="Primary" Height="38" Margin="0,0,0,8" HorizontalAlignment="Stretch" Cursor="Hand"/>
+                                    <ui:TextBox Text="{Binding DrawerPassword, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Güçlü parola girin veya üretin..."
+                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                Height="36" FontSize="13"
+                                                AutomationProperties.Name="Kullanıcı parolası"/>
 
-                                <ui:Button Content="Şifre Değiştir" Icon="{ui:SymbolIcon Password24}"
-                                           Command="{Binding DataContext.SetPasswordCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                           Appearance="Secondary" Height="38" Margin="0,0,0,8" HorizontalAlignment="Stretch" Cursor="Hand"/>
+                                    <!-- Live Strength Bar -->
+                                    <DockPanel Margin="0,8,0,2">
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding PasswordStrengthLabel}"
+                                                   FontSize="11" FontWeight="Bold"
+                                                   Foreground="{DynamicResource ThemePrimary}"/>
+                                        <TextBlock Text="Parola Gücü" FontSize="11"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    </DockPanel>
+                                    <ProgressBar Minimum="0" Maximum="100"
+                                                 Value="{Binding PasswordStrengthScore}"
+                                                 Height="6" Margin="0,2,0,6"
+                                                 Foreground="{DynamicResource ThemePrimary}"
+                                                 Background="{DynamicResource DsDividerBrush}"/>
+                                    <TextBlock Text="{Binding PasswordPolicyHint}"
+                                               FontSize="11"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap" Margin="0,0,0,8"/>
 
-                                <ui:Button Content="Geçici Şifre Oluştur / Sıfırla" Icon="{ui:SymbolIcon Key24}"
-                                           Command="{Binding DataContext.ResetPasswordCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                           Appearance="Secondary" Height="38" Margin="0,0,0,8" HorizontalAlignment="Stretch" Cursor="Hand"/>
+                                    <CheckBox Content="İlk girişte parolasını değiştirmeye zorla"
+                                              IsChecked="{Binding DrawerMustChangePassword, Mode=TwoWay}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}"
+                                              AutomationProperties.Name="İlk girişte parola değişimi zorunlu"/>
+                                </StackPanel>
+                            </Border>
 
-                                <ui:Button Content="Hesabı Pasife Al / Sil" Icon="{ui:SymbolIcon Delete24}"
-                                           Command="{Binding DataContext.DeleteUserCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                           Appearance="Danger" Height="38" HorizontalAlignment="Stretch" Cursor="Hand"/>
+                            <!-- CONFIRM DEACTIVATE INFO -->
+                            <Border CornerRadius="10" Padding="14" Margin="0,4,0,10"
+                                    Background="{DynamicResource DsCanvasBrush}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1"
+                                    Visibility="{Binding IsConfirmDeactivateMode, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <TextBlock Text="Güvenli Pasife Alma Onayı" FontSize="14" FontWeight="Bold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Kullanıcı fiziksel olarak silinmez; geçmiş fatura, servis ve denetim kayıtları korunur. Aktif oturumlar SecurityStamp rotasyonu ile geçersiz kılınır. Son aktif Admin hesabı sistem tarafından korunur."
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                            </StackPanel>
+
+                            <!-- TAB 1: GORSEL YETKI MATRISI & OPERASYONEL LIMITLER -->
+                            <StackPanel Visibility="{Binding IsPermissionsDrawerTab, Converter={StaticResource BoolToVis}}">
+                                <!-- Kaynak Kullanıcıdan Yetki Kopyala & Rol Varsayılanına Sıfırla -->
+                                <Border CornerRadius="10" Padding="12" Margin="0,0,0,10"
+                                        Background="{DynamicResource DsCanvasBrush}"
+                                        BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <DockPanel Margin="0,0,0,8">
+                                            <ui:Button DockPanel.Dock="Right"
+                                                       Content="Rol Varsayılanına Sıfırla"
+                                                       Command="{Binding ResetOverridesToRoleDefaultCommand}"
+                                                       Appearance="Secondary"
+                                                       Height="26" Padding="8,0" FontSize="11"
+                                                       AutomationProperties.Name="Tüm yetki istisnalarını rol varsayılanına sıfırla"/>
+                                            <TextBlock Text="Kaynak Kullanıcıdan Yetki Kopyala" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ComboBox Grid.Column="0"
+                                                      ItemsSource="{Binding CloneSourceUsers}"
+                                                      SelectedItem="{Binding SelectedCloneSourceUser, Mode=TwoWay}"
+                                                      DisplayMemberPath="FullName"
+                                                      Foreground="{DynamicResource TextPrimaryBrush}"
+                                                      Height="32"
+                                                      AutomationProperties.Name="Yetki kopyalanacak kaynak kullanıcı"/>
+                                            <ui:Button Grid.Column="1"
+                                                       Content="Yetkileri Kopyala"
+                                                       Command="{Binding ClonePermissionsFromSelectedUserCommand}"
+                                                       Appearance="Secondary"
+                                                       Height="32" Padding="10,0" Margin="8,0,0,0" FontSize="11"
+                                                       AutomationProperties.Name="Seçili kullanıcıdan yetkileri kopyala"/>
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Operasyonel Limitler Kartı (İskonto, Maliyet Altı, Depo Kapsamı) -->
+                                <Border CornerRadius="10" Padding="12" Margin="0,0,0,10"
+                                        Background="{DynamicResource DsCanvasBrush}"
+                                        BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Text="Operasyonel Limitler &amp; Depo Kapsamı" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+
+                                        <!-- İskonto Tavanı Çipleri + Özel Yüzde -->
+                                        <TextBlock Text="Maksimum İskonto Tavanı" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="86"/>
+                                            </Grid.ColumnDefinitions>
+                                            <ItemsControl Grid.Column="0" ItemsSource="{Binding QuickDiscountChips}" VerticalAlignment="Center">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <ui:Button Content="{Binding}"
+                                                                   Command="{Binding Data.SelectQuickDiscountChipCommand, Source={StaticResource ViewModelProxy}}"
+                                                                   CommandParameter="{Binding}"
+                                                                   Appearance="Secondary"
+                                                                   Height="26" Padding="8,0" FontSize="11" Margin="0,0,4,4"
+                                                                   AutomationProperties.Name="{Binding StringFormat='İskonto tavanı: {0}'}"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ui:TextBox Grid.Column="1"
+                                                        Text="{Binding MatrixMaxDiscountPercent, UpdateSourceTrigger=PropertyChanged, TargetNullValue=''}"
+                                                        PlaceholderText="%"
+                                                        Typography.NumeralAlignment="Tabular"
+                                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                                        Height="30" FontSize="12"
+                                                        AutomationProperties.Name="Özel maksimum iskonto yüzdesi"/>
+                                        </Grid>
+
+                                        <CheckBox Content="Maliyet Altı Satış İzni (POS &amp; Teklif)"
+                                                  IsChecked="{Binding MatrixCanSellBelowCost, Mode=TwoWay}"
+                                                  Foreground="{DynamicResource TextPrimaryBrush}"
+                                                  Margin="0,0,0,6"
+                                                  AutomationProperties.Name="Maliyet altı satış izni"/>
+
+                                        <CheckBox Content="Tüm Depolara Erişim (Kısıtsız)"
+                                                  IsChecked="{Binding AllWarehousesAllowed, Mode=TwoWay}"
+                                                  Foreground="{DynamicResource TextPrimaryBrush}"
+                                                  Margin="0,0,0,6"
+                                                  AutomationProperties.Name="Tüm depolara erişim"/>
+
+                                        <!-- Depo Çip Izgarası -->
+                                        <ItemsControl ItemsSource="{Binding WarehouseScopeChips}"
+                                                      Visibility="{Binding ShowWarehouseChipsGrid, Converter={StaticResource BoolToVis}}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <WrapPanel/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <ui:Button Command="{Binding Data.ToggleWarehouseChipCommand, Source={StaticResource ViewModelProxy}}"
+                                                               CommandParameter="{Binding}"
+                                                               Appearance="Secondary"
+                                                               Height="28" Padding="10,0" Margin="0,0,6,6"
+                                                               AutomationProperties.Name="{Binding Name}">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                            <Border CornerRadius="6" Padding="5,1" Margin="6,0,0,0"
+                                                                    Background="{DynamicResource StatusSuccessBg}"
+                                                                    Visibility="{Binding IsSelected, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="Seçili" FontSize="9" FontWeight="Bold"
+                                                                           Foreground="{DynamicResource StatusSuccessFg}"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                    </ui:Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- Modül Gruplu Yetki Matrisi -->
+                                <ItemsControl ItemsSource="{Binding PermissionGroups}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="10" Padding="12" Margin="0,0,0,10"
+                                                    Background="{DynamicResource DsCanvasBrush}"
+                                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                                                <StackPanel>
+                                                    <TextBlock Text="{Binding GroupName}" FontSize="12" FontWeight="Bold"
+                                                               Foreground="{DynamicResource ThemePrimary}" Margin="0,0,0,8"/>
+                                                    <ItemsControl ItemsSource="{Binding Items}">
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <Border Padding="0,6" BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="0,0,0,1">
+                                                                    <Grid>
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*"/>
+                                                                            <ColumnDefinition Width="Auto"/>
+                                                                            <ColumnDefinition Width="58"/>
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                            <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold"
+                                                                                       Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                                                            <TextBlock Text="{Binding RoleDefaultLabel}" FontSize="10"
+                                                                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                                        </StackPanel>
+                                                                        <!-- 3-State Segmented Buttons: Rol | İzin | Yasak -->
+                                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                                            <ui:Button Content="Rol"
+                                                                                       Command="{Binding Data.SetPermissionDefaultCommand, Source={StaticResource ViewModelProxy}}"
+                                                                                       CommandParameter="{Binding}"
+                                                                                       Appearance="Secondary"
+                                                                                       Height="24" Padding="7,0" FontSize="10" Margin="0,0,3,0"
+                                                                                       AutomationProperties.Name="{Binding DisplayName, StringFormat='Rol varsayılanı: {0}'}"/>
+                                                                            <ui:Button Content="İzin"
+                                                                                       Command="{Binding Data.SetPermissionAllowCommand, Source={StaticResource ViewModelProxy}}"
+                                                                                       CommandParameter="{Binding}"
+                                                                                       Appearance="Secondary"
+                                                                                       Height="24" Padding="7,0" FontSize="10" Margin="0,0,3,0"
+                                                                                       AutomationProperties.Name="{Binding DisplayName, StringFormat='İzin ver: {0}'}"/>
+                                                                            <ui:Button Content="Yasak"
+                                                                                       Command="{Binding Data.SetPermissionDenyCommand, Source={StaticResource ViewModelProxy}}"
+                                                                                       CommandParameter="{Binding}"
+                                                                                       Appearance="Secondary"
+                                                                                       Height="24" Padding="7,0" FontSize="10"
+                                                                                       AutomationProperties.Name="{Binding DisplayName, StringFormat='Yasakla: {0}'}"/>
+                                                                        </StackPanel>
+                                                                        <!-- Effective Status Badge -->
+                                                                        <Grid Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Right">
+                                                                            <Border CornerRadius="8" Padding="7,2" Background="{DynamicResource StatusSuccessBg}"
+                                                                                    Visibility="{Binding EffectiveAllowed, Converter={StaticResource BoolToVis}}">
+                                                                                <TextBlock Text="Aktif" FontSize="10" FontWeight="Bold"
+                                                                                           Foreground="{DynamicResource StatusSuccessFg}"/>
+                                                                            </Border>
+                                                                            <Border CornerRadius="8" Padding="6,2" Background="{DynamicResource SurfaceSubtleBrush}"
+                                                                                    Visibility="{Binding EffectiveAllowed, Converter={StaticResource InverseBoolToVis}}">
+                                                                                <TextBlock Text="Kapalı" FontSize="10" FontWeight="SemiBold"
+                                                                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                                            </Border>
+                                                                        </Grid>
+                                                                    </Grid>
+                                                                </Border>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- TAB 2: OTURUMLAR & GUVENLIK -->
+                            <StackPanel Visibility="{Binding IsSessionsDrawerTab, Converter={StaticResource BoolToVis}}">
+                                <Border CornerRadius="10" Padding="12" Margin="0,0,0,10"
+                                        Background="{DynamicResource DsCanvasBrush}"
+                                        BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                                    <StackPanel>
+                                        <TextBlock Text="Oturum &amp; Hesap Güvenliği" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                                        <TextBlock Text="Zorla çıkış işlemi SecurityStamp değerini döndürür ve tüm WPF/API oturumlarını anında geçersiz kılar."
+                                                   FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <ui:Button Content="Tüm Oturumları Sonlandır (Zorla Çıkış)"
+                                                       Command="{Binding RequestForceLogoutAllCommand}"
+                                                       Appearance="Primary"
+                                                       Height="32" Padding="12,0" FontSize="11" Margin="0,0,8,0"
+                                                       AutomationProperties.Name="Tüm oturumları sonlandır zorla çıkış"/>
+                                            <ui:Button Content="Kilidi Aç"
+                                                       Command="{Binding UnlockDrawerUserCommand}"
+                                                       Appearance="Secondary"
+                                                       Height="32" Padding="10,0" FontSize="11"
+                                                       Visibility="{Binding DrawerIsLockedOut, Converter={StaticResource BoolToVis}}"
+                                                       AutomationProperties.Name="Hesap kilidini aç"/>
+                                        </StackPanel>
+
+                                        <!-- Inline Force-Logout Confirmation Strip (0 ShowDialog) -->
+                                        <Border Margin="0,10,0,0" Padding="10,8" CornerRadius="8"
+                                                Background="{DynamicResource StatusWarningBg}"
+                                                Visibility="{Binding IsForceLogoutConfirmVisible, Converter={StaticResource BoolToVis}}">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                    <ui:Button Content="Evet, Zorla Çıkış Yap"
+                                                               Command="{Binding ConfirmForceLogoutAllCommand}"
+                                                               Appearance="Primary"
+                                                               Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,0"
+                                                               AutomationProperties.Name="Zorla çıkışı onayla"/>
+                                                    <ui:Button Content="Vazgeç"
+                                                               Command="{Binding CancelForceLogoutAllCommand}"
+                                                               Appearance="Secondary"
+                                                               Height="26" Padding="8,0" FontSize="11"
+                                                               AutomationProperties.Name="Zorla çıkıştan vazgeç"/>
+                                                </StackPanel>
+                                                <TextBlock Text="Tüm aktif oturumlar kapatılacak. Onaylıyor musunuz?"
+                                                           FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource StatusWarningFgDark}"
+                                                           VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                            </DockPanel>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+
+                                <TextBlock Text="Aktif ve Son Oturumlar" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                                <ItemsControl ItemsSource="{Binding UserSessions}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="8" Padding="10,8" Margin="0,0,0,6"
+                                                    Background="{DynamicResource DsCanvasBrush}"
+                                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,3">
+                                                            <Border CornerRadius="6" Padding="6,1" Margin="0,0,6,0" Background="{DynamicResource StatusInfoBg}">
+                                                                <TextBlock Text="{Binding ClientType}" FontSize="10" FontWeight="Bold"
+                                                                           Foreground="{DynamicResource StatusInfoFg}"/>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding DeviceName, TargetNullValue='Bilinmeyen Cihaz'}" FontSize="12" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                                            <Border CornerRadius="6" Padding="6,1" Margin="6,0,0,0" Background="{DynamicResource StatusSuccessBg}"
+                                                                    Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}">
+                                                                <TextBlock Text="Aktif" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource StatusSuccessFg}"/>
+                                                            </Border>
+                                                            <Border CornerRadius="6" Padding="6,1" Margin="6,0,0,0" Background="{DynamicResource SurfaceSubtleBrush}"
+                                                                    Visibility="{Binding IsActive, Converter={StaticResource InverseBoolToVis}}">
+                                                                <TextBlock Text="Kapalı" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                            </Border>
+                                                        </StackPanel>
+                                                        <TextBlock FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextSecondaryBrush}">
+                                                            <Run Text="Giriş: "/><Run Text="{Binding CreatedLocalDisplay, Mode=OneWay}"/>
+                                                            <Run Text="  |  IP: "/><Run Text="{Binding IpAddress, TargetNullValue='-', Mode=OneWay}"/>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <ui:Button Grid.Column="1"
+                                                               Content="Sonlandır"
+                                                               Command="{Binding Data.RevokeSessionCommand, Source={StaticResource ViewModelProxy}}"
+                                                               CommandParameter="{Binding}"
+                                                               Appearance="Secondary"
+                                                               Height="26" Padding="8,0" FontSize="10" VerticalAlignment="Center"
+                                                               Visibility="{Binding IsActive, Converter={StaticResource BoolToVis}}"
+                                                               AutomationProperties.Name="Oturumu sonlandır"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+
+                            <!-- TAB 3: AKTIVITE GECMISI (TIMELINE) -->
+                            <StackPanel Visibility="{Binding IsActivityDrawerTab, Converter={StaticResource BoolToVis}}">
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ui:TextBox Grid.Column="0"
+                                                Text="{Binding ActivitySearchText, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Aktivite, işlem veya açıklama ara..."
+                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                Icon="{ui:SymbolIcon Search24}"
+                                                Height="34" FontSize="12"
+                                                AutomationProperties.Name="Kullanıcı aktivite geçmişinde ara"/>
+                                    <ui:Button Grid.Column="1"
+                                               Content="Yenile"
+                                               Command="{Binding RefreshUserActivityCommand}"
+                                               Appearance="Secondary"
+                                               Height="34" Padding="10,0" Margin="6,0,0,0" FontSize="11"
+                                               AutomationProperties.Name="Aktivite geçmişini yenile"/>
+                                </Grid>
+
+                                <ItemsControl ItemsSource="{Binding UserActivities}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border CornerRadius="8" Padding="10,8" Margin="0,0,0,6"
+                                                    Background="{DynamicResource DsCanvasBrush}"
+                                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1">
+                                                <StackPanel>
+                                                    <DockPanel Margin="0,0,0,4">
+                                                        <TextBlock DockPanel.Dock="Right"
+                                                                   Text="{Binding TimestampLocalDisplay}"
+                                                                   FontSize="10"
+                                                                   Typography.NumeralAlignment="Tabular"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                   VerticalAlignment="Center"/>
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <Border CornerRadius="6" Padding="6,1" Margin="0,0,6,0" Background="{DynamicResource StatusInfoBg}">
+                                                                <TextBlock Text="{Binding Action}" FontSize="10" FontWeight="Bold"
+                                                                           Foreground="{DynamicResource StatusInfoFg}"/>
+                                                            </Border>
+                                                            <TextBlock Text="{Binding EntityName}" FontSize="11" FontWeight="SemiBold"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                                        </StackPanel>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding Description}" FontSize="11"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
                             </StackPanel>
                         </StackPanel>
                     </ScrollViewer>
+
+                    <!-- Drawer Footer Actions -->
+                    <StackPanel Grid.Row="3" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+                        <ui:Button Content="Vazgeç"
+                                   Command="{Binding CloseDrawerCommand}"
+                                   Appearance="Secondary"
+                                   Height="36" Padding="14,0" Margin="0,0,8,0"
+                                   AutomationProperties.Name="İşlemden vazgeç"/>
+                        <ui:Button Content="{Binding DrawerPrimaryButtonText}"
+                                   Command="{Binding SubmitDrawerCommand}"
+                                   Appearance="Primary"
+                                   Height="36" Padding="16,0"
+                                   Visibility="{Binding IsProfileDrawerTab, Converter={StaticResource BoolToVis}}"
+                                   AutomationProperties.Name="Profili kaydet"/>
+                        <ui:Button Content="Yetkileri &amp; Limitleri Kaydet"
+                                   Command="{Binding SavePermissionsAndGuardrailsCommand}"
+                                   Appearance="Primary"
+                                   Height="36" Padding="16,0"
+                                   Visibility="{Binding IsPermissionsDrawerTab, Converter={StaticResource BoolToVis}}"
+                                   AutomationProperties.Name="Yetki matrisi ve limitleri kaydet"/>
+                    </StackPanel>
                 </Grid>
             </Border>
         </Grid>

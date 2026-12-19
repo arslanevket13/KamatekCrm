@@ -13,7 +13,13 @@ using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Shared.Services;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.ApplicationCore.DTOs.Transactions;
+using KamatekCrm.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography;
 
 namespace KamatekCrm.ViewModels
 {
@@ -103,19 +109,34 @@ namespace KamatekCrm.ViewModels
         private readonly ITransactionReadService _transactionReads;
         private readonly PurchaseReturnViewModel _purchaseReturnViewModel;
         private readonly IToastService _toastService;
+        private readonly IApplicationAuthorizationService? _authorizationService;
+        private readonly IDbContextFactory<AppDbContext>? _dbContextFactory;
+        private readonly IWorkspaceTabLauncher? _tabLauncher;
+        private readonly IDialogService? _dialogService;
         private Guid _purchaseAttemptId = Guid.NewGuid();
+        private Guid _partialReceiptAttemptId = Guid.NewGuid();
         private bool _isEditingExistingItem;
+
+        public bool CanViewCost => _authorizationService?.IsAuthorized(ApplicationPermission.ViewCosts) ?? false;
 
         public PurchasingViewModel(
             IPurchasingCommandService purchasingCommands,
             ITransactionReadService transactionReads,
             PurchaseReturnViewModel purchaseReturnViewModel,
-            IToastService toastService)
+            IToastService toastService,
+            IApplicationAuthorizationService? authorizationService = null,
+            IDbContextFactory<AppDbContext>? dbContextFactory = null,
+            IWorkspaceTabLauncher? tabLauncher = null,
+            IDialogService? dialogService = null)
         {
             _purchasingCommands = purchasingCommands;
             _transactionReads = transactionReads;
             _purchaseReturnViewModel = purchaseReturnViewModel;
             _toastService = toastService;
+            _authorizationService = authorizationService;
+            _dbContextFactory = dbContextFactory;
+            _tabLauncher = tabLauncher;
+            _dialogService = dialogService;
 
             OrderItems = new ObservableCollection<PurchasingLineItem>();
             OrderItems.CollectionChanged += OnOrderItemsCollectionChanged;
@@ -383,10 +404,9 @@ namespace KamatekCrm.ViewModels
         {
             var window = new Views.PurchaseReturnWindow
             {
-                Owner = System.Windows.Application.Current?.MainWindow,
                 DataContext = _purchaseReturnViewModel
             };
-            window.ShowDialog();
+            WpfDialogService.ShowModalWindow(window);
         }
 
         [RelayCommand]
@@ -418,7 +438,7 @@ namespace KamatekCrm.ViewModels
                         DataContext = vm
                     };
 
-                    window.ShowDialog();
+                    WpfDialogService.ShowModalWindow(window);
 
                     if (vm.IsConfirmed)
                     {
@@ -590,6 +610,10 @@ namespace KamatekCrm.ViewModels
                 }
 
                 _toastService.ShowSuccess("Sipariş, stok, cari ve kasa kayıtları tek işlemde tamamlandı.");
+                ApplyWaitingRepairsFromResult(result.Value);
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Purchasing", result.Value?.PurchaseOrderId));
+                if (result.Value?.WaitingRepairs is { Count: > 0 })
+                    EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob"));
                 OrderItems.Clear();
                 _purchaseAttemptId = Guid.NewGuid();
                 SelectedSupplier = null;
@@ -602,6 +626,514 @@ namespace KamatekCrm.ViewModels
             {
                 IsBusy = false;
             }
+        }
+
+        // ======================== S2B: KISMİ MAL KABUL, CTRL+V İRSALİYE & WAITING-FOR-PARTS ========================
+
+        public sealed record OpenPurchaseOrderOption(
+            int Id,
+            string InvoiceNumber,
+            string SupplierName,
+            int SupplierPaymentTermDays,
+            PurchaseStatus Status,
+            DateTime OrderDate,
+            string DisplayLabel);
+
+        public sealed class PartialReceiptLineVm : ObservableObject
+        {
+            private int _quantityToReceive;
+            private decimal _unitCost;
+            private decimal _vatRate;
+
+            public int PurchaseOrderItemId { get; init; }
+            public int ProductId { get; init; }
+            public string ProductName { get; init; } = string.Empty;
+            public int OrderedQuantity { get; init; }
+            public int AlreadyReceived { get; init; }
+            public int RemainingQuantity => Math.Max(0, OrderedQuantity - AlreadyReceived);
+            public decimal PreviousAverageCost { get; init; }
+
+            public int QuantityToReceive
+            {
+                get => _quantityToReceive;
+                set
+                {
+                    var clamped = Math.Max(0, Math.Min(value, RemainingQuantity));
+                    if (SetProperty(ref _quantityToReceive, clamped))
+                    {
+                        OnPropertyChanged(nameof(LineGrossTotal));
+                        Changed?.Invoke();
+                    }
+                }
+            }
+
+            public decimal UnitCost
+            {
+                get => _unitCost;
+                set
+                {
+                    var safe = Math.Max(0m, value);
+                    if (SetProperty(ref _unitCost, safe))
+                    {
+                        OnPropertyChanged(nameof(PriceSpikePercent));
+                        OnPropertyChanged(nameof(HasPriceSpike));
+                        OnPropertyChanged(nameof(PriceSpikeLabel));
+                        OnPropertyChanged(nameof(LineGrossTotal));
+                        Changed?.Invoke();
+                    }
+                }
+            }
+
+            public decimal VatRate
+            {
+                get => _vatRate;
+                set
+                {
+                    var safe = Math.Clamp(value, 0m, 100m);
+                    if (SetProperty(ref _vatRate, safe))
+                    {
+                        OnPropertyChanged(nameof(LineGrossTotal));
+                        Changed?.Invoke();
+                    }
+                }
+            }
+
+            public decimal PriceSpikePercent => PreviousAverageCost > 0m && UnitCost > PreviousAverageCost
+                ? Math.Round(((UnitCost - PreviousAverageCost) / PreviousAverageCost) * 100m, 1)
+                : 0m;
+
+            public bool HasPriceSpike => PriceSpikePercent >= 15m;
+            public string PriceSpikeLabel => HasPriceSpike ? $"+%{PriceSpikePercent:N1} maliyet artışı" : string.Empty;
+            public decimal LineGrossTotal => Math.Round((QuantityToReceive * UnitCost) * (1m + (VatRate / 100m)), 2);
+
+            public Action? Changed { get; set; }
+        }
+
+        private bool _isPartialReceiptOpen;
+        public bool IsPartialReceiptOpen
+        {
+            get => _isPartialReceiptOpen;
+            set => SetProperty(ref _isPartialReceiptOpen, value);
+        }
+
+        public ObservableCollection<OpenPurchaseOrderOption> OpenOrders { get; } = new();
+        public ObservableCollection<PartialReceiptLineVm> PartialReceiptLines { get; } = new();
+        public ObservableCollection<PurchaseOrderDocumentDto> AttachedOrderDocuments { get; } = new();
+        public ObservableCollection<WaitingRepairMatchDto> WaitingRepairs { get; } = new();
+
+        public bool HasWaitingRepairs => WaitingRepairs.Count > 0;
+        public string WaitingRepairsSummary => WaitingRepairs.Count == 0
+            ? string.Empty
+            : $"Teslim alınan parçaları bekleyen {WaitingRepairs.Count} tamir kaydı var.";
+
+        private OpenPurchaseOrderOption? _selectedOpenOrder;
+        public OpenPurchaseOrderOption? SelectedOpenOrder
+        {
+            get => _selectedOpenOrder;
+            set
+            {
+                if (SetProperty(ref _selectedOpenOrder, value))
+                {
+                    OnPropertyChanged(nameof(HasSelectedOpenOrder));
+                    if (value != null)
+                        LoadSelectedOpenOrderDetailsAsync(value).SafeFireAndForget("PurchasingViewModel.LoadSelectedOpenOrderDetailsAsync");
+                    else
+                    {
+                        PartialReceiptLines.Clear();
+                        AttachedOrderDocuments.Clear();
+                        OnPropertyChanged(nameof(PartialReceiptTotal));
+                    }
+                }
+            }
+        }
+
+        public bool HasSelectedOpenOrder => SelectedOpenOrder != null;
+
+        private string _partialWaybillNumber = string.Empty;
+        public string PartialWaybillNumber
+        {
+            get => _partialWaybillNumber;
+            set => SetProperty(ref _partialWaybillNumber, value);
+        }
+
+        private string _partialInvoiceNumber = string.Empty;
+        public string PartialInvoiceNumber
+        {
+            get => _partialInvoiceNumber;
+            set => SetProperty(ref _partialInvoiceNumber, value);
+        }
+
+        private DateTime? _partialDueDate;
+        public DateTime? PartialDueDate
+        {
+            get => _partialDueDate;
+            set => SetProperty(ref _partialDueDate, value);
+        }
+
+        private decimal _partialImmediatePaymentAmount;
+        public decimal PartialImmediatePaymentAmount
+        {
+            get => _partialImmediatePaymentAmount;
+            set => SetProperty(ref _partialImmediatePaymentAmount, Math.Max(0m, value));
+        }
+
+        private string _partialPaymentMethod = "Cari (Vadeli)";
+        public string PartialPaymentMethod
+        {
+            get => _partialPaymentMethod;
+            set => SetProperty(ref _partialPaymentMethod, value);
+        }
+
+        private string _partialNotes = string.Empty;
+        public string PartialNotes
+        {
+            get => _partialNotes;
+            set => SetProperty(ref _partialNotes, value);
+        }
+
+        public decimal PartialReceiptTotal => PartialReceiptLines.Sum(l => l.LineGrossTotal);
+        public bool HasAnyPriceSpike => PartialReceiptLines.Any(l => l.QuantityToReceive > 0 && l.HasPriceSpike);
+
+        [RelayCommand]
+        private async Task OpenPartialReceiptDrawer()
+        {
+            IsPartialReceiptOpen = true;
+            await LoadOpenOrdersAsync();
+        }
+
+        [RelayCommand]
+        private void ClosePartialReceiptDrawer()
+        {
+            IsPartialReceiptOpen = false;
+        }
+
+        private async Task LoadOpenOrdersAsync()
+        {
+            if (_dbContextFactory is null) return;
+            try
+            {
+                await using var ctx = await _dbContextFactory.CreateDbContextAsync();
+                var rows = await ctx.PurchaseOrders.AsNoTracking()
+                    .Include(po => po.Supplier)
+                    .Where(po => po.Status == PurchaseStatus.Pending ||
+                                 po.Status == PurchaseStatus.Ordered ||
+                                 po.Status == PurchaseStatus.Shipped ||
+                                 po.Status == PurchaseStatus.PartiallyReceived)
+                    .OrderByDescending(po => po.OrderDate)
+                    .Take(50)
+                    .Select(po => new
+                    {
+                        po.Id,
+                        po.InvoiceNumber,
+                        SupplierName = string.IsNullOrWhiteSpace(po.Supplier.CompanyName) ? po.Supplier.Name : po.Supplier.CompanyName,
+                        po.Supplier.PaymentTermDays,
+                        po.Status,
+                        po.OrderDate
+                    })
+                    .ToListAsync();
+
+                OpenOrders.Clear();
+                foreach (var r in rows)
+                {
+                    var label = $"#{r.Id} • {r.InvoiceNumber} • {r.SupplierName} ({r.Status})";
+                    OpenOrders.Add(new OpenPurchaseOrderOption(r.Id, r.InvoiceNumber, r.SupplierName, r.PaymentTermDays, r.Status, r.OrderDate, label));
+                }
+
+                if (OpenOrders.Count > 0 && SelectedOpenOrder == null)
+                    SelectedOpenOrder = OpenOrders[0];
+            }
+            catch (Exception ex)
+            {
+                _toastService.ShowError($"Açık siparişler yüklenemedi: {ex.Message}");
+            }
+        }
+
+        private async Task LoadSelectedOpenOrderDetailsAsync(OpenPurchaseOrderOption option)
+        {
+            if (_dbContextFactory is null) return;
+            try
+            {
+                await using var ctx = await _dbContextFactory.CreateDbContextAsync();
+                var order = await ctx.PurchaseOrders.AsNoTracking()
+                    .Include(po => po.Items)
+                    .SingleOrDefaultAsync(po => po.Id == option.Id);
+
+                PartialReceiptLines.Clear();
+                if (order != null)
+                {
+                    var productIds = order.Items.Where(i => i.ProductId.HasValue).Select(i => i.ProductId!.Value).Distinct().ToList();
+                    var avgCosts = productIds.Count > 0
+                        ? await ctx.Products.AsNoTracking()
+                            .Where(p => productIds.Contains(p.Id))
+                            .ToDictionaryAsync(p => p.Id, p => p.AverageCost > 0 ? p.AverageCost : p.PurchasePrice)
+                        : new Dictionary<int, decimal>();
+
+                    foreach (var item in order.Items)
+                    {
+                        var remaining = Math.Max(0, item.Quantity - item.ReceivedQuantity);
+                        if (remaining <= 0 || !item.ProductId.HasValue) continue;
+                        var prevCost = avgCosts.TryGetValue(item.ProductId.Value, out var c) ? c : item.UnitPrice;
+                        var lineVm = new PartialReceiptLineVm
+                        {
+                            PurchaseOrderItemId = item.Id,
+                            ProductId = item.ProductId.Value,
+                            ProductName = item.ProductName,
+                            OrderedQuantity = item.Quantity,
+                            AlreadyReceived = item.ReceivedQuantity,
+                            PreviousAverageCost = prevCost,
+                            QuantityToReceive = remaining,
+                            UnitCost = item.UnitPrice,
+                            VatRate = item.TaxRate,
+                            Changed = () =>
+                            {
+                                OnPropertyChanged(nameof(PartialReceiptTotal));
+                                OnPropertyChanged(nameof(HasAnyPriceSpike));
+                            }
+                        };
+                        PartialReceiptLines.Add(lineVm);
+                    }
+
+                    PartialInvoiceNumber = order.InvoiceNumber;
+                    PartialWaybillNumber = order.WaybillNumber ?? string.Empty;
+                    PartialDueDate = (order.PaymentDueDateUtc ?? DateTime.UtcNow.AddDays(Math.Max(0, option.SupplierPaymentTermDays))).ToLocalTime().Date;
+                    PartialImmediatePaymentAmount = 0m;
+                    PartialNotes = string.Empty;
+                    _partialReceiptAttemptId = Guid.NewGuid();
+                }
+
+                await LoadAttachedDocumentsAsync(option.Id);
+                OnPropertyChanged(nameof(PartialReceiptTotal));
+                OnPropertyChanged(nameof(HasAnyPriceSpike));
+            }
+            catch (Exception ex)
+            {
+                _toastService.ShowError($"Sipariş detayları yüklenemedi: {ex.Message}");
+            }
+        }
+
+        private async Task LoadAttachedDocumentsAsync(int purchaseOrderId)
+        {
+            var res = await _purchasingCommands.GetPurchaseOrderDocumentsAsync(purchaseOrderId);
+            AttachedOrderDocuments.Clear();
+            if (res.IsSuccess && res.Value != null)
+            {
+                foreach (var doc in res.Value) AttachedOrderDocuments.Add(doc);
+            }
+        }
+
+        [RelayCommand]
+        private async Task ConfirmPartialReceipt()
+        {
+            if (SelectedOpenOrder is null)
+            {
+                _toastService.ShowWarning("Kısmi mal kabul için açık bir sipariş seçin.");
+                return;
+            }
+            if (SelectedWarehouse is null)
+            {
+                _toastService.ShowWarning("Teslim deposu seçilmelidir.");
+                return;
+            }
+
+            var lines = PartialReceiptLines
+                .Where(l => l.QuantityToReceive > 0)
+                .Select(l => new PartialReceiptLineInput(l.PurchaseOrderItemId, l.QuantityToReceive, l.UnitCost, l.VatRate))
+                .ToList();
+
+            if (lines.Count == 0)
+            {
+                _toastService.ShowWarning("En az bir kalem için teslim miktarı girin.");
+                return;
+            }
+
+            var settlements = new List<PaymentAllocationInput>();
+            var method = ParsePaymentMethod(PartialPaymentMethod);
+            if (PartialImmediatePaymentAmount > 0 && method != PaymentMethod.OnAccount)
+            {
+                settlements.Add(new PaymentAllocationInput(method, PartialImmediatePaymentAmount, PartialWaybillNumber));
+            }
+
+            IsBusy = true;
+            try
+            {
+                var dueUtc = PartialDueDate.HasValue
+                    ? DateTime.SpecifyKind(PartialDueDate.Value.Date, DateTimeKind.Local).ToUniversalTime()
+                    : (DateTime?)null;
+
+                var request = new PartialReceiptRequest(
+                    SelectedOpenOrder.Id,
+                    SelectedWarehouse.Id,
+                    lines,
+                    settlements,
+                    PartialWaybillNumber,
+                    PartialInvoiceNumber,
+                    dueUtc,
+                    PartialNotes,
+                    App.CurrentUser?.AdSoyad ?? "Sistem",
+                    _partialReceiptAttemptId.ToString());
+
+                var result = await _purchasingCommands.ReceivePurchasePartialAsync(request);
+                if (result.IsFailure)
+                {
+                    _toastService.ShowError(result.Error);
+                    return;
+                }
+
+                _partialReceiptAttemptId = Guid.NewGuid();
+                if (result.Value?.PriceSpikeWarnings is { Count: > 0 } spikes)
+                {
+                    _toastService.ShowWarning("Maliyet Artış Uyarısı",
+                        $"{spikes.Count} üründe %15+ maliyet artışı tespit edildi (örn: {spikes[0].ProductName} +%{spikes[0].SpikePercent:N1}).");
+                }
+                else
+                {
+                    _toastService.ShowSuccess("Kısmi mal kabul ve stok/cari güncellemesi tamamlandı.");
+                }
+
+                ApplyWaitingRepairsFromResult(result.Value);
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Purchasing", SelectedOpenOrder.Id));
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Finance"));
+                if (result.Value?.WaitingRepairs is { Count: > 0 })
+                    EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob"));
+
+                IsPartialReceiptOpen = false;
+                await LoadOpenOrdersAsync();
+                await LoadHistoryAsync();
+            }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        [RelayCommand]
+        private async Task AttachWaybillFromFile()
+        {
+            if (SelectedOpenOrder is null)
+            {
+                _toastService.ShowWarning("İrsaliye eklemek için önce açık sipariş seçin.");
+                return;
+            }
+            if (_dialogService is null) return;
+
+            var path = await _dialogService.ShowOpenFileDialogAsync(
+                "İrsaliye / Fatura Seç",
+                "Belgeler (*.pdf;*.png;*.jpg;*.jpeg)|*.pdf;*.png;*.jpg;*.jpeg|Tüm Dosyalar (*.*)|*.*");
+            if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
+
+            var bytes = await File.ReadAllBytesAsync(path);
+            var ext = Path.GetExtension(path).ToLowerInvariant();
+            var mime = ext switch
+            {
+                ".pdf" => "application/pdf",
+                ".png" => "image/png",
+                ".jpg" or ".jpeg" => "image/jpeg",
+                _ => "application/octet-stream"
+            };
+            await SaveWaybillBytesAsync(SelectedOpenOrder.Id, Path.GetFileName(path), mime, bytes);
+        }
+
+        public async Task AttachWaybillImageBytesAsync(byte[] pngBytes)
+        {
+            if (SelectedOpenOrder is null)
+            {
+                _toastService.ShowWarning("Pano görselini kaydetmek için Kısmi Mal Kabul çekmecesinde bir sipariş seçin.");
+                return;
+            }
+            var fileName = $"irsaliye-{DateTime.UtcNow:yyyyMMdd-HHmmss}.png";
+            await SaveWaybillBytesAsync(SelectedOpenOrder.Id, fileName, "image/png", pngBytes);
+        }
+
+        private async Task SaveWaybillBytesAsync(int purchaseOrderId, string fileName, string mimeType, byte[] bytes)
+        {
+            try
+            {
+                var baseDir = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "KamatekCrm", "uploads", "purchasing", $"po-{purchaseOrderId}");
+                Directory.CreateDirectory(baseDir);
+
+                var safeName = $"{DateTime.UtcNow:yyyyMMddHHmmss}_{Path.GetFileName(fileName)}";
+                var fullPath = Path.Combine(baseDir, safeName);
+                await File.WriteAllBytesAsync(fullPath, bytes);
+
+                var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                var relativePath = Path.Combine("uploads", "purchasing", $"po-{purchaseOrderId}", safeName);
+
+                var res = await _purchasingCommands.SavePurchaseOrderDocumentAsync(new SavePurchaseOrderDocumentCommand(
+                    purchaseOrderId,
+                    null,
+                    fileName,
+                    relativePath,
+                    mimeType,
+                    bytes.LongLength,
+                    sha256,
+                    App.CurrentUser?.AdSoyad ?? "Sistem"));
+
+                if (res.IsFailure)
+                {
+                    _toastService.ShowError(res.Error);
+                    return;
+                }
+
+                await LoadAttachedDocumentsAsync(purchaseOrderId);
+                _toastService.ShowSuccess("İrsaliye / fatura arşivlendi.");
+            }
+            catch (Exception ex)
+            {
+                _toastService.ShowError($"Belge kaydedilemedi: {ex.Message}");
+            }
+        }
+
+        [RelayCommand]
+        private void OpenAttachedDocument(PurchaseOrderDocumentDto? doc)
+        {
+            if (doc == null || string.IsNullOrWhiteSpace(doc.RelativePath)) return;
+            try
+            {
+                var fullPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "KamatekCrm",
+                    doc.RelativePath);
+                if (!File.Exists(fullPath))
+                {
+                    _toastService.ShowWarning("Belge dosyası diskte bulunamadı.");
+                    return;
+                }
+                Process.Start(new ProcessStartInfo(fullPath) { UseShellExecute = true });
+            }
+            catch (Exception ex)
+            {
+                _toastService.ShowError($"Belge açılamadı: {ex.Message}");
+            }
+        }
+
+        private void ApplyWaitingRepairsFromResult(PurchaseCommandResult? result)
+        {
+            WaitingRepairs.Clear();
+            if (result?.WaitingRepairs != null)
+            {
+                foreach (var match in result.WaitingRepairs)
+                    WaitingRepairs.Add(match);
+            }
+            OnPropertyChanged(nameof(HasWaitingRepairs));
+            OnPropertyChanged(nameof(WaitingRepairsSummary));
+        }
+
+        [RelayCommand]
+        private void OpenWaitingRepair(WaitingRepairMatchDto? match)
+        {
+            if (match == null) return;
+            EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", match.JobId));
+            _toastService.ShowInfo("Tamir Kaydı", $"{match.JobCode} ({match.CustomerName} - {match.DeviceSummary}) tamir listesinde vurgulanmak üzere işaretlendi.");
+        }
+
+        [RelayCommand]
+        private void DismissWaitingRepairs()
+        {
+            WaitingRepairs.Clear();
+            OnPropertyChanged(nameof(HasWaitingRepairs));
+            OnPropertyChanged(nameof(WaitingRepairsSummary));
         }
 
         private static PaymentMethod ParsePaymentMethod(string value) =>

@@ -19,6 +19,7 @@ namespace KamatekCrm.Shared.DTOs
         public string Role { get; set; } = string.Empty;
         public int UserId { get; set; }
         public bool Success { get; set; }
+        public bool MustChangePassword { get; set; }
         public string Message { get; set; } = string.Empty;
         public string Username { get; set; } = string.Empty;
     }

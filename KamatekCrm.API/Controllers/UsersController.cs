@@ -1,8 +1,10 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using KamatekCrm.Shared.Models;
+using KamatekCrm.ApplicationCore.DTOs.Users;
+using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Infrastructure.Data;
-using Microsoft.AspNetCore.Authorization;
 
 namespace KamatekCrm.API.Controllers
 {
@@ -12,215 +14,186 @@ namespace KamatekCrm.API.Controllers
     public class UsersController : ControllerBase
     {
         private readonly AppDbContext _context;
+        private readonly IUserManagementReadService _readService;
+        private readonly IUserManagementCommandService _commandService;
+        private readonly IApplicationAuthorizationService _authorizationService;
+        private readonly ICurrentUserContext _currentUser;
 
-        public UsersController(AppDbContext context)
+        public UsersController(
+            AppDbContext context,
+            IUserManagementReadService readService,
+            IUserManagementCommandService commandService,
+            IApplicationAuthorizationService authorizationService,
+            ICurrentUserContext currentUser)
         {
             _context = context;
+            _readService = readService;
+            _commandService = commandService;
+            _authorizationService = authorizationService;
+            _currentUser = currentUser;
         }
 
         /// <summary>
-        /// Tüm kullanıcıları listele (teknisyen atama dropdown'ları için)
+        /// Sayfalı kullanıcı dizini (yalnızca Admin / ManageUsers yetkisi, pageSize <= 100).
         /// </summary>
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<object>>> GetUsers(
+        public async Task<IActionResult> GetUsers(
             [FromQuery] string? search,
             [FromQuery] string? role,
-            [FromQuery] bool? isTechnician)
+            [FromQuery] string? status,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 40,
+            CancellationToken ct = default)
         {
-            var query = _context.Users.AsQueryable();
+            var auth = _authorizationService.Authorize(ApplicationPermission.ManageUsers);
+            if (!auth.IsSuccess)
+                return Forbid();
 
-            if (!string.IsNullOrEmpty(search))
-            {
-                search = search.ToLower();
-                query = query.Where(u =>
-                    u.Username.ToLower().Contains(search) ||
-                    u.Ad.ToLower().Contains(search) ||
-                    u.Soyad.ToLower().Contains(search));
-            }
+            var clampedSize = Math.Clamp(pageSize, 1, 100);
+            var res = await _readService.GetUsersPagedAsync(search, role, status, page, clampedSize, ct);
+            if (!res.IsSuccess)
+                return BadRequest(new { Message = res.Error });
 
-            if (!string.IsNullOrEmpty(role))
-                query = query.Where(u => u.Role == role);
+            return Ok(res.Value);
+        }
 
-            if (isTechnician.HasValue)
-                query = query.Where(u => u.IsTechnician == isTechnician.Value);
-
-            var users = await query
+        /// <summary>
+        /// Dropdown ve iş atama ekranları için hassas veri içermeyen minimal teknisyen listesi.
+        /// </summary>
+        [HttpGet("technicians")]
+        public async Task<IActionResult> GetTechnicians(CancellationToken ct = default)
+        {
+            var list = await _context.Users.AsNoTracking()
+                .Where(u => !u.IsDeleted && u.IsActive && (u.IsTechnician || u.Role.ToLower() == "technician"))
                 .OrderBy(u => u.Ad).ThenBy(u => u.Soyad)
+                .Take(200)
                 .Select(u => new
                 {
                     u.Id,
-                    u.Username,
-                    FullName = u.Ad + " " + u.Soyad,
-                    u.Ad,
-                    u.Soyad,
-                    u.Role,
-                    u.IsActive,
-                    u.IsTechnician,
-                    u.Phone,
-                    u.ServiceArea,
-                    u.CanViewFinance,
-                    u.CanViewAnalytics,
-                    u.CanDeleteRecords,
-                    u.CanApprovePurchase,
-                    u.CanAccessSettings,
-                    u.VehiclePlate
+                    FullName = (u.Ad + " " + u.Soyad).Trim(),
+                    u.IsOnDuty
                 })
-                .ToListAsync();
+                .ToListAsync(ct);
 
-            return Ok(users);
+            return Ok(list);
         }
 
-        /// <summary>
-        /// Tek kullanıcı detayı
-        /// </summary>
         [HttpGet("{id}")]
-        public async Task<IActionResult> GetUser(int id)
+        public async Task<IActionResult> GetUser(int id, CancellationToken ct = default)
         {
-            var user = await _context.Users
-                .Where(u => u.Id == id)
-                .Select(u => new
-                {
-                    u.Id,
-                    u.Username,
-                    FullName = u.Ad + " " + u.Soyad,
-                    u.Ad,
-                    u.Soyad,
-                    u.Role,
-                    u.IsActive,
-                    u.IsTechnician,
-                    u.Phone,
-                    u.ServiceArea,
-                    u.ExpertiseAreas,
-                    u.VehiclePlate,
-                    u.CreatedDate,
-                    u.CompletedJobCount,
-                    u.Rating,
-                    u.CanViewFinance,
-                    u.CanViewAnalytics,
-                    u.CanDeleteRecords,
-                    u.CanApprovePurchase,
-                    u.CanAccessSettings
-                })
-                .FirstOrDefaultAsync();
+            var auth = _authorizationService.Authorize(ApplicationPermission.ManageUsers);
+            if (!auth.IsSuccess)
+                return Forbid();
 
-            if (user == null) return NotFound();
-            return Ok(user);
+            var res = await _readService.GetUserDetailAsync(id, ct);
+            if (!res.IsSuccess || res.Value is null)
+                return NotFound(new { Message = res.Error });
+
+            return Ok(res.Value);
         }
 
-        /// <summary>
-        /// Kullanıcı güncelle (şifre hariç)
-        /// </summary>
-        [HttpPut("{id}"), Authorize(Roles = "Admin")]
-        public async Task<IActionResult> UpdateUser(int id, [FromBody] UpdateUserRequest request)
+        [HttpPost]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest request, CancellationToken ct = default)
         {
-            var user = await _context.Users.FindAsync(id);
-            if (user == null) return NotFound();
+            var cmd = new CreateUserCommandRequest(
+                request.Username,
+                request.Password,
+                request.Ad,
+                request.Soyad,
+                request.Role,
+                request.IsActive,
+                MustChangePassword: true,
+                request.IsTechnician,
+                request.Phone,
+                request.ServiceArea,
+                request.ExpertiseAreas,
+                request.VehiclePlate,
+                request.MaxDiscountPercent,
+                request.CanSellBelowCost,
+                request.CanViewFinance,
+                request.CanViewAnalytics,
+                request.CanDeleteRecords,
+                request.CanApprovePurchase,
+                request.CanAccessSettings,
+                _currentUser.Username);
 
-            if (!string.IsNullOrEmpty(request.Ad)) user.Ad = request.Ad;
-            if (!string.IsNullOrEmpty(request.Soyad)) user.Soyad = request.Soyad;
-            if (!string.IsNullOrEmpty(request.Phone)) user.Phone = request.Phone;
-            if (!string.IsNullOrEmpty(request.Role)) user.Role = request.Role;
-            if (!string.IsNullOrEmpty(request.ServiceArea)) user.ServiceArea = request.ServiceArea;
-            if (!string.IsNullOrEmpty(request.ExpertiseAreas)) user.ExpertiseAreas = request.ExpertiseAreas;
-            if (!string.IsNullOrEmpty(request.VehiclePlate)) user.VehiclePlate = request.VehiclePlate;
-            if (request.IsActive.HasValue) user.IsActive = request.IsActive.Value;
-            if (request.IsTechnician.HasValue) user.IsTechnician = request.IsTechnician.Value;
+            var res = await _commandService.CreateUserAsync(cmd, ct);
+            if (!res.IsSuccess)
+                return BadRequest(new { Message = res.Error });
 
-            // RBAC Permissions
-            if (request.CanViewFinance.HasValue) user.CanViewFinance = request.CanViewFinance.Value;
-            if (request.CanViewAnalytics.HasValue) user.CanViewAnalytics = request.CanViewAnalytics.Value;
-            if (request.CanDeleteRecords.HasValue) user.CanDeleteRecords = request.CanDeleteRecords.Value;
-            if (request.CanApprovePurchase.HasValue) user.CanApprovePurchase = request.CanApprovePurchase.Value;
-            if (request.CanAccessSettings.HasValue) user.CanAccessSettings = request.CanAccessSettings.Value;
+            return CreatedAtAction(nameof(GetUser), new { id = res.Value }, new { Id = res.Value, request.Username });
+        }
 
-            user.ModifiedDate = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
+        [HttpPut("{id}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> UpdateUser(int id, [FromBody] UpdateUserRequest request, CancellationToken ct = default)
+        {
+            var existing = await _readService.GetUserDetailAsync(id, ct);
+            if (!existing.IsSuccess || existing.Value is null)
+                return NotFound(new { Message = existing.Error });
+
+            var cur = existing.Value.Profile;
+            var cmd = new UpdateUserProfileRequest(
+                id,
+                string.IsNullOrWhiteSpace(request.Ad) ? cur.Ad : request.Ad,
+                string.IsNullOrWhiteSpace(request.Soyad) ? cur.Soyad : request.Soyad,
+                string.IsNullOrWhiteSpace(request.Role) ? cur.Role : request.Role,
+                request.IsActive ?? cur.IsActive,
+                request.IsTechnician ?? cur.IsTechnician,
+                request.Phone ?? cur.Phone,
+                request.ServiceArea ?? existing.Value.ServiceArea,
+                request.ExpertiseAreas ?? existing.Value.ExpertiseAreas,
+                request.VehiclePlate ?? existing.Value.VehiclePlate,
+                request.MaxDiscountPercent ?? cur.MaxDiscountPercent,
+                request.CanSellBelowCost ?? cur.CanSellBelowCost,
+                request.CanViewFinance ?? cur.CanViewFinance,
+                request.CanViewAnalytics ?? cur.CanViewAnalytics,
+                request.CanDeleteRecords ?? cur.CanDeleteRecords,
+                request.CanApprovePurchase ?? cur.CanApprovePurchase,
+                request.CanAccessSettings ?? cur.CanAccessSettings,
+                _currentUser.UserId,
+                _currentUser.Username);
+
+            var res = await _commandService.UpdateUserProfileAsync(cmd, ct);
+            if (!res.IsSuccess)
+                return BadRequest(new { Message = res.Error });
+
             return NoContent();
         }
 
-        /// <summary>
-        /// Kullanıcıyı deaktif et (soft delete)
-        /// </summary>
-        [HttpDelete("{id}"), Authorize(Roles = "Admin")]
-        public async Task<IActionResult> DeactivateUser(int id)
+        [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> DeactivateUser(int id, CancellationToken ct = default)
         {
-            var user = await _context.Users.FindAsync(id);
-            if (user == null) return NotFound();
+            var res = await _commandService.SetUserActiveStatusAsync(id, false, _currentUser.UserId, _currentUser.Username, ct);
+            if (!res.IsSuccess)
+                return BadRequest(new { Message = res.Error });
 
-            user.IsActive = false;
-            user.ModifiedDate = DateTime.UtcNow;
-            await _context.SaveChangesAsync();
             return NoContent();
         }
 
-        /// <summary>
-        /// Yeni kullanıcı oluştur
-        /// </summary>
-        [HttpPost, Authorize(Roles = "Admin")]
-        public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest request)
+        [HttpPost("{id}/change-password")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> ChangePassword(int id, [FromBody] ChangePasswordRequest request, CancellationToken ct = default)
         {
-            if (await _context.Users.AnyAsync(u => u.Username == request.Username))
-                return BadRequest(new { Message = "Bu kullanıcı adı zaten mevcut." });
+            var res = await _commandService.ResetPasswordAsync(id, request.NewPassword, mustChangePassword: true, _currentUser.Username, ct: ct);
+            if (!res.IsSuccess)
+                return BadRequest(new { Message = res.Error });
 
-            var user = new User
-            {
-                Username = request.Username,
-                PasswordHash = HashPassword(request.Password),
-                Role = request.Role,
-                Ad = request.Ad,
-                Soyad = request.Soyad,
-                IsActive = request.IsActive,
-                CanViewFinance = request.CanViewFinance,
-                CanViewAnalytics = request.CanViewAnalytics,
-                CanDeleteRecords = request.CanDeleteRecords,
-                CanApprovePurchase = request.CanApprovePurchase,
-                CanAccessSettings = request.CanAccessSettings,
-                IsTechnician = request.IsTechnician,
-                Phone = request.Phone,
-                VehiclePlate = request.VehiclePlate,
-                ServiceArea = request.ServiceArea,
-                ExpertiseAreas = request.ExpertiseAreas,
-                CreatedDate = DateTime.UtcNow
-            };
-
-            _context.Users.Add(user);
-            await _context.SaveChangesAsync();
-
-            return CreatedAtAction(nameof(GetUser), new { id = user.Id }, new { user.Id, user.Username });
-        }
-
-        /// <summary>
-        /// Şifre değiştir / sıfırla
-        /// </summary>
-        [HttpPost("{id}/change-password"), Authorize(Roles = "Admin")]
-        public async Task<IActionResult> ChangePassword(int id, [FromBody] ChangePasswordRequest request)
-        {
-            var user = await _context.Users.FindAsync(id);
-            if (user == null) return NotFound();
-
-            user.PasswordHash = HashPassword(request.NewPassword);
-            user.ModifiedDate = DateTime.UtcNow;
-
-            await _context.SaveChangesAsync();
             return Ok(new { Message = "Şifre başarıyla güncellendi." });
         }
 
-        #region Helpers
-        private string HashPassword(string password)
+        [HttpPost("{id}/force-logout")]
+        [Authorize(Roles = "Admin")]
+        public async Task<IActionResult> ForceLogout(int id, CancellationToken ct = default)
         {
-            byte[] salt = new byte[16];
-            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create())
-            {
-                rng.GetBytes(salt);
-            }
-            using var pbkdf2 = new System.Security.Cryptography.Rfc2898DeriveBytes(password, salt, 100000, System.Security.Cryptography.HashAlgorithmName.SHA256);
-            byte[] hash = pbkdf2.GetBytes(32);
-            byte[] hashBytes = new byte[48];
-            Array.Copy(salt, 0, hashBytes, 0, 16);
-            Array.Copy(hash, 0, hashBytes, 16, 32);
-            return BCrypt.Net.BCrypt.HashPassword(password, workFactor: 11);
+            var res = await _commandService.ForceLogoutAllSessionsAsync(id, _currentUser.Username, ct);
+            if (!res.IsSuccess)
+                return BadRequest(new { Message = res.Error });
+
+            return Ok(new { Message = "Kullanıcının tüm aktif oturumları sonlandırıldı." });
         }
-        #endregion
     }
 
     public class CreateUserRequest
@@ -231,21 +204,18 @@ namespace KamatekCrm.API.Controllers
         public string Ad { get; set; } = string.Empty;
         public string Soyad { get; set; } = string.Empty;
         public bool IsActive { get; set; } = true;
-        public bool CanViewFinance { get; set; } = false;
-        public bool CanViewAnalytics { get; set; } = false;
-        public bool CanDeleteRecords { get; set; } = false;
-        public bool CanApprovePurchase { get; set; } = false;
-        public bool CanAccessSettings { get; set; } = false;
         public bool IsTechnician { get; set; }
         public string? Phone { get; set; }
         public string? VehiclePlate { get; set; }
         public string? ServiceArea { get; set; }
         public string? ExpertiseAreas { get; set; }
-    }
-
-    public class ChangePasswordRequest
-    {
-        public string NewPassword { get; set; } = string.Empty;
+        public decimal? MaxDiscountPercent { get; set; }
+        public bool CanSellBelowCost { get; set; }
+        public bool CanViewFinance { get; set; }
+        public bool CanViewAnalytics { get; set; }
+        public bool CanDeleteRecords { get; set; }
+        public bool CanApprovePurchase { get; set; }
+        public bool CanAccessSettings { get; set; }
     }
 
     public class UpdateUserRequest
@@ -259,12 +229,17 @@ namespace KamatekCrm.API.Controllers
         public string? VehiclePlate { get; set; }
         public bool? IsActive { get; set; }
         public bool? IsTechnician { get; set; }
-        
-        // RBAC
+        public decimal? MaxDiscountPercent { get; set; }
+        public bool? CanSellBelowCost { get; set; }
         public bool? CanViewFinance { get; set; }
         public bool? CanViewAnalytics { get; set; }
         public bool? CanDeleteRecords { get; set; }
         public bool? CanApprovePurchase { get; set; }
         public bool? CanAccessSettings { get; set; }
+    }
+
+    public class ChangePasswordRequest
+    {
+        public string NewPassword { get; set; } = string.Empty;
     }
 }

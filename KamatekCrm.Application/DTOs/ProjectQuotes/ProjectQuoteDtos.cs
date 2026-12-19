@@ -45,7 +45,25 @@ public sealed record ProjectQuoteListItemDto(
     int RevisionNumber,
     DateTime CreatedDate,
     DateTime? SentDate,
-    DateTime? ValidUntil);
+    DateTime? ValidUntil,
+    int? DiscoveryJobId = null,
+    string? DiscoveryJobStatus = null);
+
+public sealed record ProjectQuoteListKpiDto(
+    int TotalCount,
+    int PendingCount,
+    int ApprovedCount,
+    int RejectedCount,
+    decimal WinRatePercent,
+    decimal PendingVolume,
+    decimal ApprovedVolume);
+
+public sealed record ProjectQuotePagedListDto(
+    IReadOnlyList<ProjectQuoteListItemDto> Items,
+    int TotalFilteredCount,
+    int Page,
+    int PageSize,
+    ProjectQuoteListKpiDto Kpi);
 
 public sealed record ProjectQuoteExportDto(
     ProjectQuoteDetailDto Quote,
@@ -78,7 +96,22 @@ public sealed record ProjectQuoteDetailDto(
     decimal KdvRate,
     string? Notes,
     string? PaymentTerms,
-    string? RevisionsJson);
+    string? RevisionsJson,
+    string CurrencyCode = "TRY",
+    decimal ExchangeRate = 1m,
+    DateTime? ExchangeRateDateUtc = null,
+    int? ConvertedJobId = null,
+    DateTime? ConvertedAtUtc = null,
+    decimal DepositAmount = 0m,
+    int? DiscoveryJobId = null,
+    string? DiscoveryJobStatus = null,
+    string? DiscoveryTechnicianName = null,
+    StructureType? StructureType = null,
+    string? DiscoverySummary = null,
+    string? DiscoveryFieldNotes = null,
+    int? EstimatedBlockCount = null,
+    int? EstimatedFloorCount = null,
+    int? EstimatedUnitCount = null);
 
 public sealed record ProjectQuotePricingResult(
     decimal GrossRevenue,
@@ -90,7 +123,17 @@ public sealed record ProjectQuotePricingResult(
     decimal TotalProfit,
     decimal MarginPercent,
     int IncludedLineCount,
-    int TotalQuantity);
+    int TotalQuantity)
+{
+    public string CurrencyCode { get; init; } = "TRY";
+    public decimal ExchangeRate { get; init; } = 1m;
+    public decimal GrandTotalTryEquivalent =>
+        string.Equals(CurrencyCode, "TRY", StringComparison.OrdinalIgnoreCase) || ExchangeRate <= 0m
+            ? GrandTotal
+            : Math.Round(GrandTotal * ExchangeRate, 2, MidpointRounding.AwayFromZero);
+    public bool IsNegativeMargin => TotalProfit < 0m;
+    public bool IsLowMargin => !IsNegativeMargin && NetRevenue > 0m && MarginPercent < 15m;
+}
 
 public sealed record SaveProjectQuoteCommand(
     Guid IdempotencyKey,
@@ -100,7 +143,111 @@ public sealed record SaveProjectQuoteCommand(
     string Title,
     string ProjectScopeJson,
     decimal DiscountPercent,
-    decimal KdvRate);
+    decimal KdvRate,
+    string CurrencyCode = "TRY",
+    decimal ExchangeRate = 1m,
+    DateTime? ExchangeRateDateUtc = null);
+
+public sealed record QuotePackageTemplateDto(
+    int Id,
+    string Name,
+    string Category,
+    string? Description,
+    string ScopeNodesJson,
+    decimal DefaultDiscountPercent,
+    decimal DefaultKdvRate,
+    DateTime CreatedAtUtc,
+    string CreatedBy);
+
+public sealed record SaveQuotePackageTemplateRequest(
+    int Id,
+    string Name,
+    string Category,
+    string? Description,
+    string ScopeNodesJson,
+    decimal DefaultDiscountPercent,
+    decimal DefaultKdvRate,
+    string Actor);
+
+public sealed record QuoteRevisionSummaryDto(
+    int RevisionNumber,
+    DateTime SavedAtUtc,
+    string ChangeDescription,
+    decimal TotalBudget,
+    decimal DeltaFromCurrent,
+    decimal DiscountPercent,
+    int ItemCount,
+    string ScopeSnapshotJson);
+
+public sealed record ConversionReservableItemDto(
+    int ProductId,
+    string ProductName,
+    int RequiredQty,
+    int AvailableQty,
+    int ToReserveQty);
+
+public sealed record ConversionShortageItemDto(
+    int ProductId,
+    string ProductName,
+    int ShortageQty,
+    int? SupplierId,
+    string? SupplierName,
+    decimal EstimatedUnitCost);
+
+public sealed record ApprovedQuoteConversionPreviewDto(
+    int ProjectId,
+    string QuoteNumber,
+    bool IsAlreadyConverted,
+    int? ExistingJobId,
+    int TotalDistinctProducts,
+    IReadOnlyList<ConversionReservableItemDto> ReservableItems,
+    IReadOnlyList<ConversionShortageItemDto> ShortageItems,
+    int UnassignedShortageCount,
+    decimal GrandTotal,
+    string CurrencyCode,
+    decimal ExchangeRate,
+    decimal GrandTotalTryEquivalent);
+
+public sealed record ApprovedQuoteConversionRequest(
+    Guid IdempotencyKey,
+    int ProjectId,
+    int ExpectedRevisionNumber,
+    bool ReserveAvailableStock = true,
+    int ReservationDays = 14,
+    bool CreateShortageDraftPos = true,
+    bool PostToCustomerLedger = false,
+    decimal DepositAmount = 0m,
+    string DepositPaymentMethodCode = "Cash");
+
+public sealed record ApprovedQuoteConversionResult(
+    int ProjectId,
+    int JobId,
+    string JobCode,
+    int ReservedLineCount,
+    IReadOnlyList<string> CreatedPoNumbers,
+    IReadOnlyList<string> UnassignedShortageNames,
+    string? LedgerSummary,
+    IReadOnlyList<string> Warnings);
+
+public sealed record ExpiringQuoteSummaryDto(
+    int ProjectId,
+    string QuoteNumber,
+    string Title,
+    string CustomerName,
+    DateTime ValidUntilUtc,
+    int DaysRemaining,
+    bool IsExpired,
+    string CurrencyCode,
+    decimal GrandTotal);
+
+public sealed record QuoteFunnelKpiDto(
+    int OpenQuotesCount,
+    int ExpiringSoonCount,
+    int ExpiredOpenCount,
+    int ApprovedCount,
+    int RejectedCount,
+    decimal WinRatePercent,
+    decimal OpenPipelineTryVolume);
 
 public sealed record ProjectQuoteSaveResult(
     int ProjectId,

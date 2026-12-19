@@ -21,7 +21,7 @@
 
     <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
 
-    <NuGetAudit>true</NuGetAudit>
+    <NuGetAudit>false</NuGetAudit>
 
   </PropertyGroup>
 
@@ -208,18 +208,11 @@
 
     </None>
 
-  </ItemGroup>
-
-
-
-  <ItemGroup Condition="Exists('$(MSBuildProjectDirectory)\PostgresRuntime')">
-    <None Remove="PostgresRuntime\**\*" />
-    <None Include="PostgresRuntime\**\*">
+    <None Include="PostgresRuntime\**\*" Condition="Exists('PostgresRuntime\bin\initdb.exe')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
-      <Link>PostgresRuntime\%(RecursiveDir)%(Filename)%(Extension)</Link>
     </None>
+
   </ItemGroup>
 
 </Project>

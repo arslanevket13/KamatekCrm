@@ -17,18 +17,21 @@ namespace KamatekCrm.Security
     public static class DataProtectionHelper
     {
         public const string Prefix = "ENC:";
+        public const string MachinePrefix = "ENC_LM:";
 
         /// <summary>
-        /// Değerin "ENC:" ile şifrelenmiş olup olmadığını kontrol eder.
+        /// Değerin "ENC:" veya "ENC_LM:" ile şifrelenmiş olup olmadığını kontrol eder.
         /// </summary>
         public static bool IsEncrypted(string? input)
         {
-            return !string.IsNullOrEmpty(input) && input.StartsWith(Prefix, StringComparison.Ordinal);
+            return !string.IsNullOrEmpty(input)
+                && (input.StartsWith(Prefix, StringComparison.Ordinal)
+                    || input.StartsWith(MachinePrefix, StringComparison.Ordinal));
         }
 
         /// <summary>
         /// Düz metni Windows DPAPI (CurrentUser) ile şifreleyip "ENC:" ön ekiyle Base64 olarak döndürür.
-        /// Değer zaten şifreliyse ("ENC:" ile başlıyorsa) yeniden şifrelemez.
+        /// Değer zaten şifreliyse yeniden şifrelemez.
         /// </summary>
         public static string Protect(string? plainText)
         {
@@ -56,8 +59,37 @@ namespace KamatekCrm.Security
         }
 
         /// <summary>
-        /// "ENC:" ile başlayan şifreli veriyi çözer.
-        /// "ENC:" ile başlamayan eski (düz metin) verileri geriye dönük uyumluluk için olduğu gibi döndürür.
+        /// Düz metni Windows DPAPI (LocalMachine) ile şifreleyip "ENC_LM:" ön ekiyle Base64 olarak döndürür.
+        /// Kurulum sihirbazı (Admin) tarafından yazılan ve standart kullanıcı tarafından okunan makine-geneli ayarlar içindir.
+        /// </summary>
+        public static string ProtectForMachine(string? plainText)
+        {
+            if (string.IsNullOrEmpty(plainText))
+                return string.Empty;
+
+            if (plainText.StartsWith(MachinePrefix, StringComparison.Ordinal))
+                return plainText;
+
+            var raw = IsEncrypted(plainText) ? Unprotect(plainText) : plainText;
+            try
+            {
+                byte[] plainBytes = Encoding.UTF8.GetBytes(raw);
+                byte[] cipherBytes = ProtectedData.Protect(
+                    plainBytes,
+                    null,
+                    DataProtectionScope.LocalMachine);
+
+                return MachinePrefix + Convert.ToBase64String(cipherBytes);
+            }
+            catch
+            {
+                return raw;
+            }
+        }
+
+        /// <summary>
+        /// "ENC:" (CurrentUser) veya "ENC_LM:" (LocalMachine) ile başlayan şifreli veriyi çözer.
+        /// Ön eksiz eski (düz metin) verileri geriye dönük uyumluluk için olduğu gibi döndürür.
         /// </summary>
         public static string Unprotect(string? encryptedText)
         {
@@ -67,21 +99,38 @@ namespace KamatekCrm.Security
             if (!IsEncrypted(encryptedText))
                 return encryptedText; // Eski düz metin formatı — olduğu gibi döndür
 
+            var isMachine = encryptedText.StartsWith(MachinePrefix, StringComparison.Ordinal);
+            var prefixLen = isMachine ? MachinePrefix.Length : Prefix.Length;
+
             try
             {
-                string base64 = encryptedText.Substring(Prefix.Length);
+                string base64 = encryptedText.Substring(prefixLen);
                 byte[] cipherBytes = Convert.FromBase64String(base64);
                 byte[] plainBytes = ProtectedData.Unprotect(
                     cipherBytes,
                     null,
-                    DataProtectionScope.CurrentUser);
+                    isMachine ? DataProtectionScope.LocalMachine : DataProtectionScope.CurrentUser);
 
                 return Encoding.UTF8.GetString(plainBytes);
             }
             catch
             {
-                // Çözme başarısızsa (farklı kullanıcı/makine) orijinal girdiyi döndür
-                return encryptedText;
+                // Fallback: farklı kapsamda şifrelenmiş olabilir
+                try
+                {
+                    string base64 = encryptedText.Substring(prefixLen);
+                    byte[] cipherBytes = Convert.FromBase64String(base64);
+                    byte[] plainBytes = ProtectedData.Unprotect(
+                        cipherBytes,
+                        null,
+                        isMachine ? DataProtectionScope.CurrentUser : DataProtectionScope.LocalMachine);
+
+                    return Encoding.UTF8.GetString(plainBytes);
+                }
+                catch
+                {
+                    return encryptedText;
+                }
             }
         }
 

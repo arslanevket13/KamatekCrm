@@ -17,6 +17,7 @@ namespace KamatekCrm.ViewModels
         public static RepairStatus ReadyForPickup => RepairStatus.ReadyForPickup;
         public static RepairStatus Delivered => RepairStatus.Delivered;
         public static RepairStatus Unrepairable => RepairStatus.Unrepairable;
+        public static RepairStatus Cancelled => RepairStatus.Cancelled;
 
         /// <summary>
         /// Tamir durumu geçişini doğrular. Terminal durumlardan geri dönüşü ve geçersiz atlamaları engeller.

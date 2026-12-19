@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading.Tasks;
@@ -13,22 +12,16 @@ using BCrypt.Net;
 namespace KamatekCrm.Services
 {
     /// <summary>
-    /// Veritabanı tabanlı kimlik doğrulama servisi (BCrypt Password Hashing, Brute-Force Koruması, RBAC)
+    /// Veritabanı tabanlı kimlik doğrulama servisi (BCrypt Password Hashing, DB Kalıcı Brute-Force Koruması, RBAC)
     /// </summary>
     public class AuthService : IAuthService
     {
         private const int MaxFailedAccessAttempts = 5;
         private static readonly TimeSpan LockoutDuration = TimeSpan.FromMinutes(15);
-        private static readonly ConcurrentDictionary<string, AccountLockoutInfo> _lockoutTracker = new(StringComparer.OrdinalIgnoreCase);
-
-        private sealed class AccountLockoutInfo
-        {
-            public int FailedAttempts { get; set; }
-            public DateTime? LockoutUntil { get; set; }
-        }
 
         private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
         private User? _currentUser;
+        private long? _activeSessionId;
         
         public AuthService(IDbContextFactory<AppDbContext> dbContextFactory)
         {
@@ -77,6 +70,7 @@ namespace KamatekCrm.Services
                 ApplicationPermission.ViewCustomerIdentityData => CanViewFinance,
                 ApplicationPermission.ProcessReturns => CanDeleteRecords,
                 ApplicationPermission.ManageQuotes => HasRole("Technician") || HasRole("Personel"),
+                ApplicationPermission.ViewCosts => CanViewFinance || CanApprovePurchase,
                 _ => false
             };
 
@@ -121,27 +115,26 @@ namespace KamatekCrm.Services
                 throw new ArgumentException("Kullanıcı adı veya şifre boş olamaz.");
 
             string normalizedUsername = username.Trim().ToLowerInvariant();
+            var nowUtc = DateTime.UtcNow;
 
-            // 1. Brute-Force / Hesap Kilitleme Kontrolü
-            if (_lockoutTracker.TryGetValue(normalizedUsername, out var lockoutInfo) && lockoutInfo.LockoutUntil.HasValue)
+            await using var context = await _dbContextFactory.CreateDbContextAsync();
+            var user = await context.Users.FirstOrDefaultAsync(u => u.Username.ToLower() == normalizedUsername);
+
+            // 1. DB Kalıcı Brute-Force / Hesap Kilitleme Kontrolü (çoklu PC / restart dayanıklı)
+            if (user != null && user.LockoutEndUtc.HasValue)
             {
-                if (DateTime.UtcNow < lockoutInfo.LockoutUntil.Value)
+                if (nowUtc < user.LockoutEndUtc.Value)
                 {
-                    var remaining = lockoutInfo.LockoutUntil.Value - DateTime.UtcNow;
+                    var remaining = user.LockoutEndUtc.Value - nowUtc;
                     int remainingMinutes = Math.Max(1, (int)Math.Ceiling(remaining.TotalMinutes));
                     Log.Warning("Kilitli hesapla giriş denemesi: {Username}. Kalan süre: {Minutes} dakika.", username, remainingMinutes);
                     throw new InvalidOperationException($"Çok sayıda başarısız giriş denemesi nedeniyle hesabınız geçici olarak kilitlendi. Lütfen {remainingMinutes} dakika sonra tekrar deneyiniz.");
                 }
-                else
-                {
-                    // Kilit süresi dolmuş, sayacı sıfırla
-                    lockoutInfo.FailedAttempts = 0;
-                    lockoutInfo.LockoutUntil = null;
-                }
-            }
 
-            await using var context = await _dbContextFactory.CreateDbContextAsync();
-            var user = await context.Users.FirstOrDefaultAsync(u => u.Username.ToLower() == normalizedUsername);
+                // Kilit süresi dolmuş, sayacı sıfırla
+                user.FailedLoginCount = 0;
+                user.LockoutEndUtc = null;
+            }
 
             bool isPasswordValid = false;
             bool needsMigration = false;
@@ -160,36 +153,42 @@ namespace KamatekCrm.Services
                     isPasswordValid = true;
                     needsMigration = true;
                 }
-                else if (false && user.PasswordHash == password)
-                {
-                    // Eski düz metin (plain text) kontrolü & şeffaf geçiş
-                    isPasswordValid = true;
-                    needsMigration = true;
-                }
             }
 
             if (!isPasswordValid || user == null)
             {
-                // Başarısız deneme sayacını artır (Kullanıcı bulunsun veya bulunmasın - Account Enumeration Koruması)
-                var state = _lockoutTracker.GetOrAdd(normalizedUsername, _ => new AccountLockoutInfo());
-                state.FailedAttempts++;
-
-                if (state.FailedAttempts >= MaxFailedAccessAttempts)
+                if (user != null)
                 {
-                    state.LockoutUntil = DateTime.UtcNow.Add(LockoutDuration);
-                    Log.Warning("Kullanıcı hesabı 5 başarısız deneme nedeniyle 15 dakika kilitlendi: {Username}", username);
-                    throw new InvalidOperationException("Çok sayıda başarısız giriş denemesi nedeniyle hesabınız 15 dakika boyunca geçici olarak kilitlendi.");
+                    user.FailedLoginCount++;
+                    if (user.FailedLoginCount >= MaxFailedAccessAttempts)
+                    {
+                        user.LockoutEndUtc = nowUtc.Add(LockoutDuration);
+                        await context.SaveChangesAsync();
+                        Log.Warning("Kullanıcı hesabı 5 başarısız deneme nedeniyle 15 dakika kilitlendi (DB): {Username}", username);
+                        throw new InvalidOperationException("Çok sayıda başarısız giriş denemesi nedeniyle hesabınız 15 dakika boyunca geçici olarak kilitlendi.");
+                    }
+
+                    await context.SaveChangesAsync();
+                    Log.Warning("Başarısız giriş denemesi: {Username} (Deneme: {Attempts}/{Max})", username, user.FailedLoginCount, MaxFailedAccessAttempts);
+                }
+                else
+                {
+                    Log.Warning("Başarısız giriş denemesi (bilinmeyen kullanıcı): {Username}", username);
                 }
 
-                Log.Warning("Başarısız giriş denemesi: {Username} (Deneme: {Attempts}/{Max})", username, state.FailedAttempts, MaxFailedAccessAttempts);
                 throw new UnauthorizedAccessException("Kullanıcı adı veya parola hatalı.");
             }
 
             if (!user.IsActive)
                 throw new InvalidOperationException("Hesabınız pasif duruma alınmıştır.");
 
-            // Başarılı giriş - Kilit sayacını temizle
-            _lockoutTracker.TryRemove(normalizedUsername, out _);
+            // Başarılı giriş - DB kilit sayacını sıfırla ve SecurityStamp garanti altına al
+            user.FailedLoginCount = 0;
+            user.LockoutEndUtc = null;
+            if (string.IsNullOrWhiteSpace(user.SecurityStamp))
+            {
+                user.SecurityStamp = Guid.NewGuid().ToString("N");
+            }
 
             // Şeffaf parola yükseltme (Migration)
             if (needsMigration)
@@ -202,10 +201,21 @@ namespace KamatekCrm.Services
 #if DEBUG
             _hasLoggedOutManually = false;
 #endif
-            user.LastLoginDate = DateTime.UtcNow;
+            user.LastLoginDate = nowUtc;
+            var session = new UserSession
+            {
+                UserId = user.Id,
+                SessionTokenHash = Convert.ToHexString(SHA256.HashData(Guid.NewGuid().ToByteArray())).ToLowerInvariant(),
+                ClientType = "WPF",
+                DeviceName = Environment.MachineName,
+                CreatedAtUtc = nowUtc,
+                LastSeenAtUtc = nowUtc
+            };
+            context.UserSessions.Add(session);
             await context.SaveChangesAsync();
+            _activeSessionId = session.Id;
 
-            Log.Information("DB Login başarılı: {Username} (Role: {Role})", user.Username, user.Role);
+            Log.Information("DB Login başarılı: {Username} (Role: {Role}, SessionId: {SessionId})", user.Username, user.Role, session.Id);
             return true;
         }
 
@@ -417,9 +427,11 @@ namespace KamatekCrm.Services
 
                 admin.PasswordHash = HashPassword(newPassword);
                 admin.MustChangePassword = false;
+                admin.FailedLoginCount = 0;
+                admin.LockoutEndUtc = null;
+                admin.SecurityStamp = Guid.NewGuid().ToString("N");
                 await context.SaveChangesAsync();
 
-                _lockoutTracker.TryRemove(admin.Username.ToLowerInvariant(), out _);
                 Log.Information("Yönetici parolası kurtarma anahtarı ile sıfırlandı: {Username}", admin.Username);
                 return (true, null);
             }
@@ -463,10 +475,32 @@ namespace KamatekCrm.Services
         /// </summary>
         public void Logout()
         {
+            var sessionIdToRevoke = _activeSessionId;
+            var actor = _currentUser?.Username ?? "WPF";
+            _activeSessionId = null;
             _currentUser = null;
 #if DEBUG
             _hasLoggedOutManually = true;
 #endif
+            if (sessionIdToRevoke.HasValue && sessionIdToRevoke.Value > 0)
+            {
+                try
+                {
+                    using var context = _dbContextFactory.CreateDbContext();
+                    var sess = context.UserSessions.FirstOrDefault(s => s.Id == sessionIdToRevoke.Value && s.RevokedAtUtc == null);
+                    if (sess != null)
+                    {
+                        sess.RevokedAtUtc = DateTime.UtcNow;
+                        sess.RevokedBy = actor;
+                        context.SaveChanges();
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Warning(ex, "WPF çıkış oturum kaydı kapatılamadı (SessionId: {SessionId}).", sessionIdToRevoke.Value);
+                }
+            }
+
             Log.Information("Kullanıcı oturumu kapatıldı.");
         }
     }

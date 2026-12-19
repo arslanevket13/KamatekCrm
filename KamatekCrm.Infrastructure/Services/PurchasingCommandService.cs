@@ -127,11 +127,17 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
             AddAudit(context, "Create", "PurchaseOrder", order.Id.ToString(), command.ReceiveImmediately ? "Satın alma oluşturuldu ve teslim alındı." : "Satın alma oluşturuldu.", command.CreatedBy);
             await context.SaveChangesAsync(cancellationToken);
             await CommitAsync(transaction, cancellationToken);
+            IReadOnlyList<WaitingRepairMatchDto>? waitingRepairs = null;
             if (command.ReceiveImmediately)
             {
-                await NotifyStockReceivedAndPromoteAsync(order, command.CreatedBy, cancellationToken);
+                waitingRepairs = await NotifyStockReceivedAndPromoteAsync(
+                    order.Id,
+                    order.SupplierId,
+                    order.Items.Where(i => i.ProductId.HasValue).Select(i => (i.ProductId!.Value, i.Quantity, i.Quantity)).ToList(),
+                    command.CreatedBy,
+                    cancellationToken);
             }
-            return Result.Success(new PurchaseCommandResult(order.Id, order.TotalAmount, false));
+            return Result.Success(new PurchaseCommandResult(order.Id, order.TotalAmount, false, NewStatus: order.Status, WaitingRepairs: waitingRepairs));
         }
         catch (Exception exception)
         {
@@ -164,8 +170,13 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
             AddAudit(context, "Update", "PurchaseOrder", order.Id.ToString(), "Satın alma teslim alındı.", command.CreatedBy);
             await context.SaveChangesAsync(cancellationToken);
             await CommitAsync(transaction, cancellationToken);
-            await NotifyStockReceivedAndPromoteAsync(order, command.CreatedBy, cancellationToken);
-            return Result.Success(new PurchaseCommandResult(order.Id, order.TotalAmount, false));
+            var waitingRepairs = await NotifyStockReceivedAndPromoteAsync(
+                order.Id,
+                order.SupplierId,
+                order.Items.Where(i => i.ProductId.HasValue).Select(i => (i.ProductId!.Value, i.Quantity, i.Quantity)).ToList(),
+                command.CreatedBy,
+                cancellationToken);
+            return Result.Success(new PurchaseCommandResult(order.Id, order.TotalAmount, false, NewStatus: order.Status, WaitingRepairs: waitingRepairs));
         }
         catch (Exception exception)
         {
@@ -175,39 +186,715 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
         }, IsolationLevel.Serializable, cancellationToken);
     }
 
-    private async Task NotifyStockReceivedAndPromoteAsync(
-        PurchaseOrder order,
+    public async Task<Result<PurchaseCommandResult>> ReceivePurchasePartialAsync(
+        PartialReceiptRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var auth = _authorization.Authorize(ApplicationPermission.ApprovePurchase);
+        if (auth.IsFailure) return Result.Failure<PurchaseCommandResult>(auth.Error);
+        if (!Guid.TryParse(request.IdempotencyKey, out _))
+            return Result.Failure<PurchaseCommandResult>("Geçerli teslim işlem anahtarı gereklidir.");
+        if (request.PurchaseOrderId <= 0 || request.WarehouseId <= 0 || request.Lines == null || request.Lines.Count == 0)
+            return Result.Failure<PurchaseCommandResult>("Sipariş, depo ve en az bir teslim kalemi gereklidir.");
+        if (request.Lines.Any(l => l.QuantityReceived <= 0 || (l.UnitCost.HasValue && l.UnitCost.Value < 0) || (l.VatRate.HasValue && (l.VatRate.Value < 0 || l.VatRate.Value > 100))))
+            return Result.Failure<PurchaseCommandResult>("Teslim miktarı pozitif, birim maliyet ve KDV geçerli olmalıdır.");
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var existingReceipt = await context.PurchaseOrderReceipts.AsNoTracking()
+            .SingleOrDefaultAsync(r => r.IdempotencyKey == request.IdempotencyKey, cancellationToken);
+        if (existingReceipt is not null)
+            return Result.Success(new PurchaseCommandResult(existingReceipt.PurchaseOrderId, existingReceipt.TotalReceiptAmount, true, ReceiptId: existingReceipt.Id));
+
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var order = await context.PurchaseOrders
+                    .Include(o => o.Items)
+                    .Include(o => o.Payments)
+                    .SingleOrDefaultAsync(o => o.Id == request.PurchaseOrderId, cancellationToken);
+                if (order is null)
+                    return await FailAsync<PurchaseCommandResult>(transaction, "Satın alma siparişi bulunamadı.", cancellationToken);
+                if (order.Status is PurchaseStatus.Cancelled or PurchaseStatus.Returned or PurchaseStatus.Completed or PurchaseStatus.Received)
+                    return await FailAsync<PurchaseCommandResult>(transaction, "Bu satın alma siparişi kısmi mal kabul için uygun durumda değil.", cancellationToken);
+
+                var warehouse = await context.Warehouses
+                    .SingleOrDefaultAsync(w => w.Id == request.WarehouseId && w.IsActive && !w.IsQuarantine, cancellationToken);
+                if (warehouse is null)
+                    return await FailAsync<PurchaseCommandResult>(transaction, "Geçerli teslim deposu bulunamadı.", cancellationToken);
+
+                var supplier = await context.Suppliers.FindAsync([order.SupplierId], cancellationToken);
+                if (supplier is null)
+                    return await FailAsync<PurchaseCommandResult>(transaction, "Tedarikçi bulunamadı.", cancellationToken);
+
+                var nowUtc = DateTime.UtcNow;
+                var receipt = new PurchaseOrderReceipt
+                {
+                    PurchaseOrderId = order.Id,
+                    WarehouseId = request.WarehouseId,
+                    ReceiptDateUtc = nowUtc,
+                    WaybillNumber = string.IsNullOrWhiteSpace(request.WaybillNumber) ? null : request.WaybillNumber.Trim(),
+                    InvoiceNumber = string.IsNullOrWhiteSpace(request.InvoiceNumber) ? order.InvoiceNumber : request.InvoiceNumber.Trim(),
+                    IdempotencyKey = request.IdempotencyKey,
+                    ReceivedBy = string.IsNullOrWhiteSpace(request.CreatedBy) ? "Sistem" : request.CreatedBy.Trim(),
+                    Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim()
+                };
+
+                decimal receiptTotal = 0m;
+                var spikeWarnings = new List<PriceSpikeWarningDto>();
+                var receivedEvents = new List<(int ProductId, int ReceivedQty, int OrderedQty)>();
+
+                foreach (var line in request.Lines)
+                {
+                    var orderItem = order.Items.SingleOrDefault(i => i.Id == line.PurchaseOrderItemId);
+                    if (orderItem is null)
+                        return await FailAsync<PurchaseCommandResult>(transaction, $"Sipariş kalemi bulunamadı (#{line.PurchaseOrderItemId}).", cancellationToken);
+                    if (!orderItem.ProductId.HasValue)
+                        return await FailAsync<PurchaseCommandResult>(transaction, $"'{orderItem.ProductName}' için ürün bağlantısı eksik.", cancellationToken);
+
+                    var remaining = orderItem.Quantity - orderItem.ReceivedQuantity;
+                    if (line.QuantityReceived > remaining)
+                        return await FailAsync<PurchaseCommandResult>(transaction, $"'{orderItem.ProductName}' için kalan miktar ({remaining}) aşılamaz.", cancellationToken);
+
+                    var effectiveUnitCost = FinancialCalculator.RoundMoney(line.UnitCost ?? orderItem.UnitPrice);
+                    var effectiveVatRate = line.VatRate ?? orderItem.TaxRate;
+                    var lineNet = FinancialCalculator.RoundMoney(effectiveUnitCost * line.QuantityReceived);
+                    var lineGross = FinancialCalculator.RoundMoney(lineNet + (lineNet * effectiveVatRate / 100m));
+                    receiptTotal = FinancialCalculator.RoundMoney(receiptTotal + lineGross);
+
+                    var inventory = await context.Inventories
+                        .SingleOrDefaultAsync(i => i.ProductId == orderItem.ProductId.Value && i.WarehouseId == request.WarehouseId, cancellationToken);
+                    if (inventory is null)
+                    {
+                        inventory = new Inventory { ProductId = orderItem.ProductId.Value, WarehouseId = request.WarehouseId, Quantity = 0, AverageCost = 0 };
+                        context.Inventories.Add(inventory);
+                    }
+
+                    var oldWhQty = inventory.Quantity;
+                    inventory.Quantity += line.QuantityReceived;
+                    inventory.AverageCost = oldWhQty > 0 && inventory.Quantity > 0
+                        ? FinancialCalculator.RoundMoney(((oldWhQty * inventory.AverageCost) + (line.QuantityReceived * effectiveUnitCost)) / inventory.Quantity)
+                        : effectiveUnitCost;
+
+                    var product = await context.Products.FindAsync([orderItem.ProductId.Value], cancellationToken);
+                    if (product is null)
+                        return await FailAsync<PurchaseCommandResult>(transaction, $"Ürün bulunamadı: #{orderItem.ProductId.Value}.", cancellationToken);
+
+                    var prevAvgCost = product.AverageCost > 0 ? product.AverageCost : product.PurchasePrice;
+                    var oldTotalQty = product.TotalStockQuantity;
+                    product.TotalStockQuantity += line.QuantityReceived;
+                    var newAvgCost = oldTotalQty > 0 && product.TotalStockQuantity > 0
+                        ? FinancialCalculator.RoundMoney(((oldTotalQty * prevAvgCost) + (line.QuantityReceived * effectiveUnitCost)) / product.TotalStockQuantity)
+                        : effectiveUnitCost;
+
+                    decimal spikePercent = 0m;
+                    if (prevAvgCost > 0m && effectiveUnitCost > prevAvgCost)
+                    {
+                        spikePercent = Math.Round(((effectiveUnitCost - prevAvgCost) / prevAvgCost) * 100m, 2, MidpointRounding.ToEven);
+                        if (spikePercent >= 15m)
+                        {
+                            spikeWarnings.Add(new PriceSpikeWarningDto(product.Id, product.ProductName, prevAvgCost, effectiveUnitCost, spikePercent));
+                        }
+                    }
+
+                    product.AverageCost = newAvgCost;
+                    product.PurchasePrice = effectiveUnitCost;
+                    if (line.VatRate.HasValue) product.VatRate = (int)Math.Round(effectiveVatRate);
+
+                    orderItem.ReceivedQuantity += line.QuantityReceived;
+
+                    receipt.Items.Add(new PurchaseOrderReceiptItem
+                    {
+                        PurchaseOrderItemId = orderItem.Id,
+                        ProductId = product.Id,
+                        QuantityReceived = line.QuantityReceived,
+                        UnitCost = effectiveUnitCost,
+                        VatRate = effectiveVatRate,
+                        PreviousAverageCost = prevAvgCost,
+                        NewAverageCost = newAvgCost,
+                        PriceSpikePercent = spikePercent
+                    });
+
+                    context.StockTransactions.Add(new StockTransaction
+                    {
+                        Date = nowUtc,
+                        ProductId = product.Id,
+                        TargetWarehouseId = request.WarehouseId,
+                        Quantity = line.QuantityReceived,
+                        UnitCost = effectiveUnitCost,
+                        TransactionType = StockTransactionType.Purchase,
+                        Description = $"Kısmi Mal Kabul {receipt.WaybillNumber ?? order.InvoiceNumber}",
+                        ReferenceId = receipt.WaybillNumber ?? order.InvoiceNumber,
+                        PurchaseOrderId = order.Id,
+                        UserId = receipt.ReceivedBy
+                    });
+
+                    receivedEvents.Add((product.Id, line.QuantityReceived, orderItem.Quantity));
+
+                    await UpsertSupplierProductOnReceiptAsync(context, supplier.Id, product.Id, effectiveUnitCost, nowUtc, cancellationToken);
+                }
+
+                receipt.TotalReceiptAmount = receiptTotal;
+                context.PurchaseOrderReceipts.Add(receipt);
+                await context.SaveChangesAsync(cancellationToken);
+
+                var dueDateUtc = request.PaymentDueDateUtc.HasValue
+                    ? EnsureUtc(request.PaymentDueDateUtc.Value)
+                    : (order.PaymentDueDateUtc ?? (supplier.PaymentTermDays > 0 ? nowUtc.AddDays(supplier.PaymentTermDays) : (DateTime?)null));
+                order.PaymentDueDateUtc = dueDateUtc;
+                if (!string.IsNullOrWhiteSpace(receipt.WaybillNumber))
+                    order.WaybillNumber = receipt.WaybillNumber;
+                order.WarehouseId = request.WarehouseId;
+                order.Status = order.Items.All(i => i.ReceivedQuantity >= i.Quantity)
+                    ? PurchaseStatus.Received
+                    : PurchaseStatus.PartiallyReceived;
+
+                // Cari borç kaydı (mal kabul tutarı kadar tedarikçi borçlanır)
+                supplier.Balance = FinancialCalculator.RoundMoney(supplier.Balance + receiptTotal);
+                context.SupplierTransactions.Add(new SupplierTransaction
+                {
+                    SupplierId = supplier.Id,
+                    PurchaseOrderId = order.Id,
+                    PurchaseOrderReceiptId = receipt.Id,
+                    Type = SupplierTransactionType.Debt,
+                    PaymentMethod = PaymentMethod.OnAccount,
+                    Amount = receiptTotal,
+                    DueDateUtc = dueDateUtc,
+                    ReferenceNo = receipt.WaybillNumber ?? order.InvoiceNumber,
+                    Description = $"Mal Kabul Borç ({order.InvoiceNumber})",
+                    CreatedAtUtc = nowUtc,
+                    CreatedBy = receipt.ReceivedBy
+                });
+
+                // Opsiyonel peşin / parçalı ödeme satırları (<= receiptTotal)
+                var settlements = request.Settlements?.Where(s => s.Amount > 0 && s.PaymentMethod != PaymentMethod.OnAccount).ToList()
+                                  ?? new List<PaymentAllocationInput>();
+                var immediatePaid = settlements.Sum(s => s.Amount);
+                if (immediatePaid > receiptTotal)
+                    return await FailAsync<PurchaseCommandResult>(transaction, "Ödeme toplamı mal kabul tutarını aşamaz.", cancellationToken);
+
+                foreach (var settlement in settlements)
+                {
+                    order.Payments.Add(new PurchaseOrderPayment
+                    {
+                        PaymentMethod = settlement.PaymentMethod,
+                        Amount = settlement.Amount,
+                        Reference = settlement.Reference?.Trim() ?? string.Empty
+                    });
+
+                    var cashTx = new CashTransaction
+                    {
+                        TransactionType = FinancialTransactionPolicy.ToExpenseType(settlement.PaymentMethod),
+                        PaymentMethod = settlement.PaymentMethod,
+                        Amount = settlement.Amount,
+                        Date = nowUtc,
+                        Description = $"Satın Alma Ödeme ({order.InvoiceNumber})",
+                        Category = "Satın Alma",
+                        ReferenceNumber = settlement.Reference?.Trim() ?? receipt.WaybillNumber ?? order.InvoiceNumber,
+                        CreatedBy = receipt.ReceivedBy,
+                        CreatedAt = nowUtc
+                    };
+                    context.CashTransactions.Add(cashTx);
+                    await context.SaveChangesAsync(cancellationToken);
+
+                    supplier.Balance = FinancialCalculator.RoundMoney(supplier.Balance - settlement.Amount);
+                    context.SupplierTransactions.Add(new SupplierTransaction
+                    {
+                        SupplierId = supplier.Id,
+                        PurchaseOrderId = order.Id,
+                        PurchaseOrderReceiptId = receipt.Id,
+                        Type = SupplierTransactionType.Payment,
+                        PaymentMethod = settlement.PaymentMethod,
+                        Amount = settlement.Amount,
+                        ReferenceNo = settlement.Reference?.Trim() ?? order.InvoiceNumber,
+                        Description = $"Mal Kabul Peşin/Parçalı Ödeme ({order.InvoiceNumber})",
+                        CashTransactionId = cashTx.Id,
+                        CreatedAtUtc = nowUtc,
+                        CreatedBy = receipt.ReceivedBy
+                    });
+                }
+
+                AddAudit(context, "Update", "PurchaseOrder", order.Id.ToString(),
+                    $"Kısmi/Tam mal kabul yapıldı (Teslim #{receipt.Id}, Tutar: {receiptTotal:N2}).", receipt.ReceivedBy);
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitAsync(transaction, cancellationToken);
+
+                var waitingRepairs = await NotifyStockReceivedAndPromoteAsync(
+                    order.Id, order.SupplierId, receivedEvents, receipt.ReceivedBy, cancellationToken);
+
+                return Result.Success(new PurchaseCommandResult(
+                    order.Id,
+                    receiptTotal,
+                    false,
+                    ReceiptId: receipt.Id,
+                    NewStatus: order.Status,
+                    PriceSpikeWarnings: spikeWarnings,
+                    WaitingRepairs: waitingRepairs));
+            }
+            catch (Exception exception)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return Result.Failure<PurchaseCommandResult>($"Kısmi mal kabul tamamlanamadı: {exception.Message}");
+            }
+        }, IsolationLevel.Serializable, cancellationToken);
+    }
+
+    public async Task<Result<long>> RecordSupplierPaymentAsync(
+        RecordSupplierPaymentCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        var auth = _authorization.Authorize(ApplicationPermission.ApprovePurchase);
+        if (auth.IsFailure) return Result.Failure<long>(auth.Error);
+        if (command.SupplierId <= 0 || command.Amount <= 0 || command.PaymentMethod == PaymentMethod.OnAccount)
+            return Result.Failure<long>("Geçerli tedarikçi, pozitif tutar ve nakit/banka/kart ödeme yöntemi gereklidir.");
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var supplier = await context.Suppliers.FindAsync([command.SupplierId], cancellationToken);
+                if (supplier is null)
+                    return await FailAsync<long>(transaction, "Tedarikçi bulunamadı.", cancellationToken);
+
+                var nowUtc = DateTime.UtcNow;
+                var amount = FinancialCalculator.RoundMoney(command.Amount);
+                var actor = string.IsNullOrWhiteSpace(command.CreatedBy) ? "Sistem" : command.CreatedBy.Trim();
+                var refNo = command.ReferenceNo?.Trim() ?? string.Empty;
+                var desc = string.IsNullOrWhiteSpace(command.Description)
+                    ? $"Tedarikçi Ödemesi ({supplier.CompanyName})"
+                    : command.Description.Trim();
+
+                // Çek ve Senet anında nakit kasadan düşmez; yalnızca nakit/havale/kart/mobil ödemeler CashTransaction yazar
+                int? cashTxId = null;
+                if (command.PaymentMethod is not (PaymentMethod.Check or PaymentMethod.PromissoryNote))
+                {
+                    var cashTx = new CashTransaction
+                    {
+                        TransactionType = FinancialTransactionPolicy.ToExpenseType(command.PaymentMethod),
+                        PaymentMethod = command.PaymentMethod,
+                        Amount = amount,
+                        Date = nowUtc,
+                        Description = desc,
+                        Category = "Tedarikçi Ödemesi",
+                        ReferenceNumber = refNo,
+                        CreatedBy = actor,
+                        CreatedAt = nowUtc
+                    };
+                    context.CashTransactions.Add(cashTx);
+                    await context.SaveChangesAsync(cancellationToken);
+                    cashTxId = cashTx.Id;
+                }
+
+                supplier.Balance = FinancialCalculator.RoundMoney(supplier.Balance - amount);
+                var ledger = new SupplierTransaction
+                {
+                    SupplierId = supplier.Id,
+                    PurchaseOrderId = command.PurchaseOrderId,
+                    Type = SupplierTransactionType.Payment,
+                    PaymentMethod = command.PaymentMethod,
+                    Amount = amount,
+                    DueDateUtc = command.DueDateUtc.HasValue ? EnsureUtc(command.DueDateUtc.Value) : null,
+                    ReferenceNo = refNo,
+                    Description = desc,
+                    CashTransactionId = cashTxId,
+                    CreatedAtUtc = nowUtc,
+                    CreatedBy = actor
+                };
+                context.SupplierTransactions.Add(ledger);
+
+                AddAudit(context, "Update", "Supplier", supplier.Id.ToString(),
+                    $"Tedarikçi ödemesi kaydedildi: {amount:N2} ({command.PaymentMethod}).", actor);
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitAsync(transaction, cancellationToken);
+                return Result.Success(ledger.Id);
+            }
+            catch (Exception ex)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return Result.Failure<long>($"Tedarikçi ödemesi kaydedilemedi: {ex.Message}");
+            }
+        }, IsolationLevel.Serializable, cancellationToken);
+    }
+
+    public async Task<Result<IReadOnlyList<SupplierLedgerEntryDto>>> GetSupplierLedgerAsync(
+        int supplierId,
+        int take = 100,
+        CancellationToken cancellationToken = default)
+    {
+        if (supplierId <= 0)
+            return Result.Success<IReadOnlyList<SupplierLedgerEntryDto>>(Array.Empty<SupplierLedgerEntryDto>());
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var limit = Math.Clamp(take, 1, 500);
+        var rows = await context.SupplierTransactions.AsNoTracking()
+            .Where(t => t.SupplierId == supplierId)
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .ThenByDescending(t => t.Id)
+            .Take(limit)
+            .Select(t => new SupplierLedgerEntryDto(
+                t.Id,
+                t.SupplierId,
+                t.PurchaseOrderId,
+                t.PurchaseOrderReceiptId,
+                t.Type,
+                t.PaymentMethod,
+                t.Amount,
+                t.DueDateUtc,
+                t.ReferenceNo,
+                t.Description,
+                t.CreatedAtUtc,
+                t.CreatedBy,
+                t.IsReversed,
+                t.ReversedTransactionId,
+                t.ReversalReason))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<SupplierLedgerEntryDto>>(rows);
+    }
+
+    public async Task<Result<SupplierAgingSummaryDto>> GetSupplierAgingSummaryAsync(
+        int supplierId,
+        CancellationToken cancellationToken = default)
+    {
+        if (supplierId <= 0)
+            return Result.Success(new SupplierAgingSummaryDto(0m, 0m, 0m, 0m, 0m, 0m));
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var supplier = await context.Suppliers.AsNoTracking()
+            .Where(s => s.Id == supplierId)
+            .Select(s => new { s.Balance })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (supplier is null)
+            return Result.Success(new SupplierAgingSummaryDto(0m, 0m, 0m, 0m, 0m, 0m));
+
+        var totalBalance = FinancialCalculator.RoundMoney(supplier.Balance);
+        if (totalBalance <= 0m)
+            return Result.Success(new SupplierAgingSummaryDto(0m, 0m, 0m, 0m, totalBalance, 0m));
+
+        var nowUtc = DateTime.UtcNow;
+        var debts = await context.SupplierTransactions.AsNoTracking()
+            .Where(t => t.SupplierId == supplierId && !t.IsReversed && t.Type == SupplierTransactionType.Debt && t.Amount > 0m)
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .ThenByDescending(t => t.Id)
+            .Take(500)
+            .Select(t => new { t.Amount, DueDateUtc = t.DueDateUtc ?? t.CreatedAtUtc })
+            .ToListAsync(cancellationToken);
+
+        decimal remainingToAllocate = totalBalance;
+        decimal currentNotDue = 0m;
+        decimal overdue1To30 = 0m;
+        decimal overdue31To60 = 0m;
+        decimal overdue61Plus = 0m;
+
+        // En yeni borçlardan geriye doğru açık bakiye kadar kova dağıtımı (FIFO ödenmiş varsayımı)
+        foreach (var debt in debts)
+        {
+            if (remainingToAllocate <= 0m) break;
+            var chunk = Math.Min(debt.Amount, remainingToAllocate);
+            remainingToAllocate = FinancialCalculator.RoundMoney(remainingToAllocate - chunk);
+
+            var overdueDays = (int)Math.Floor((nowUtc - debt.DueDateUtc).TotalDays);
+            if (overdueDays <= 0)
+                currentNotDue = FinancialCalculator.RoundMoney(currentNotDue + chunk);
+            else if (overdueDays <= 30)
+                overdue1To30 = FinancialCalculator.RoundMoney(overdue1To30 + chunk);
+            else if (overdueDays <= 60)
+                overdue31To60 = FinancialCalculator.RoundMoney(overdue31To60 + chunk);
+            else
+                overdue61Plus = FinancialCalculator.RoundMoney(overdue61Plus + chunk);
+        }
+
+        if (remainingToAllocate > 0m)
+            currentNotDue = FinancialCalculator.RoundMoney(currentNotDue + remainingToAllocate);
+
+        var overdueTotal = FinancialCalculator.RoundMoney(overdue1To30 + overdue31To60 + overdue61Plus);
+        return Result.Success(new SupplierAgingSummaryDto(
+            currentNotDue,
+            overdue1To30,
+            overdue31To60,
+            overdue61Plus,
+            totalBalance,
+            overdueTotal));
+    }
+
+    public async Task<Result<long>> ReverseSupplierTransactionAsync(
+        long transactionId,
+        string reason,
+        string actor,
+        CancellationToken cancellationToken = default)
+    {
+        var auth = _authorization.Authorize(ApplicationPermission.ApprovePurchase);
+        if (auth.IsFailure) return Result.Failure<long>(auth.Error);
+
+        var trimmedReason = reason?.Trim() ?? string.Empty;
+        if (trimmedReason.Length < 5)
+            return Result.Failure<long>("Storno (ters kayıt) gerekçesi en az 5 karakter olmalıdır.");
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var original = await context.SupplierTransactions
+                    .SingleOrDefaultAsync(t => t.Id == transactionId, cancellationToken);
+                if (original is null)
+                    return await FailAsync<long>(transaction, "Cari hareket kaydı bulunamadı.", cancellationToken);
+                if (original.IsReversed || original.ReversedTransactionId.HasValue)
+                    return await FailAsync<long>(transaction, "Bu hareket zaten storno edilmiş veya bir storno kaydıdır.", cancellationToken);
+
+                var supplier = await context.Suppliers.FindAsync([original.SupplierId], cancellationToken);
+                if (supplier is null)
+                    return await FailAsync<long>(transaction, "Tedarikçi bulunamadı.", cancellationToken);
+
+                var nowUtc = DateTime.UtcNow;
+                var safeActor = string.IsNullOrWhiteSpace(actor) ? "Sistem" : actor.Trim();
+                var amount = FinancialCalculator.RoundMoney(original.Amount);
+
+                original.IsReversed = true;
+                original.ReversalReason = trimmedReason.Length > 300 ? trimmedReason[..300] : trimmedReason;
+                original.ReversedAtUtc = nowUtc;
+                original.ReversedBy = safeActor;
+
+                int? reversalCashId = null;
+                if (original.CashTransactionId.HasValue)
+                {
+                    var origCash = await context.CashTransactions.AsNoTracking()
+                        .FirstOrDefaultAsync(c => c.Id == original.CashTransactionId.Value, cancellationToken);
+                    if (origCash != null)
+                    {
+                        var reverseCashType = origCash.PaymentMethod switch
+                        {
+                            PaymentMethod.CreditCard => CashTransactionType.CardIncome,
+                            PaymentMethod.BankTransfer => CashTransactionType.TransferIncome,
+                            _ => CashTransactionType.CashIncome
+                        };
+                        var reverseCash = new CashTransaction
+                        {
+                            TransactionType = reverseCashType,
+                            PaymentMethod = origCash.PaymentMethod,
+                            Amount = amount,
+                            Date = nowUtc,
+                            Description = $"STORNO (#{original.Id}): {trimmedReason}",
+                            Category = "Tedarikçi Ödeme Storno",
+                            ReferenceNumber = origCash.ReferenceNumber,
+                            CreatedBy = safeActor,
+                            CreatedAt = nowUtc
+                        };
+                        context.CashTransactions.Add(reverseCash);
+                        await context.SaveChangesAsync(cancellationToken);
+                        reversalCashId = reverseCash.Id;
+                    }
+                }
+
+                // Orijinal hareketin ters yönünde bakiye düzeltmesi
+                decimal balanceDelta = original.Type switch
+                {
+                    SupplierTransactionType.Debt => -amount,
+                    SupplierTransactionType.Payment => amount,
+                    SupplierTransactionType.Return => amount,
+                    _ => 0m
+                };
+                supplier.Balance = FinancialCalculator.RoundMoney(supplier.Balance + balanceDelta);
+
+                var reversal = new SupplierTransaction
+                {
+                    SupplierId = supplier.Id,
+                    PurchaseOrderId = original.PurchaseOrderId,
+                    PurchaseOrderReceiptId = original.PurchaseOrderReceiptId,
+                    Type = SupplierTransactionType.Adjustment,
+                    PaymentMethod = original.PaymentMethod,
+                    Amount = amount,
+                    ReferenceNo = original.ReferenceNo,
+                    Description = $"STORNO (#{original.Id}): {trimmedReason}",
+                    CashTransactionId = reversalCashId,
+                    ReversedTransactionId = original.Id,
+                    ReversalReason = original.ReversalReason,
+                    CreatedAtUtc = nowUtc,
+                    CreatedBy = safeActor
+                };
+                context.SupplierTransactions.Add(reversal);
+
+                AddAudit(context, "Update", "SupplierTransaction", original.Id.ToString(),
+                    $"Tedarikçi cari hareketi storno edildi (#{original.Id}, Tutar: {amount:N2}): {trimmedReason}", safeActor);
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitAsync(transaction, cancellationToken);
+                return Result.Success(reversal.Id);
+            }
+            catch (Exception ex)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return Result.Failure<long>($"Storno işlemi tamamlanamadı: {ex.Message}");
+            }
+        }, IsolationLevel.Serializable, cancellationToken);
+    }
+
+    public async Task<Result<IReadOnlyList<UpcomingSupplierDueDto>>> GetUpcomingSupplierDuesAsync(
+        int daysAhead = 14,
+        int take = 50,
+        CancellationToken cancellationToken = default)
+    {
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var nowUtc = DateTime.UtcNow;
+        var horizonUtc = nowUtc.AddDays(Math.Clamp(daysAhead, 1, 180));
+        var limit = Math.Clamp(take, 1, 200);
+
+        var rows = await context.SupplierTransactions.AsNoTracking()
+            .Where(t => !t.IsReversed &&
+                        t.Type == SupplierTransactionType.Debt &&
+                        t.DueDateUtc.HasValue &&
+                        t.DueDateUtc.Value <= horizonUtc &&
+                        t.Supplier.Balance > 0)
+            .OrderBy(t => t.DueDateUtc)
+            .Take(limit)
+            .Select(t => new UpcomingSupplierDueDto(
+                t.SupplierId,
+                string.IsNullOrWhiteSpace(t.Supplier.CompanyName) ? t.Supplier.Name : t.Supplier.CompanyName,
+                t.PurchaseOrderId,
+                t.ReferenceNo,
+                t.Amount,
+                t.Supplier.Balance,
+                t.DueDateUtc!.Value,
+                t.DueDateUtc.Value < nowUtc))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<UpcomingSupplierDueDto>>(rows);
+    }
+
+    public async Task<Result<PurchaseOrderDocumentDto>> SavePurchaseOrderDocumentAsync(
+        SavePurchaseOrderDocumentCommand command,
+        CancellationToken cancellationToken = default)
+    {
+        var auth = _authorization.Authorize(ApplicationPermission.ApprovePurchase);
+        if (auth.IsFailure) return Result.Failure<PurchaseOrderDocumentDto>(auth.Error);
+        if (command.PurchaseOrderId <= 0 || string.IsNullOrWhiteSpace(command.FileName) || string.IsNullOrWhiteSpace(command.RelativePath))
+            return Result.Failure<PurchaseOrderDocumentDto>("Sipariş ve dosya bilgisi gereklidir.");
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var exists = await context.PurchaseOrders.AsNoTracking().AnyAsync(o => o.Id == command.PurchaseOrderId, cancellationToken);
+        if (!exists) return Result.Failure<PurchaseOrderDocumentDto>("Satın alma siparişi bulunamadı.");
+
+        var doc = new PurchaseOrderDocument
+        {
+            PurchaseOrderId = command.PurchaseOrderId,
+            PurchaseOrderReceiptId = command.PurchaseOrderReceiptId,
+            FileName = command.FileName.Trim(),
+            RelativePath = command.RelativePath.Trim(),
+            MimeType = string.IsNullOrWhiteSpace(command.MimeType) ? "application/octet-stream" : command.MimeType.Trim(),
+            SizeBytes = Math.Max(0, command.SizeBytes),
+            Sha256 = command.Sha256?.Trim() ?? string.Empty,
+            UploadedAtUtc = DateTime.UtcNow,
+            UploadedBy = string.IsNullOrWhiteSpace(command.UploadedBy) ? "Sistem" : command.UploadedBy.Trim(),
+            IsDeleted = false
+        };
+        context.PurchaseOrderDocuments.Add(doc);
+        await context.SaveChangesAsync(cancellationToken);
+
+        return Result.Success(new PurchaseOrderDocumentDto(
+            doc.Id, doc.PurchaseOrderId, doc.PurchaseOrderReceiptId, doc.FileName,
+            doc.RelativePath, doc.MimeType, doc.SizeBytes, doc.Sha256, doc.UploadedAtUtc, doc.UploadedBy));
+    }
+
+    public async Task<Result<IReadOnlyList<PurchaseOrderDocumentDto>>> GetPurchaseOrderDocumentsAsync(
+        int purchaseOrderId,
+        CancellationToken cancellationToken = default)
+    {
+        if (purchaseOrderId <= 0)
+            return Result.Success<IReadOnlyList<PurchaseOrderDocumentDto>>(Array.Empty<PurchaseOrderDocumentDto>());
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var docs = await context.PurchaseOrderDocuments.AsNoTracking()
+            .Where(d => d.PurchaseOrderId == purchaseOrderId && !d.IsDeleted)
+            .OrderByDescending(d => d.UploadedAtUtc)
+            .Take(100)
+            .Select(d => new PurchaseOrderDocumentDto(
+                d.Id, d.PurchaseOrderId, d.PurchaseOrderReceiptId, d.FileName,
+                d.RelativePath, d.MimeType, d.SizeBytes, d.Sha256, d.UploadedAtUtc, d.UploadedBy))
+            .ToListAsync(cancellationToken);
+        return Result.Success<IReadOnlyList<PurchaseOrderDocumentDto>>(docs);
+    }
+
+    private async Task<IReadOnlyList<WaitingRepairMatchDto>> NotifyStockReceivedAndPromoteAsync(
+        int purchaseOrderId,
+        int supplierId,
+        IReadOnlyList<(int ProductId, int ReceivedQty, int OrderedQty)> receivedLines,
         string actor,
         CancellationToken cancellationToken)
     {
+        var waitingRepairs = new List<WaitingRepairMatchDto>();
         try
         {
             var nowUtc = DateTime.UtcNow;
-            foreach (var item in order.Items)
+            var receivedProductIds = new List<int>();
+            foreach (var line in receivedLines)
             {
-                if (!item.ProductId.HasValue) continue;
-                var productId = item.ProductId.Value;
+                receivedProductIds.Add(line.ProductId);
 
                 _eventBus?.Publish(new StockReceivedEvent(
-                    PurchaseOrderId: order.Id,
-                    SupplierId: order.SupplierId,
-                    ProductId: productId,
-                    ReceivedQuantity: item.Quantity,
-                    OrderedQuantity: item.Quantity,
+                    PurchaseOrderId: purchaseOrderId,
+                    SupplierId: supplierId,
+                    ProductId: line.ProductId,
+                    ReceivedQuantity: line.ReceivedQty,
+                    OrderedQuantity: line.OrderedQty,
                     Actor: actor,
                     OccurredAtUtc: nowUtc));
 
                 if (_fieldChaosService != null)
                 {
                     await _fieldChaosService.PromoteReadyInstallationsOnStockReceivedAsync(
-                        productId, item.Quantity, actor, cancellationToken);
+                        line.ProductId, line.ReceivedQty, actor, cancellationToken);
                 }
+            }
+
+            // 0-LLM Parça Geldi -> WaitingForParts Tamir Köprüsü (tek AsNoTracking SQL sorgusu)
+            if (receivedProductIds.Count > 0)
+            {
+                await using var readCtx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+                var matchedRows = await readCtx.ServiceJobItems.AsNoTracking()
+                    .Where(item => item.ServiceJobId.HasValue &&
+                                   item.ProductId.HasValue &&
+                                   receivedProductIds.Contains(item.ProductId.Value) &&
+                                   item.ServiceJob != null &&
+                                   !item.ServiceJob.IsDeleted &&
+                                   (item.ServiceJob.RepairStatus == RepairStatus.WaitingForParts ||
+                                    item.ServiceJob.Status == JobStatus.WaitingForParts))
+                    .Select(item => new
+                    {
+                        JobId = item.ServiceJobId!.Value,
+                        CustomerName = item.ServiceJob!.Customer != null
+                            ? (string.IsNullOrWhiteSpace(item.ServiceJob.Customer.FullName)
+                                ? item.ServiceJob.Customer.CompanyName
+                                : item.ServiceJob.Customer.FullName)
+                            : $"Müşteri #{item.ServiceJob.CustomerId}",
+                        DeviceBrand = item.ServiceJob.DeviceBrand ?? string.Empty,
+                        DeviceModel = item.ServiceJob.DeviceModel ?? string.Empty,
+                        Title = item.ServiceJob.Title,
+                        ProductName = item.Product != null ? item.Product.ProductName : $"Ürün #{item.ProductId}"
+                    })
+                    .Take(50)
+                    .ToListAsync(cancellationToken);
+
+                waitingRepairs = matchedRows
+                    .GroupBy(r => r.JobId)
+                    .Select(g =>
+                    {
+                        var first = g.First();
+                        var device = string.Join(" ", new[] { first.DeviceBrand, first.DeviceModel }.Where(s => !string.IsNullOrWhiteSpace(s)));
+                        if (string.IsNullOrWhiteSpace(device)) device = first.Title;
+                        return new WaitingRepairMatchDto(
+                            JobId: g.Key,
+                            JobCode: $"SR-{g.Key:D5}",
+                            CustomerName: first.CustomerName ?? "Müşteri Yok",
+                            DeviceSummary: device,
+                            MatchedProductNames: g.Select(x => x.ProductName).Distinct().ToList());
+                    })
+                    .ToList();
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Trace.TraceError($"StockReceivedEvent yayını veya otomatik Montaja Hazır geçişi sırasında hata oluştu. PO={order.Id}: {ex}");
+            System.Diagnostics.Trace.TraceError($"StockReceivedEvent yayını veya WaitingForParts köprüsü sırasında hata oluştu. PO={purchaseOrderId}: {ex}");
         }
+        return waitingRepairs;
     }
 
     public async Task<Result> CancelPurchaseAsync(CancelPurchaseCommand command, CancellationToken cancellationToken = default)
@@ -235,7 +922,7 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
         var order = await context.PurchaseOrders.AsNoTracking().Include(item => item.Items).Include(item => item.Payments)
             .SingleOrDefaultAsync(item => item.Id == purchaseOrderId, cancellationToken);
         if (order is null) return Result.Failure<ReturnablePurchaseDto>("Satın alma bulunamadı.");
-        if (order.Status is not (PurchaseStatus.Received or PurchaseStatus.Completed or PurchaseStatus.PartiallyReturned)) return Result.Failure<ReturnablePurchaseDto>("Satın alma iade edilebilir durumda değil.");
+        if (order.Status is not (PurchaseStatus.Received or PurchaseStatus.PartiallyReceived or PurchaseStatus.Completed or PurchaseStatus.PartiallyReturned)) return Result.Failure<ReturnablePurchaseDto>("Satın alma iade edilebilir durumda değil.");
         var returned = await context.PurchaseReturnItems.AsNoTracking().Where(item => item.PurchaseReturn.PurchaseOrderId == purchaseOrderId).ToListAsync(cancellationToken);
         var returns = await context.PurchaseReturns.AsNoTracking().Where(item => item.PurchaseOrderId == purchaseOrderId).ToListAsync(cancellationToken);
         var lines = order.Items.Where(item => item.ProductId.HasValue).Select(item =>
@@ -268,7 +955,7 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
             var order = await context.PurchaseOrders.Include(item => item.Items).Include(item => item.Payments).Include(item => item.Supplier)
                 .SingleOrDefaultAsync(item => item.Id == command.PurchaseOrderId, cancellationToken);
             if (order is null) return await FailAsync<ReturnTransactionResult>(transaction, "Satın alma bulunamadı.", cancellationToken);
-            if (order.Status is not (PurchaseStatus.Received or PurchaseStatus.Completed or PurchaseStatus.PartiallyReturned))
+            if (order.Status is not (PurchaseStatus.Received or PurchaseStatus.PartiallyReceived or PurchaseStatus.Completed or PurchaseStatus.PartiallyReturned))
                 return await FailAsync<ReturnTransactionResult>(transaction, "Satın alma iade edilebilir durumda değil.", cancellationToken);
             if (order.Payments.Count == 0 && !command.LegacySettlementOverride)
                 return await FailAsync<ReturnTransactionResult>(transaction, "Eski satın alma için ödeme yöntemi yönetici onayıyla belirtilmelidir.", cancellationToken);
@@ -435,6 +1122,7 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
                 ? FinancialCalculator.RoundMoney(((oldTotalQuantity * product.AverageCost) + (item.Quantity * item.UnitPrice)) / product.TotalStockQuantity)
                 : FinancialCalculator.RoundMoney(item.UnitPrice);
             product.PurchasePrice = item.UnitPrice;
+            item.ReceivedQuantity = item.Quantity;
             context.StockTransactions.Add(new StockTransaction
             {
                 Date = DateTime.UtcNow,
@@ -448,6 +1136,8 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
                 PurchaseOrderId = order.Id,
                 UserId = createdBy
             });
+
+            await UpsertSupplierProductOnReceiptAsync(context, supplier.Id, item.ProductId.Value, item.UnitPrice, DateTime.UtcNow, cancellationToken);
         }
 
         foreach (var settlement in settlements)
@@ -474,6 +1164,40 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
         order.Status = PurchaseStatus.Received;
         order.ReceiptIdempotencyKey = idempotencyKey;
         return null;
+    }
+
+    private static async Task UpsertSupplierProductOnReceiptAsync(
+        AppDbContext context,
+        int supplierId,
+        int productId,
+        decimal unitCost,
+        DateTime receiptDateUtc,
+        CancellationToken cancellationToken)
+    {
+        var existing = await context.SupplierProducts
+            .SingleOrDefaultAsync(sp => sp.SupplierId == supplierId && sp.ProductId == productId, cancellationToken);
+        var roundedCost = FinancialCalculator.RoundMoney(Math.Max(0m, unitCost));
+        if (existing != null)
+        {
+            // YALNIZCA son alış fiyatı ve tarih güncellenir; SKU/termin/MOQ/tercihli ASLA ezilmez
+            existing.LastUnitCost = roundedCost;
+            existing.LastPurchasedAtUtc = receiptDateUtc;
+            existing.UpdatedAtUtc = DateTime.UtcNow;
+        }
+        else
+        {
+            context.SupplierProducts.Add(new SupplierProduct
+            {
+                SupplierId = supplierId,
+                ProductId = productId,
+                LastUnitCost = roundedCost,
+                Currency = "TRY",
+                LeadTimeDays = 3,
+                MinOrderQty = 1,
+                LastPurchasedAtUtc = receiptDateUtc,
+                UpdatedAtUtc = DateTime.UtcNow
+            });
+        }
     }
 
     private static DateTime EnsureUtc(DateTime value) => value.Kind switch

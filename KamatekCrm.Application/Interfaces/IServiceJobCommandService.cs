@@ -1,6 +1,7 @@
 using KamatekCrm.ApplicationCore.Common;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 using KamatekCrm.Shared.Enums;
+using KamatekCrm.Shared.Models;
 
 namespace KamatekCrm.ApplicationCore.Interfaces;
 
@@ -13,6 +14,104 @@ public interface IServiceJobCommandService
     Task<Result<ServiceJobStatusChangeResult>> ChangeStatusAsync(
         int jobId,
         JobStatus requestedStatus,
+        string changedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJobStatusChangeResult>> ChangeRepairStatusAsync(
+        int jobId,
+        RepairStatus requestedStatus,
+        string changedBy,
+        string? note = null,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<bool>> AddJobNoteAsync(
+        int jobId,
+        string note,
+        string performedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<bool>> UpdateBenchCheckpointAsync(
+        int jobId,
+        string? benchLocation,
+        string? checkpointNote,
+        bool isPaused,
+        string updatedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<bool>> UpdateRepairMetadataAsync(
+        int jobId,
+        string? deviceProfileJson,
+        string? accessories,
+        string? physicalCondition,
+        int? partWarrantyMonths,
+        string? warrantyScopeNote,
+        bool? isRepeatRepair,
+        int? previousRelatedJobId,
+        string updatedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJobEvidence>> AddJobEvidenceAsync(
+        int jobId,
+        string kind,
+        byte[] contentBytes,
+        string originalFileName,
+        int? width,
+        int? height,
+        string? notes,
+        string capturedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<bool>> DeleteJobEvidenceAsync(
+        int evidenceId,
+        string deletedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<bool>> UpdateFollowUpAndApprovalAsync(
+        int jobId,
+        DateTime? nextFollowUpUtc,
+        string? followUpNote,
+        bool? isCustomerApproved,
+        string? blockReason,
+        string updatedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJob>> UpdateRepairDetailsAsync(
+        RepairDetailsUpdateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJob>> RecordDiagnosisQuoteAsync(
+        int jobId,
+        string diagnosisSummary,
+        decimal quotedPrice,
+        string changedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJob>> RecordCustomerQuoteApprovalAsync(
+        int jobId,
+        decimal approvedAmount,
+        string channel,
+        string? note,
+        string changedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJob>> ToggleBenchWorkSessionAsync(
+        int jobId,
+        bool startWork,
+        string? pauseNote,
+        string changedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJob>> StartBurnInTestAsync(
+        int jobId,
+        int durationHours,
+        string changedBy,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ServiceJob>> ReturnOrAdjustJobPartAsync(
+        int jobId,
+        int serviceJobItemId,
+        decimal returnQuantity,
+        string reason,
         string changedBy,
         CancellationToken cancellationToken = default);
 
@@ -158,4 +257,29 @@ public interface IServiceJobCommandService
     Task<Result> SaveSmartWorkOrderFieldsAsync(
         SaveSmartWorkOrderFieldsRequest request,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Bağımsız Arıza / Cihaz Kabul (FaultTicket) kaydını tek atomik transaction içinde oluşturur:
+    /// cihaz varlığı tekilleştirme, tekrar-arıza/garanti kontrolü, kanıt kaydı, tarihçe ve müşteri aktivitesi.
+    /// </summary>
+    Task<Result<RepairIntakeResult>> CreateRepairIntakeAsync(
+        RepairIntakeRequest request,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Seri numarası veya (müşteri + marka/model) üzerinden 90 günlük tekrar-arıza / aktif garanti kontrolü yapar.
+    /// </summary>
+    Task<Result<RepairRepeatCheckResult?>> FindRepeatRepairAsync(
+        int customerId,
+        string? serialNumber,
+        string? deviceBrand,
+        string? deviceModel,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// Belirtilen müşterinin kayıtlı cihaz varlıklarını okur.
+    /// </summary>
+    Task<Result<IReadOnlyList<CustomerAsset>>> GetCustomerAssetsAsync(
+        int customerId,
+        CancellationToken ct = default);
 }

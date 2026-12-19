@@ -77,21 +77,50 @@ namespace KamatekCrm.Views
             }
         }
 
+        private bool _isClosed;
+
         private void OnCloseRequested()
         {
-            try { DialogResult = false; }
-            catch (Exception catchEx)
+            if (_isClosed)
             {
-                Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "WorkOrderWorkspaceWindow.xaml.cs");
+                return;
             }
-            Close();
+
+            _isCloseConfirmed = true;
+            CloseWindowSafely(dialogResult: false);
+        }
+
+        private void CloseWindowSafely(bool dialogResult)
+        {
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_isClosed || !IsLoaded)
+                {
+                    return;
+                }
+
+                if (System.Windows.Interop.ComponentDispatcher.IsThreadModal)
+                {
+                    try
+                    {
+                        DialogResult = dialogResult;
+                        return;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Pencere modal değilse veya kapanış aşamasındaysa Close() ile devam et.
+                    }
+                }
+
+                Close();
+            }));
         }
 
         private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
             System.Windows.Input.Keyboard.ClearFocus();
 
-            if (_isCloseConfirmed || !_viewModel.IsDirty)
+            if (_isCloseConfirmed || _isClosed || !_viewModel.IsDirty)
             {
                 return;
             }
@@ -115,7 +144,7 @@ namespace KamatekCrm.Views
                     if (confirm)
                     {
                         _isCloseConfirmed = true;
-                        Close();
+                        CloseWindowSafely(dialogResult: false);
                     }
                 }
                 catch (Exception ex)
@@ -131,6 +160,7 @@ namespace KamatekCrm.Views
 
         private void OnWindowClosed(object? sender, EventArgs e)
         {
+            _isClosed = true;
             EventAggregator.Instance.Unsubscribe(_onDataChanged);
             EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob"));
             _viewModel.RequestClose -= OnCloseRequested;

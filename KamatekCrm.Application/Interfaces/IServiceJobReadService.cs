@@ -6,6 +6,8 @@ namespace KamatekCrm.ApplicationCore.Interfaces;
 public interface IServiceJobReadService
 {
     Task<Result<ServiceJobWorkspaceDto>> GetWorkspaceAsync(CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<ServiceJobCustomerLookupDto>>> SearchCustomersLookupAsync(string? query, int take = 50, CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<ServiceJobProductLookupDto>>> SearchProductsLookupAsync(string? query, int take = 50, CancellationToken cancellationToken = default);
     Task<Result<IReadOnlyList<ServiceJobRowDto>>> SearchAsync(ServiceJobSearchRequest request, CancellationToken cancellationToken = default);
     Task<Result<IReadOnlyList<ServiceJobAssetLookupDto>>> GetCustomerAssetsAsync(int customerId, CancellationToken cancellationToken = default);
     Task<Result<IReadOnlyList<ServiceJobProjectLookupDto>>> GetCustomerProjectsAsync(int customerId, CancellationToken cancellationToken = default);

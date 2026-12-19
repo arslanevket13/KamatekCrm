@@ -138,59 +138,294 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <!-- Kart 1: Tek / Ana Bilgisayar -->
+                            <!-- Kart 1: Ana Bilgisayar (Sunucu — Bağımsız Sistem PostgreSQL) -->
                             <Border Grid.Column="0"
                                     Background="{DynamicResource SurfaceBrush}"
                                     BorderBrush="{DynamicResource AccentBrush}"
-                                    BorderThickness="1.5" CornerRadius="12" Padding="20">
+                                    BorderThickness="1.5" CornerRadius="5" Padding="20">
                                 <StackPanel>
-                                    <TextBlock Text="Tek / Ana Bilgisayar (Önerilen)"
-                                               FontSize="15" FontWeight="Bold"
-                                               Foreground="{DynamicResource PrimaryTextBrush}"/>
-                                    <TextBlock Text="Yerel PostgreSQL veritabanını otomatik kurar, güvenli parola üretir ve tabloları hazırlar."
-                                               TextWrapping="Wrap" FontSize="12" Margin="0,6,0,14"
-                                               Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ui:SymbolIcon Grid.Column="0" Symbol="Database24" FontSize="18"
+                                                       Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
+                                        <TextBlock Grid.Column="1" Text="Ana Bilgisayar (Sunucu)"
+                                                   FontSize="15" FontWeight="Bold" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                        <ui:Button Grid.Column="2"
+                                                   Icon="{ui:SymbolIcon ArrowSync24}"
+                                                   Appearance="Secondary"
+                                                   Command="{Binding DetectSystemPostgresCommand}"
+                                                   IsEnabled="{Binding IsNotBusy}"
+                                                   ToolTip="Sistemdeki PostgreSQL kurulumlarını yeniden tara"
+                                                   AutomationProperties.Name="PostgreSQL Kurulumlarını Yeniden Tara"
+                                                   Padding="6" Height="28" Width="28"/>
+                                    </Grid>
 
-                                    <CheckBox IsChecked="{Binding AllowLanAccess}"
-                                              Content="Diğer ofis bilgisayarları da bağlansın (LAN)"
-                                              Margin="0,0,0,16"
-                                              Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <!-- Tarama Durumu -->
+                                    <StackPanel Visibility="{Binding IsDetectingPostgres, Converter={StaticResource BoolToVis}}"
+                                                Margin="0,12,0,12">
+                                        <ProgressBar IsIndeterminate="True" Height="5" Margin="0,0,0,8"/>
+                                        <TextBlock Text="Sistemdeki PostgreSQL kurulumları tespit ediliyor..."
+                                                   FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    </StackPanel>
 
-                                    <ui:Button Content="Otomatik Kurulumu Başlat"
-                                               Appearance="Primary"
-                                               Command="{Binding SetupLocalPostgresCommand}"
-                                               IsEnabled="{Binding IsNotBusy}"
-                                               HorizontalAlignment="Stretch" Height="40"/>
+                                    <!-- STATE A: PostgreSQL Bulundu (veya Elle Giriş) -->
+                                    <StackPanel Visibility="{Binding ShowStateA, Converter={StaticResource BoolToVis}}">
+                                        <!-- Tespit Özeti Rozeti -->
+                                        <Border Background="{DynamicResource CardBackgroundBrush}"
+                                                BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                                BorderThickness="1" CornerRadius="5" Padding="10,7" Margin="0,4,0,10">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="CheckmarkCircle24" FontSize="15"
+                                                               Foreground="{DynamicResource SuccessBrush}" Margin="0,0,8,0"/>
+                                                <TextBlock Text="{Binding DetectedPostgresSummary}"
+                                                           FontSize="12" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource PrimaryTextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <!-- Servis Durdurulmuşsa Amber Uyarı Banner -->
+                                        <Border Visibility="{Binding IsDetectedServiceStopped, Converter={StaticResource BoolToVis}}"
+                                                Background="{DynamicResource CardBackgroundBrush}"
+                                                BorderBrush="{DynamicResource WarningBrush}"
+                                                BorderThickness="1.5" CornerRadius="5" Padding="10,8" Margin="0,0,0,10">
+                                            <StackPanel Orientation="Horizontal">
+                                                <ui:SymbolIcon Symbol="Warning24" FontSize="16"
+                                                               Foreground="{DynamicResource WarningBrush}"
+                                                               VerticalAlignment="Top" Margin="0,1,8,0"/>
+                                                <TextBlock Text="PostgreSQL servisi şu an durdurulmuş. Hazırlama başlatıldığında servis otomatik olarak başlatılacaktır."
+                                                           TextWrapping="Wrap" FontSize="11.5"
+                                                           Foreground="{DynamicResource WarningBrush}"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <TextBlock Text="Mevcut postgres şifresi"
+                                                   FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource PrimaryTextBrush}" Margin="0,2,0,4"/>
+                                        <PasswordBox x:Name="PostgresSuperPasswordBox"
+                                                     Height="36" Padding="10,6"
+                                                     PasswordChanged="PostgresSuperPasswordBox_PasswordChanged"
+                                                     AutomationProperties.Name="Mevcut postgres şifresi"
+                                                     Margin="0,0,0,8"/>
+                                        <TextBlock Text="Yalnızca izole kamatek_app rolünü oluşturmak için anlık kullanılır; diske kaydedilmez."
+                                                   FontSize="11" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource MutedTextBrush}" Margin="0,0,0,10"/>
+
+                                        <!-- Daraltılabilir Gelişmiş Alanı -->
+                                        <Expander Header="Gelişmiş (Host/Port/Kullanıcı)"
+                                                  IsExpanded="{Binding IsAdvancedPostgresExpanded}"
+                                                  Foreground="{DynamicResource SecondaryTextBrush}"
+                                                  Margin="0,0,0,10">
+                                            <StackPanel Margin="0,8,0,0">
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="2*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="Host" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
+                                                        <ui:TextBox Text="{Binding PostgresHost, UpdateSourceTrigger=PropertyChanged}"
+                                                                    Height="32"
+                                                                    AutomationProperties.Name="PostgreSQL Host"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Port" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
+                                                        <ui:TextBox Text="{Binding PostgresPort, UpdateSourceTrigger=PropertyChanged}"
+                                                                    Height="32"
+                                                                    AutomationProperties.Name="PostgreSQL Port"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                                <Grid Margin="0,0,0,8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="8"/>
+                                                        <ColumnDefinition Width="1.5*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="Yönetici Kullanıcı" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
+                                                        <ui:TextBox Text="{Binding PostgresSuperuser, UpdateSourceTrigger=PropertyChanged}"
+                                                                    Height="32"
+                                                                    AutomationProperties.Name="PostgreSQL Yönetici Kullanıcı"/>
+                                                    </StackPanel>
+                                                    <StackPanel Grid.Column="2">
+                                                        <TextBlock Text="Bin Klasörü (pg_dump)" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,0,3"/>
+                                                        <ui:TextBox Text="{Binding PostgresBinDirectory, UpdateSourceTrigger=PropertyChanged}"
+                                                                    PlaceholderText="Otomatik tespit"
+                                                                    Height="32"
+                                                                    AutomationProperties.Name="PostgreSQL Bin Klasörü"/>
+                                                    </StackPanel>
+                                                </Grid>
+                                            </StackPanel>
+                                        </Expander>
+
+                                        <CheckBox IsChecked="{Binding AllowLanAccess}"
+                                                  Content="Diğer ofis bilgisayarları da bağlansın (LAN)"
+                                                  AutomationProperties.Name="Diğer ofis bilgisayarları da bağlansın"
+                                                  Margin="0,0,0,12"
+                                                  Foreground="{DynamicResource PrimaryTextBrush}"/>
+
+                                        <ui:Button Content="Veritabanını Otomatik Hazırla"
+                                                   Icon="{ui:SymbolIcon Database24}"
+                                                   Appearance="Primary"
+                                                   Command="{Binding ProvisionSystemPostgresCommand}"
+                                                   IsEnabled="{Binding IsNotBusy}"
+                                                   AutomationProperties.Name="Veritabanını Otomatik Hazırla"
+                                                   HorizontalAlignment="Stretch" Height="40"/>
+                                    </StackPanel>
+
+                                    <!-- STATE B: PostgreSQL Bulunamadı -->
+                                    <StackPanel Visibility="{Binding ShowStateB, Converter={StaticResource BoolToVis}}">
+                                        <TextBlock Text="Bu bilgisayarda kurulu PostgreSQL bulunamadı. Bağımsız PostgreSQL 17 sunucusunu tek tıkla sessizce kurup KamatekCRM veritabanını otomatik hazırlayabilirsiniz."
+                                                   TextWrapping="Wrap" FontSize="12" Margin="0,4,0,12"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}"/>
+
+                                        <!-- Canlı 4 Aşamalı Kurulum İlerlemesi -->
+                                        <Border Visibility="{Binding IsAutoInstalling, Converter={StaticResource BoolToVis}}"
+                                                Background="{DynamicResource CardBackgroundBrush}"
+                                                BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                                BorderThickness="1" CornerRadius="5" Padding="10" Margin="0,0,0,12">
+                                            <StackPanel>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="*"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="1. İndiriliyor" FontSize="10.5"
+                                                               FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                               Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                                    <TextBlock Grid.Column="1" Text="2. Sessiz Kurulum" FontSize="10.5"
+                                                               FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                               Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                    <TextBlock Grid.Column="2" Text="3. Servis" FontSize="10.5"
+                                                               FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                               Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                    <TextBlock Grid.Column="3" Text="4. Veritabanı" FontSize="10.5"
+                                                               FontWeight="SemiBold" HorizontalAlignment="Center"
+                                                               Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                </Grid>
+                                                <ProgressBar Value="{Binding InstallProgressPercent}" Minimum="0" Maximum="100"
+                                                             Height="6" Margin="0,0,0,6"/>
+                                                <TextBlock Text="{Binding InstallStageText}" FontSize="11" TextWrapping="Wrap"
+                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                            </StackPanel>
+                                        </Border>
+
+                                        <CheckBox IsChecked="{Binding AllowLanAccess}"
+                                                  Content="Diğer ofis bilgisayarları da bağlansın (LAN)"
+                                                  AutomationProperties.Name="Diğer ofis bilgisayarları da bağlansın"
+                                                  Margin="0,0,0,12"
+                                                  Foreground="{DynamicResource PrimaryTextBrush}"/>
+
+                                        <ui:Button Content="PostgreSQL'i Otomatik Kur ve Hazırla"
+                                                   Icon="{ui:SymbolIcon ArrowDownload24}"
+                                                   Appearance="Primary"
+                                                   Command="{Binding AutoInstallPostgresCommand}"
+                                                   IsEnabled="{Binding IsNotBusy}"
+                                                   AutomationProperties.Name="PostgreSQL'i Otomatik Kur ve Hazırla"
+                                                   HorizontalAlignment="Stretch" Height="40"/>
+
+                                        <Button Content="Zaten kurulu, klasörü/portu elle gir"
+                                                Command="{Binding SwitchToManualPostgresEntryCommand}"
+                                                IsEnabled="{Binding IsNotBusy}"
+                                                AutomationProperties.Name="Zaten kurulu klasörü portu elle gir"
+                                                Background="Transparent" BorderThickness="0"
+                                                Foreground="{DynamicResource AccentBrush}"
+                                                FontSize="12" Cursor="Hand"
+                                                HorizontalAlignment="Left" Margin="0,10,0,0" Padding="0"/>
+                                    </StackPanel>
+
+                                    <!-- STATE B KURULUM SONRASI TEK SEFERLİK ŞİFRE KARTI -->
+                                    <Border Visibility="{Binding ShowPostInstallPasswordCard, Converter={StaticResource BoolToVis}}"
+                                            Background="{DynamicResource CardBackgroundBrush}"
+                                            BorderBrush="{DynamicResource SuccessBrush}"
+                                            BorderThickness="1.5" CornerRadius="5" Padding="14" Margin="0,6,0,0">
+                                        <StackPanel>
+                                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                                <ui:SymbolIcon Symbol="CheckmarkCircle24" FontSize="18"
+                                                               Foreground="{DynamicResource SuccessBrush}" Margin="0,0,8,0"/>
+                                                <TextBlock Text="PostgreSQL Kuruldu — Yönetici Şifreniz"
+                                                           FontSize="13.5" FontWeight="Bold"
+                                                           Foreground="{DynamicResource PrimaryTextBrush}"
+                                                           VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                            <TextBlock Text="Aşağıdaki postgres yönetici şifresi güvenlik gereği diske kaydedilmedi ve yalnızca bir kez gösterilmektedir. İleride pgAdmin erişimi için kopyalayıp saklayın."
+                                                       TextWrapping="Wrap" FontSize="11.5" Margin="0,0,0,10"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"/>
+
+                                            <ui:TextBox Text="{Binding OneTimeSuperuserPassword, Mode=OneWay}"
+                                                        IsReadOnly="True" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold"
+                                                        Height="36" Margin="0,0,0,10"
+                                                        AutomationProperties.Name="Tek seferlik postgres yönetici şifresi"/>
+
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*"/>
+                                                    <ColumnDefinition Width="8"/>
+                                                    <ColumnDefinition Width="*"/>
+                                                </Grid.ColumnDefinitions>
+                                                <ui:Button Grid.Column="0"
+                                                           Content="pgAdmin için Kopyala"
+                                                           Icon="{ui:SymbolIcon Copy24}"
+                                                           Appearance="Secondary"
+                                                           Command="{Binding CopyOneTimeSuperuserPasswordCommand}"
+                                                           AutomationProperties.Name="pgAdmin için Kopyala"
+                                                           HorizontalAlignment="Stretch" Height="36"/>
+                                                <ui:Button Grid.Column="2"
+                                                           Content="Kopyaladım, Devam Et"
+                                                           Appearance="Primary"
+                                                           Command="{Binding AcknowledgeOneTimePasswordCommand}"
+                                                           AutomationProperties.Name="Kopyaladım Devam Et"
+                                                           HorizontalAlignment="Stretch" Height="36"/>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
                                 </StackPanel>
                             </Border>
 
-                            <!-- Kart 2: İstemci -->
+                            <!-- Kart 2: İstemci (Ağdaki Bilgisayara Bağlan — %100 Korundu) -->
                             <Border Grid.Column="2"
                                     Background="{DynamicResource SurfaceBrush}"
                                     BorderBrush="{DynamicResource BorderBrush}"
-                                    BorderThickness="1" CornerRadius="12" Padding="20">
+                                    BorderThickness="1" CornerRadius="5" Padding="20">
                                 <StackPanel>
-                                    <TextBlock Text="Ofisteki Ana Bilgisayara Bağlan (İstemci)"
-                                               FontSize="15" FontWeight="Bold"
-                                               Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <ui:SymbolIcon Symbol="Server24" FontSize="18"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,8,0"/>
+                                        <TextBlock Text="İstemci (Ağdaki Bilgisayara Bağlan)"
+                                                   FontSize="15" FontWeight="Bold" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    </StackPanel>
                                     <TextBlock Text="Yerel ağda kurulu KamatekCRM ana bilgisayarını tarar ve doğrudan bağlanır."
-                                               TextWrapping="Wrap" FontSize="12" Margin="0,6,0,12"
+                                               TextWrapping="Wrap" FontSize="12" Margin="0,4,0,12"
                                                Foreground="{DynamicResource SecondaryTextBrush}"/>
 
                                     <ui:Button Content="Ağdaki Sunucuları Tara"
                                                Appearance="Secondary"
                                                Command="{Binding ScanNetworkServersCommand}"
+                                               IsEnabled="{Binding IsNotBusy}"
+                                               AutomationProperties.Name="Ağdaki Sunucuları Tara"
                                                HorizontalAlignment="Stretch" Height="36" Margin="0,0,0,10"/>
 
                                     <ListBox ItemsSource="{Binding DiscoveredServers}"
                                              SelectedItem="{Binding SelectedServer}"
                                              DisplayMemberPath="DisplayText"
+                                             AutomationProperties.Name="Keşfedilen Sunucular Listesi"
                                              Height="78" Margin="0,0,0,10"
                                              Visibility="{Binding HasDiscoveredServers, Converter={StaticResource BoolToVis}}"/>
 
                                     <ui:Button Content="Seçili Sunucuya Bağlan"
                                                Appearance="Primary"
                                                Command="{Binding ConnectToDiscoveredServerCommand}"
+                                               IsEnabled="{Binding IsNotBusy}"
+                                               AutomationProperties.Name="Seçili Sunucuya Bağlan"
                                                Visibility="{Binding HasDiscoveredServers, Converter={StaticResource BoolToVis}}"
                                                HorizontalAlignment="Stretch" Height="36"/>
                                 </StackPanel>

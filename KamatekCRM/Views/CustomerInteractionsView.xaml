@@ -75,7 +75,9 @@
     </UserControl.Resources>
 
     <UserControl.InputBindings>
-        <KeyBinding Key="N" Modifiers="Control" Command="{Binding OpenNewDrawerCommand}"/>
+        <KeyBinding Key="N" Modifiers="Control" Command="{Binding OpenComposerModeCommand}"/>
+        <KeyBinding Key="Return" Modifiers="Control" Command="{Binding SaveComposerRequestCommand}"/>
+        <KeyBinding Key="Escape" Command="{Binding OpenComposerModeCommand}"/>
         <KeyBinding Key="Escape" Command="{Binding HandleEscapeCommand}"/>
     </UserControl.InputBindings>
 
@@ -308,9 +310,12 @@
 
                     <!-- Anlık Arama Kutusu + Enter + Temizle -->
                     <Grid Grid.Column="2" Width="236" Margin="0,0,6,0" VerticalAlignment="Center">
-                        <ui:TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
-                                    PlaceholderText="Arayan, telefon, konu ara..." Icon="{ui:SymbolIcon Search24}"
-                                    Height="32" Padding="8,0,26,0">
+                        <ui:TextBox x:Name="QueueSearchBox"
+                                    Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                    PlaceholderText="Arayan, telefon, konu ara... (Ctrl+F)" Icon="{ui:SymbolIcon Search24}"
+                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                    Height="32" Padding="8,0,26,0"
+                                    AutomationProperties.Name="Talep kuyruğu arama kutusu">
                             <ui:TextBox.InputBindings>
                                 <KeyBinding Key="Return" Command="{Binding LoadInteractionsCommand}"/>
                             </ui:TextBox.InputBindings>
@@ -332,6 +337,10 @@
                                    ToolTip="Tamamlanan / Toplam vaka">
                             <Run Text="{Binding CountCompleted, Mode=OneWay}"/><Run Text="/"/><Run Text="{Binding CountAll, Mode=OneWay}"/>
                         </TextBlock>
+                        <ui:Button Content="CSV" Icon="{ui:SymbolIcon Table24}" ToolTip="Aktif kuyruğu CSV olarak dışa aktar"
+                                   Command="{Binding ExportQueueCsvCommand}" Appearance="Secondary"
+                                   Height="32" Padding="8,0" FontSize="11.5" CornerRadius="5" Margin="0,0,6,0" Cursor="Hand"
+                                   AutomationProperties.Name="Talep kuyruğunu CSV olarak dışa aktar"/>
                         <ui:Button Icon="{ui:SymbolIcon ArrowSync24}" ToolTip="Yenile (Ctrl+R)"
                                    Command="{Binding LoadInteractionsCommand}" Appearance="Secondary"
                                    Height="32" Width="32" Padding="0" CornerRadius="5" Margin="0,0,6,0" Cursor="Hand"/>
@@ -340,11 +349,29 @@
                                    Click="PopOutButton_Click"/>
                     </StackPanel>
 
-                    <!-- Tekil Birincil CTA (Çift ++ kaldırıldı) -->
-                    <ui:Button Grid.Column="4" Icon="{ui:SymbolIcon Add24}" Content="Yeni Kayıt (Ctrl+N)"
-                               Command="{Binding OpenNewDrawerCommand}" Appearance="Primary"
-                               Height="32" Padding="12,0" CornerRadius="5" FontWeight="SemiBold" Cursor="Hand"/>
+                    <!-- Tekil Birincil CTA: Çift Modlu Yeni Talep Stüdyosu -->
+                    <ui:Button Grid.Column="4" Icon="{ui:SymbolIcon Add24}" Content="Yeni Talep Stüdyosu (Ctrl+N)"
+                               Command="{Binding OpenComposerModeCommand}" Appearance="Primary"
+                               Height="32" Padding="12,0" CornerRadius="5" FontWeight="SemiBold" Cursor="Hand"
+                               AutomationProperties.Name="Yeni talep stüdyosunu aç"/>
                 </Grid>
+            </Border>
+
+            <!-- KISAYOL İPUCU & DIŞA AKTARIM ŞERİDİ -->
+            <Border Grid.Row="0" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,10,0"
+                    Visibility="{Binding HasLastInteractionExport, Converter={StaticResource BoolToVis}}"
+                    Background="{DynamicResource StatusSuccessBg}" BorderBrush="{DynamicResource ThemeSuccess}"
+                    BorderThickness="1" CornerRadius="6" Padding="8,4" Panel.ZIndex="10">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding LastInteractionExportBanner}" FontSize="11" FontWeight="SemiBold"
+                               Foreground="{DynamicResource StatusSuccessFg}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ui:Button Content="Dosyayı Aç" Command="{Binding OpenLastInteractionExportCommand}"
+                               Appearance="Primary" Height="22" Padding="8,0" FontSize="10.5" Margin="0,0,4,0"
+                               AutomationProperties.Name="Dışa aktarılan dosyayı aç"/>
+                    <ui:Button Content="Kapat" Command="{Binding DismissInteractionExportBannerCommand}"
+                               Appearance="Secondary" Height="22" Padding="6,0" FontSize="10.5"
+                               AutomationProperties.Name="Dışa aktarım bildirimini kapat"/>
+                </StackPanel>
             </Border>
 
             <!-- ============================================================ -->
@@ -1031,22 +1058,411 @@
                 </Border>
 
                 <!-- ======================================================== -->
-                <!-- SAĞ ÇALIŞMA ALANI: YÖNETİCİ DÜZEYİNDE VAKA DEFTERİ       -->
+                <!-- SAĞ ÇALIŞMA ALANI: ÇİFT MODLU STÜDYO (YENİ TALEP / 360)  -->
                 <!-- ======================================================== -->
                 <Border Grid.Column="4" Background="{DynamicResource DsSurfaceBrush}" BorderBrush="{DynamicResource DsDividerBrush}"
                         BorderThickness="1" CornerRadius="8">
                     <Grid>
-                        <!-- Vaka Seçilmediğinde Boş Durum -->
-                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center"
-                                    Visibility="{Binding HasSelectedInteraction, Converter={StaticResource InverseBoolToVis}}">
-                            <ui:SymbolIcon Symbol="BookContacts24" FontSize="42" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,10"/>
-                            <TextBlock Text="Vaka Defteri" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}" HorizontalAlignment="Center"/>
-                            <TextBlock Text="İncelemek veya işlem yapmak için soldaki listeden bir vaka seçin."
-                                       TextAlignment="Center" FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,5,0,0"/>
-                        </StackPanel>
+                        <!-- MOD 1 (VARSAYILAN): AKILLI YENİ TALEP STÜDYOSU (0 ShowDialog) -->
+                        <DockPanel Visibility="{Binding IsComposerMode, Converter={StaticResource BoolToVis}}">
+                            <!-- Üst Akıllı Kuyruk Nabız Şeridi -->
+                            <Border DockPanel.Dock="Top" Background="{DynamicResource DsCanvasBrush}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="0,0,0,1" Padding="14,10">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Border DockPanel.Dock="Right" CornerRadius="8" Padding="8,2" Background="{DynamicResource StatusInfoBg}">
+                                            <TextBlock Text="Popupsuz Tek Ekran Stüdyo" FontSize="10" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource StatusInfoFg}"/>
+                                        </Border>
+                                        <TextBlock Text="Akıllı Yeni Talep Stüdyosu" FontSize="15" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    </DockPanel>
+                                    <WrapPanel>
+                                        <Border CornerRadius="8" Padding="8,3" Margin="0,0,6,4" Background="{DynamicResource StatusWarningBg}">
+                                            <TextBlock FontSize="11" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusWarningFgDark}">
+                                                <Run Text="Geciken: "/><Run Text="{Binding SqOverdueCount, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </Border>
+                                        <Border CornerRadius="8" Padding="8,3" Margin="0,0,6,4" Background="{DynamicResource StatusInfoBg}">
+                                            <TextBlock FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusInfoFg}">
+                                                <Run Text="Bugün: "/><Run Text="{Binding SqDueTodayCount, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </Border>
+                                        <Border CornerRadius="8" Padding="8,3" Margin="0,0,6,4" Background="{DynamicResource SurfaceSubtleBrush}">
+                                            <TextBlock FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimaryBrush}">
+                                                <Run Text="Sahipsiz: "/><Run Text="{Binding SqUnassignedCount, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </Border>
+                                        <Border CornerRadius="8" Padding="8,3" Margin="0,0,6,4" Background="{DynamicResource StatusSuccessBg}">
+                                            <TextBlock FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusSuccessFg}">
+                                                <Run Text="Bana Atanan: "/><Run Text="{Binding SqMineCount, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </Border>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
 
-                        <!-- Seçili Vaka Çalışma Alanı -->
-                        <DockPanel Visibility="{Binding HasSelectedInteraction, Converter={StaticResource BoolToVis}}">
+                            <!-- Yapışkan Alt Aksiyon Çubuğu -->
+                            <Border DockPanel.Dock="Bottom" Background="{DynamicResource DsCanvasBrush}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="0,1,0,0" Padding="14,10">
+                                <DockPanel>
+                                    <ui:Button DockPanel.Dock="Right"
+                                               Content="Talebi Kaydet (Ctrl+Enter)"
+                                               Icon="{ui:SymbolIcon Save24}"
+                                               Command="{Binding SaveComposerRequestCommand}"
+                                               Appearance="Primary"
+                                               Height="36" Padding="16,0" FontWeight="SemiBold"
+                                               AutomationProperties.Name="Yeni talebi kaydet"/>
+                                    <TextBlock Text="{Binding ComposerFollowUpDisplay}"
+                                               FontSize="12" FontWeight="SemiBold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- Kaydırılabilir Akıllı Talep Formu -->
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="14,12">
+                                <StackPanel>
+                                    <!-- 1. Hızlı Şablonlar -->
+                                    <TextBlock Text="Tek Tık Hızlı Şablonlar" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding QuickRequestTemplates}" Margin="0,0,0,12">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <ui:Button Content="{Binding Title}"
+                                                           Command="{Binding DataContext.ApplyQuickRequestTemplateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           Appearance="Secondary"
+                                                           Height="28" Padding="10,0" FontSize="11" Margin="0,0,6,6"
+                                                           AutomationProperties.Name="{Binding Title}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <!-- 2. Arayan Telefon & Ad + Canlı Müşteri 360 Mini-Şeridi -->
+                                    <Grid Margin="0,0,0,8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="12"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="Arayan Telefon *" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                            <ui:TextBox x:Name="ComposerPhoneBox"
+                                                        Text="{Binding ComposerPhone, UpdateSourceTrigger=PropertyChanged}"
+                                                        PlaceholderText="05XX XXX XX XX"
+                                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                                        Height="36"
+                                                        AutomationProperties.Name="Arayan telefon numarası"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="Arayan Ad Soyad / Firma *" FontSize="12" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                            <ui:TextBox Text="{Binding ComposerCallerName, UpdateSourceTrigger=PropertyChanged}"
+                                                        PlaceholderText="Örn: Mehmet Demir"
+                                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                                        Height="36"
+                                                        AutomationProperties.Name="Arayan ad soyad"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <Border CornerRadius="8" Padding="10,6" Margin="0,0,0,12"
+                                            Background="{DynamicResource StatusInfoBg}">
+                                        <TextBlock Text="{Binding ComposerCallerContextBadge}"
+                                                   FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource StatusInfoFg}" TextWrapping="Wrap"/>
+                                    </Border>
+
+                                    <!-- 3. Tıklanabilir Kanal, Talep Türü & Aciliyet Çipleri -->
+                                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4">
+                                        <Run Text="İletişim Kanalı: "/><Run Text="{Binding ComposerChannelDisplay, Mode=OneWay}" Foreground="{DynamicResource ThemePrimary}"/>
+                                    </TextBlock>
+                                    <ItemsControl ItemsSource="{Binding ComposerChannelChips}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <ui:Button Content="{Binding Label}"
+                                                           Command="{Binding DataContext.SelectComposerChannelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           Appearance="Secondary"
+                                                           Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,4"
+                                                           AutomationProperties.Name="{Binding Label}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4">
+                                        <Run Text="Talep Türü: "/><Run Text="{Binding ComposerRequestTypeDisplay, Mode=OneWay}" Foreground="{DynamicResource ThemePrimary}"/>
+                                    </TextBlock>
+                                    <ItemsControl ItemsSource="{Binding ComposerTypeChips}" Margin="0,0,0,10">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <ui:Button Content="{Binding Label}"
+                                                           Command="{Binding DataContext.SelectComposerTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           Appearance="Secondary"
+                                                           Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,4"
+                                                           AutomationProperties.Name="{Binding Label}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <TextBlock FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4">
+                                        <Run Text="Aciliyet / SLA: "/><Run Text="{Binding ComposerPriorityDisplay, Mode=OneWay}" Foreground="{DynamicResource ThemePrimary}"/>
+                                    </TextBlock>
+                                    <ItemsControl ItemsSource="{Binding ComposerPriorityChips}" Margin="0,0,0,12">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <ui:Button Content="{Binding Label}"
+                                                           Command="{Binding DataContext.SelectComposerPriorityCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           Appearance="Secondary"
+                                                           Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,4"
+                                                           AutomationProperties.Name="{Binding Label}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <!-- 4. Konu, Özet ve Detaylı Notlar -->
+                                    <TextBlock Text="Talep Konusu *" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                    <ui:TextBox Text="{Binding ComposerSubject, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Kısa, net başlık..."
+                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                Height="36" Margin="0,0,0,10"
+                                                AutomationProperties.Name="Talep konusu"/>
+
+                                    <TextBlock Text="Görüşme Özeti &amp; Detay Notlar" FontSize="12" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                                    <ui:TextBox Text="{Binding ComposerSummary, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="Müşterinin talebi, cihaz bilgisi, adres veya teklif kalemleri..."
+                                                Foreground="{DynamicResource TextPrimaryBrush}"
+                                                AcceptsReturn="True" TextWrapping="Wrap"
+                                                MinHeight="72" Margin="0,0,0,12"
+                                                AutomationProperties.Name="Görüşme özeti"/>
+
+                                    <!-- 5. Tek Tık Geri Arama Ön Ayarları -->
+                                    <TextBlock Text="Geri Arama / Takip Planla" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                                    <ItemsControl ItemsSource="{Binding CallbackPresetChips}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <ui:Button Content="{Binding}"
+                                                           Command="{Binding DataContext.ApplyCallbackPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                           CommandParameter="{Binding}"
+                                                           Appearance="Secondary"
+                                                           Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,4"
+                                                           AutomationProperties.Name="{Binding}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+
+                        <!-- MOD 2: SEÇİLİ TALEP 360 ÇALIŞMA ALANI -->
+                        <DockPanel Visibility="{Binding ShowSelectedInteractionWorkspace, Converter={StaticResource BoolToVis}}">
+
+                            <!-- C2 TALEP 360 SÜREÇ HATTI, DÖNÜŞÜM KÖPRÜLERİ, HIZLI LOG & SÜRÜKLE-BIRAK EKLER -->
+                            <Border DockPanel.Dock="Top" Background="{DynamicResource DsCanvasBrush}"
+                                    BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+                                <StackPanel>
+                                     <!-- Satır 1: Aşama Hattı (Pipeline) + Talep PDF + Yeni Talep -->
+                                     <DockPanel Margin="0,0,0,6">
+                                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                             <TextBlock Text="Ctrl+N Yeni | Ctrl+F Ara | Ctrl+Enter Kaydet" FontSize="10"
+                                                        Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                             <ui:Button Content="Talep PDF"
+                                                        Icon="{ui:SymbolIcon DocumentPdf24}"
+                                                        Command="{Binding ExportSelectedInteractionPdfCommand}"
+                                                        Appearance="Secondary"
+                                                        Height="26" Padding="8,0" FontSize="11" Margin="0,0,6,0"
+                                                        AutomationProperties.Name="Seçili talebi PDF olarak dışa aktar"/>
+                                             <ui:Button Content="+ Yeni Talep"
+                                                        Command="{Binding OpenComposerModeCommand}"
+                                                        Appearance="Secondary"
+                                                        Height="26" Padding="8,0" FontSize="11"
+                                                        AutomationProperties.Name="Yeni talep stüdyosuna dön"/>
+                                         </StackPanel>
+                                        <WrapPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Aşama:" FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <ui:Button Content="Yeni" Command="{Binding SetRequestStageCommand}" CommandParameter="New"
+                                                       Appearance="Secondary" Height="24" Padding="8,0" FontSize="10.5" Margin="0,0,4,2"
+                                                       AutomationProperties.Name="Aşama: Yeni"/>
+                                            <ui:Button Content="İşlemde" Command="{Binding SetRequestStageCommand}" CommandParameter="InProgress"
+                                                       Appearance="Secondary" Height="24" Padding="8,0" FontSize="10.5" Margin="0,0,4,2"
+                                                       AutomationProperties.Name="Aşama: İşlemde"/>
+                                            <ui:Button Content="Müşteri Bekl." Command="{Binding SetRequestStageCommand}" CommandParameter="WaitingCustomer"
+                                                       Appearance="Secondary" Height="24" Padding="8,0" FontSize="10.5" Margin="0,0,4,2"
+                                                       AutomationProperties.Name="Aşama: Müşteri Bekleniyor"/>
+                                            <ui:Button Content="Yönetici Onayı" Command="{Binding SetRequestStageCommand}" CommandParameter="WaitingManager"
+                                                       Appearance="Secondary" Height="24" Padding="8,0" FontSize="10.5" Margin="0,0,4,2"
+                                                       AutomationProperties.Name="Aşama: Yönetici Onayı"/>
+                                            <ui:Button Content="Tamamlandı" Command="{Binding SetRequestStageCommand}" CommandParameter="Completed"
+                                                       Appearance="Primary" Height="24" Padding="8,0" FontSize="10.5" Margin="0,0,8,2"
+                                                       AutomationProperties.Name="Aşama: Tamamlandı"/>
+                                            <Border CornerRadius="6" Padding="6,2" Background="{DynamicResource StatusInfoBg}" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding ActiveStageDisplay}" FontSize="10" FontWeight="Bold"
+                                                           Foreground="{DynamicResource StatusInfoFg}"/>
+                                            </Border>
+                                        </WrapPanel>
+                                    </DockPanel>
+
+                                    <!-- Satır 2: 1-Tık ERP Dönüşüm Köprüleri & Bağlı Kayıt Linki -->
+                                    <WrapPanel Margin="0,0,0,6">
+                                        <ui:Button Content="Müşteriye Çevir (Lead)"
+                                                   Icon="{ui:SymbolIcon PersonAdd24}"
+                                                   Command="{Binding ConvertLeadToCustomerCommand}"
+                                                   Appearance="Primary"
+                                                   Height="26" Padding="9,0" FontSize="11" Margin="0,0,6,4"
+                                                   Visibility="{Binding IsSelectedLead, Converter={StaticResource BoolToVis}}"
+                                                   AutomationProperties.Name="Adayı müşteri kartına çevir"/>
+                                        <ui:Button Content="Tamir Kaydı Aç"
+                                                   Icon="{ui:SymbolIcon Wrench24}"
+                                                   Command="{Binding ConvertToRepairCommand}"
+                                                   Appearance="Secondary"
+                                                   Height="26" Padding="9,0" FontSize="11" Margin="0,0,6,4"
+                                                   AutomationProperties.Name="Talebi tamir kaydına dönüştür"/>
+                                        <ui:Button Content="Malzeme Teklifi"
+                                                   Icon="{ui:SymbolIcon DocumentBulletList24}"
+                                                   Command="{Binding ConvertToMaterialQuoteCommand}"
+                                                   Appearance="Secondary"
+                                                   Height="26" Padding="9,0" FontSize="11" Margin="0,0,6,4"
+                                                   AutomationProperties.Name="Malzeme fiyat teklifi oluştur"/>
+                                        <ui:Button Content="Proje Teklifi"
+                                                   Icon="{ui:SymbolIcon Building24}"
+                                                   Command="{Binding ConvertToProjectQuoteCommand}"
+                                                   Appearance="Secondary"
+                                                   Height="26" Padding="9,0" FontSize="11" Margin="0,0,6,4"
+                                                   AutomationProperties.Name="Proje fiyat teklifi oluştur"/>
+                                        <ui:Button Content="{Binding ConvertedRecordBadgeText}"
+                                                   Command="{Binding OpenConvertedRecordCommand}"
+                                                   Appearance="Primary"
+                                                   Height="26" Padding="10,0" FontSize="11" Margin="0,0,6,4"
+                                                   Visibility="{Binding HasConvertedRecord, Converter={StaticResource BoolToVis}}"
+                                                   AutomationProperties.Name="Dönüştürülen bağlı kaydı aç"/>
+
+                                        <!-- 1-Tık Erteleme (Snooze) Çipleri -->
+                                        <ItemsControl ItemsSource="{Binding RequestSnoozePills}" VerticalAlignment="Center">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <ui:Button Content="{Binding}"
+                                                               Command="{Binding DataContext.QuickSnoozeRequestCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                               CommandParameter="{Binding}"
+                                                               Appearance="Secondary"
+                                                               Height="24" Padding="7,0" FontSize="10" Margin="0,0,4,4"
+                                                               AutomationProperties.Name="{Binding StringFormat='Ertele: {0}'}"/>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </WrapPanel>
+
+                                    <!-- Satır 3: Hızlı Kanal/Sonuç Log Çubuğu -->
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                                            <ItemsControl ItemsSource="{Binding QuickLogChannels}">
+                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <ui:Button Content="{Binding}"
+                                                                   Command="{Binding DataContext.SelectQuickLogChannelCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                   CommandParameter="{Binding}"
+                                                                   Appearance="Secondary" Height="24" Padding="7,0" FontSize="10" Margin="0,0,3,0"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                            <ItemsControl ItemsSource="{Binding QuickLogOutcomes}" Margin="4,0,0,0">
+                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <ui:Button Content="{Binding}"
+                                                                   Command="{Binding DataContext.SelectQuickLogOutcomeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                   CommandParameter="{Binding}"
+                                                                   Appearance="Secondary" Height="24" Padding="7,0" FontSize="10" Margin="0,0,3,0"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                        <ui:TextBox Grid.Column="1"
+                                                    Text="{Binding QuickLogNoteText, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="Hızlı görüşme notu..."
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    Height="28" FontSize="11.5"
+                                                    AutomationProperties.Name="Hızlı görüşme notu"/>
+                                        <ui:Button Grid.Column="2"
+                                                   Content="Log Ekle"
+                                                   Command="{Binding SubmitQuickLogCommand}"
+                                                   Appearance="Primary"
+                                                   Height="28" Padding="10,0" Margin="6,0,0,0" FontSize="11"
+                                                   AutomationProperties.Name="Hızlı iletişim logu ekle"/>
+                                    </Grid>
+
+                                    <!-- Satır 4: Sürükle-Bırak Dosya Ekleri (Attachments) -->
+                                    <Border CornerRadius="8" Padding="8,6"
+                                            Background="{DynamicResource DsSurfaceBrush}"
+                                            BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1"
+                                            AllowDrop="True"
+                                            DragOver="OnAttachmentDropZoneDragOver"
+                                            Drop="OnAttachmentDropZoneDrop"
+                                            AutomationProperties.Name="Dosya ekleri sürükle bırak alanı">
+                                        <StackPanel>
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="(.png, .jpg, .pdf, .docx, .xlsx — max 15 MB)"
+                                                           FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Dosya Ekleri (Sürükle-Bırak)" FontSize="11" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <ItemsControl ItemsSource="{Binding SelectedAttachments}" Margin="0,4,0,0">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <DockPanel Margin="0,2,0,0">
+                                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                                <TextBlock Text="{Binding SizeDisplay}" FontSize="10" Typography.NumeralAlignment="Tabular"
+                                                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                                <ui:Button Content="Aç"
+                                                                           Command="{Binding DataContext.OpenAttachmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                           CommandParameter="{Binding}"
+                                                                           Appearance="Secondary" Height="22" Padding="7,0" FontSize="10" Margin="0,0,4,0"/>
+                                                                <ui:Button Content="Kaldır"
+                                                                           Command="{Binding DataContext.RemoveAttachmentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                           CommandParameter="{Binding}"
+                                                                           Appearance="Secondary" Height="22" Padding="7,0" FontSize="10"/>
+                                                            </StackPanel>
+                                                            <TextBlock Text="{Binding FileName}" FontSize="11" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                                        </DockPanel>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
 
                             <!-- 1. YAPIŞKAN KİMLİK & TEK SATIR KONTROL BARI -->
                             <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="0,0,0,1" Padding="14,10">

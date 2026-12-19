@@ -60,12 +60,49 @@ public sealed class RetailTransactionService : IRetailTransactionService
             var products = await context.Products.Where(item => productIds.Contains(item.Id))
                 .ToDictionaryAsync(item => item.Id, cancellationToken);
 
+            var nowUtc = DateTime.UtcNow;
+            var excludeRefType = string.IsNullOrWhiteSpace(command.ExcludeReservationReferenceType)
+                ? null
+                : command.ExcludeReservationReferenceType.Trim();
+            var excludeRefId = string.IsNullOrWhiteSpace(command.ExcludeReservationReferenceId)
+                ? null
+                : command.ExcludeReservationReferenceId.Trim();
+
+            var activeReservationQuery = context.StockReservations.AsNoTracking()
+                .Where(r => r.WarehouseId == command.WarehouseId
+                            && productIds.Contains(r.ProductId)
+                            && r.IsActive
+                            && (r.ExpiresAt == null || r.ExpiresAt > nowUtc));
+
+            if (excludeRefType is not null && excludeRefId is not null)
+            {
+                activeReservationQuery = activeReservationQuery
+                    .Where(r => !(r.ReferenceType == excludeRefType && r.ReferenceId == excludeRefId));
+            }
+
+            var reservedByOthers = await activeReservationQuery
+                .GroupBy(r => r.ProductId)
+                .Select(g => new { ProductId = g.Key, Quantity = g.Sum(r => r.Quantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Quantity, cancellationToken);
+
             foreach (var requested in grouped)
             {
-                if (!inventories.TryGetValue(requested.Key, out var inventory) || inventory.Quantity < requested.Value)
-                    return await FailAsync<SaleTransactionResult>(transaction, $"Ürün #{requested.Key} için yetersiz stok.", cancellationToken);
                 if (!products.ContainsKey(requested.Key))
                     return await FailAsync<SaleTransactionResult>(transaction, $"Ürün bulunamadı: #{requested.Key}.", cancellationToken);
+                if (!inventories.TryGetValue(requested.Key, out var inventory))
+                    return await FailAsync<SaleTransactionResult>(transaction, $"Ürün #{requested.Key} için yetersiz stok.", cancellationToken);
+
+                var reservedQty = reservedByOthers.GetValueOrDefault(requested.Key, 0);
+                var availableForSale = inventory.Quantity - reservedQty;
+                if (availableForSale < requested.Value)
+                {
+                    return await FailAsync<SaleTransactionResult>(
+                        transaction,
+                        reservedQty > 0
+                            ? $"Ürün #{requested.Key} için satılabilir stok yetersiz (Fiziksel: {inventory.Quantity}, Rezerve/Emanet: {reservedQty}, Satılabilir: {Math.Max(0, availableForSale)}, İstenen: {requested.Value})."
+                            : $"Ürün #{requested.Key} için yetersiz stok.",
+                        cancellationToken);
+                }
             }
 
             var total = command.Items.Sum(item => item.LineTotal);
@@ -112,22 +149,45 @@ public sealed class RetailTransactionService : IRetailTransactionService
             context.SalesOrders.Add(order);
             await context.SaveChangesAsync(cancellationToken);
 
-            foreach (var requested in grouped)
+            if (!command.DeferPhysicalStockDeduction)
             {
-                inventories[requested.Key].Quantity -= requested.Value;
-                products[requested.Key].TotalStockQuantity = Math.Max(0, products[requested.Key].TotalStockQuantity - requested.Value);
-                context.StockTransactions.Add(new StockTransaction
+                foreach (var requested in grouped)
                 {
-                    Date = DateTime.UtcNow,
-                    ProductId = requested.Key,
-                    SourceWarehouseId = command.WarehouseId,
-                    Quantity = requested.Value,
-                    TransactionType = StockTransactionType.Sale,
-                    Description = $"POS Satış {order.OrderNumber}",
-                    ReferenceId = order.OrderNumber,
-                    SalesOrderId = order.Id,
-                    UserId = command.CreatedBy
-                });
+                    inventories[requested.Key].Quantity -= requested.Value;
+                    products[requested.Key].TotalStockQuantity = Math.Max(0, products[requested.Key].TotalStockQuantity - requested.Value);
+                    context.StockTransactions.Add(new StockTransaction
+                    {
+                        Date = DateTime.UtcNow,
+                        ProductId = requested.Key,
+                        SourceWarehouseId = command.WarehouseId,
+                        Quantity = requested.Value,
+                        TransactionType = StockTransactionType.Sale,
+                        Description = $"POS Satış {order.OrderNumber}",
+                        ReferenceId = order.OrderNumber,
+                        SalesOrderId = order.Id,
+                        UserId = command.CreatedBy
+                    });
+                }
+            }
+            else if (command.CreateCustomerCustodyReservations)
+            {
+                // @anchor: pos-custody-reservation-create
+                var saleCustodyRef = $"SALE-{order.Id}";
+                foreach (var requested in grouped)
+                {
+                    context.StockReservations.Add(new StockReservation
+                    {
+                        ProductId = requested.Key,
+                        WarehouseId = command.WarehouseId,
+                        Quantity = requested.Value,
+                        ReferenceType = "CustomerCustody",
+                        ReferenceId = saleCustodyRef,
+                        ReservedAt = DateTime.UtcNow,
+                        ExpiresAt = null,
+                        IsActive = true,
+                        ReservedBy = command.CreatedBy
+                    });
+                }
             }
 
             var externalPaid = 0m;
@@ -168,7 +228,9 @@ public sealed class RetailTransactionService : IRetailTransactionService
                         Amount = total,
                         RemainingAmount = posRemaining,
                         Date = DateTime.UtcNow,
-                        DueDateUtc = DateTime.UtcNow.AddDays(15),
+                        DueDateUtc = command.DueDateUtc.HasValue
+                            ? DateTime.SpecifyKind(command.DueDateUtc.Value, DateTimeKind.Utc)
+                            : DateTime.UtcNow.AddDays(15),
                         Type = TransactionType.Debt,
                         Description = $"POS Satış {order.OrderNumber}",
                         RecordedByUser = command.CreatedBy
@@ -284,6 +346,16 @@ public sealed class RetailTransactionService : IRetailTransactionService
                 CreatedBy = command.CreatedBy
             };
 
+            // @anchor: pos-custody-return-guard
+            var saleCustodyRef = $"SALE-{order.Id}";
+            var activeCustodyReservations = await context.StockReservations
+                .Where(r => r.IsActive
+                            && r.ReferenceType == "CustomerCustody"
+                            && r.ReferenceId == saleCustodyRef)
+                .OrderBy(r => r.Id)
+                .ToListAsync(cancellationToken);
+            var physicalRestockByReturnItem = new Dictionary<SalesReturnItem, int>();
+
             Warehouse? quarantine = null;
             foreach (var input in command.Lines)
             {
@@ -314,17 +386,38 @@ public sealed class RetailTransactionService : IRetailTransactionService
                 if (input.Disposition == ReturnDisposition.Restock && destination.IsQuarantine)
                     return await FailAsync<ReturnTransactionResult>(transaction, "Satılabilir iade karantina deposuna yönlendirilemez.", cancellationToken);
 
-                var inventory = await context.Inventories.SingleOrDefaultAsync(item => item.ProductId == original.ProductId && item.WarehouseId == destinationId, cancellationToken);
-                if (inventory is null)
+                // Önce aktif emanet rezervasyonundan düş; fiziksel stoğu asla şişirme!
+                var custodyReleased = 0;
+                foreach (var res in activeCustodyReservations.Where(r => r.IsActive && r.ProductId == original.ProductId && r.Quantity > 0))
                 {
-                    inventory = new Inventory { ProductId = original.ProductId, WarehouseId = destinationId, Quantity = 0 };
-                    context.Inventories.Add(inventory);
+                    var remainingToRelease = input.Quantity - custodyReleased;
+                    if (remainingToRelease <= 0) break;
+
+                    var releaseFromThis = Math.Min(res.Quantity, remainingToRelease);
+                    res.Quantity -= releaseFromThis;
+                    if (res.Quantity <= 0)
+                    {
+                        res.Quantity = 0;
+                        res.IsActive = false;
+                    }
+                    custodyReleased += releaseFromThis;
                 }
-                inventory.Quantity += input.Quantity;
-                var product = await context.Products.FindAsync([original.ProductId], cancellationToken);
-                if (product is not null && input.Disposition == ReturnDisposition.Restock && !destination.IsQuarantine)
+
+                var physicalRestockQty = input.Quantity - custodyReleased;
+                if (physicalRestockQty > 0)
                 {
-                    product.TotalStockQuantity += input.Quantity;
+                    var inventory = await context.Inventories.SingleOrDefaultAsync(item => item.ProductId == original.ProductId && item.WarehouseId == destinationId, cancellationToken);
+                    if (inventory is null)
+                    {
+                        inventory = new Inventory { ProductId = original.ProductId, WarehouseId = destinationId, Quantity = 0 };
+                        context.Inventories.Add(inventory);
+                    }
+                    inventory.Quantity += physicalRestockQty;
+                    var product = await context.Products.FindAsync([original.ProductId], cancellationToken);
+                    if (product is not null && input.Disposition == ReturnDisposition.Restock && !destination.IsQuarantine)
+                    {
+                        product.TotalStockQuantity += physicalRestockQty;
+                    }
                 }
 
                 var returnItem = new SalesReturnItem
@@ -339,6 +432,7 @@ public sealed class RetailTransactionService : IRetailTransactionService
                     TaxAmount = tax,
                     LineTotal = lineTotal
                 };
+                physicalRestockByReturnItem[returnItem] = physicalRestockQty;
                 salesReturn.Items.Add(returnItem);
                 salesReturn.SubTotal += subTotal;
                 salesReturn.DiscountTotal += discount;
@@ -389,12 +483,15 @@ public sealed class RetailTransactionService : IRetailTransactionService
 
             foreach (var item in salesReturn.Items)
             {
+                if (!physicalRestockByReturnItem.TryGetValue(item, out var restockQty) || restockQty <= 0)
+                    continue;
+
                 context.StockTransactions.Add(new StockTransaction
                 {
                     Date = DateTime.UtcNow,
                     ProductId = item.ProductId,
                     TargetWarehouseId = item.DestinationWarehouseId,
-                    Quantity = item.Quantity,
+                    Quantity = restockQty,
                     TransactionType = StockTransactionType.ReturnFromCustomer,
                     Description = $"Satış İadesi {salesReturn.ReturnNumber} ({item.Disposition})",
                     ReferenceId = salesReturn.ReturnNumber,

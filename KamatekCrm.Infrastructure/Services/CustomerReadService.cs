@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.Globalization;
 using KamatekCrm.ApplicationCore.Common;
 using KamatekCrm.ApplicationCore.DTOs.Customers;
 using KamatekCrm.ApplicationCore.Interfaces;
@@ -5,13 +7,13 @@ using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Infrastructure.Extensions;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Helpers;
-using System.Diagnostics;
+using KamatekCrm.Shared.Models;
 using Microsoft.EntityFrameworkCore;
 
 namespace KamatekCrm.Infrastructure.Services;
 
 /// <summary>
-/// Müşteri listeleme için SQL seviyesinde filtreleme, sayım ve sayfalama uygulayan read servisi.
+/// Müşteri listeleme için SQL seviyesinde Türkçe katlanmış arama, KPI sayımı ve (CreatedDate DESC, Id DESC) keyset sayfalama servisi.
 /// </summary>
 public sealed class CustomerReadService : ICustomerReadService
 {
@@ -33,30 +35,13 @@ public sealed class CustomerReadService : ICustomerReadService
         {
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-            var baseQuery = context.Customers.AsNoTracking().Where(c => !c.IsDeleted);
+            var activeQuery = context.Customers.AsNoTracking().Where(c => !c.IsDeleted);
+            int totalCustomers = await activeQuery.CountAsync(cancellationToken);
 
-            if (!string.IsNullOrWhiteSpace(searchText))
-            {
-                string trimmed = searchText.Trim();
-                string ilikePattern = $"%{trimmed}%";
-                string normalizedDigits = CustomerValidationHelper.NormalizePhoneNumber(searchText);
-                string digitsOnly = new string(searchText.Where(char.IsDigit).ToArray());
+            var searchQuery = ApplyFoldedSearch(activeQuery, searchText);
 
-                baseQuery = baseQuery.Where(c =>
-                    EF.Functions.ILike(c.FullName, ilikePattern) ||
-                    EF.Functions.ILike(c.CustomerCode, ilikePattern) ||
-                    EF.Functions.ILike(c.PhoneNumber, ilikePattern) ||
-                    (c.Email != null && EF.Functions.ILike(c.Email, ilikePattern)) ||
-                    EF.Functions.ILike(c.City, ilikePattern) ||
-                    (c.CompanyName != null && EF.Functions.ILike(c.CompanyName, ilikePattern)) ||
-                    (digitsOnly.Length >= 4 &&
-                     (c.PhoneNumber.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "").Replace("+", "").Contains(digitsOnly) ||
-                      (!string.IsNullOrEmpty(normalizedDigits) &&
-                       c.PhoneNumber.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "").Replace("+", "").Contains(normalizedDigits)))));
-            }
-
-            // Tip kırılım sayılarını SQL GroupBy ile tek sorguda hesapla (belleğe tam liste çekmeden)
-            var typeCounts = await baseQuery
+            // Tip kırılım sayıları yalnızca arama filtresine bağlıdır (SelectedTypeFilter'dan bağımsız)
+            var typeCounts = await searchQuery
                 .GroupBy(c => c.Type)
                 .Select(g => new { Type = g.Key, Count = g.Count() })
                 .ToListAsync(cancellationToken);
@@ -64,19 +49,28 @@ public sealed class CustomerReadService : ICustomerReadService
             int individualCount = typeCounts.FirstOrDefault(x => x.Type == CustomerType.Individual)?.Count ?? 0;
             int corporateCount = typeCounts.FirstOrDefault(x => x.Type == CustomerType.Corporate)?.Count ?? 0;
             int walkInCount = typeCounts.FirstOrDefault(x => x.Type == CustomerType.WalkIn)?.Count ?? 0;
-            int allMatchesCount = typeCounts.Sum(x => x.Count);
+            int allSearchMatches = typeCounts.Sum(x => x.Count);
 
             var filteredQuery = typeFilter.HasValue
-                ? baseQuery.Where(c => c.Type == typeFilter.Value)
-                : baseQuery;
+                ? searchQuery.Where(c => c.Type == typeFilter.Value)
+                : searchQuery;
 
-            int filteredCount = await filteredQuery.CountAsync(cancellationToken);
+            int filteredCount = typeFilter.HasValue
+                ? typeFilter.Value switch
+                {
+                    CustomerType.Individual => individualCount,
+                    CustomerType.Corporate => corporateCount,
+                    CustomerType.WalkIn => walkInCount,
+                    _ => await filteredQuery.CountAsync(cancellationToken)
+                }
+                : allSearchMatches;
 
             int safePageSize = Math.Clamp(pageSize, 1, 200);
             int safePage = Math.Max(1, page);
 
             var items = await filteredQuery
-                .OrderByDescending(c => c.Id)
+                .OrderByDescending(c => c.CreatedDate)
+                .ThenByDescending(c => c.Id)
                 .Skip((safePage - 1) * safePageSize)
                 .Take(safePageSize)
                 .Select(c => new CustomerListItemDto
@@ -99,7 +93,7 @@ public sealed class CustomerReadService : ICustomerReadService
             return Result.Success(new CustomerPagedQueryResult(
                 items,
                 filteredCount,
-                allMatchesCount,
+                totalCustomers,
                 individualCount,
                 corporateCount,
                 walkInCount));
@@ -112,12 +106,12 @@ public sealed class CustomerReadService : ICustomerReadService
     }
 
     /// <summary>
-    /// 100.000+ müşteri ölçeğinde sıfır-OFFSET (CreatedDate, Id) keyset sayfalama sorgusu.
+    /// 500.000+ müşteri ölçeğinde sıfır-OFFSET (CreatedDate DESC, Id DESC) keyset sayfalama + tek kontratta KPI/filtre sayıları.
     /// </summary>
-    public async Task<Result<KeysetDatePageResult<CustomerListItemDto>>> GetKeysetPageAsync(
+    public async Task<Result<CustomerKeysetQueryResult>> GetKeysetPageAsync(
         string? searchText,
         CustomerType? typeFilter,
-        KeysetDateCursor? afterCursor = null,
+        string? afterCursor = null,
         int pageSize = 50,
         CancellationToken cancellationToken = default)
     {
@@ -125,21 +119,39 @@ public sealed class CustomerReadService : ICustomerReadService
         {
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-            var query = context.Customers.AsNoTracking().Where(c => !c.IsDeleted);
-            if (typeFilter.HasValue)
-                query = query.Where(c => c.Type == typeFilter.Value);
+            var activeQuery = context.Customers.AsNoTracking().Where(c => !c.IsDeleted);
+            int totalCustomers = await activeQuery.CountAsync(cancellationToken);
 
-            if (!string.IsNullOrWhiteSpace(searchText))
-            {
-                string ilikePattern = $"%{searchText.Trim()}%";
-                query = query.Where(c =>
-                    EF.Functions.ILike(c.FullName, ilikePattern) ||
-                    EF.Functions.ILike(c.PhoneNumber, ilikePattern) ||
-                    (c.CompanyName != null && EF.Functions.ILike(c.CompanyName, ilikePattern)) ||
-                    EF.Functions.ILike(c.CustomerCode, ilikePattern));
-            }
+            var searchQuery = ApplyFoldedSearch(activeQuery, searchText);
 
-            var projected = query.Select(c => new CustomerListItemDto
+            var typeCounts = await searchQuery
+                .GroupBy(c => c.Type)
+                .Select(g => new { Type = g.Key, Count = g.Count() })
+                .ToListAsync(cancellationToken);
+
+            int individualCount = typeCounts.FirstOrDefault(x => x.Type == CustomerType.Individual)?.Count ?? 0;
+            int corporateCount = typeCounts.FirstOrDefault(x => x.Type == CustomerType.Corporate)?.Count ?? 0;
+            int walkInCount = typeCounts.FirstOrDefault(x => x.Type == CustomerType.WalkIn)?.Count ?? 0;
+            int allSearchMatches = typeCounts.Sum(x => x.Count);
+
+            var filteredQuery = typeFilter.HasValue
+                ? searchQuery.Where(c => c.Type == typeFilter.Value)
+                : searchQuery;
+
+            int filteredCount = typeFilter.HasValue
+                ? typeFilter.Value switch
+                {
+                    CustomerType.Individual => individualCount,
+                    CustomerType.Corporate => corporateCount,
+                    CustomerType.WalkIn => walkInCount,
+                    _ => await filteredQuery.CountAsync(cancellationToken)
+                }
+                : allSearchMatches;
+
+            var parsedCursor = TryParseCursor(afterCursor);
+            int safePageSize = Math.Clamp(pageSize, 1, 200);
+
+            var projected = filteredQuery.Select(c => new CustomerListItemDto
             {
                 Id = c.Id,
                 CustomerCode = c.CustomerCode,
@@ -158,17 +170,79 @@ public sealed class CustomerReadService : ICustomerReadService
             var pageResult = await projected.ToKeysetPageByDateAndIdAsync(
                 c => c.CreatedDate,
                 c => c.Id,
-                afterCursor,
-                pageSize,
+                parsedCursor,
+                safePageSize,
                 descending: true,
                 cancellationToken: cancellationToken);
 
-            return Result.Success(pageResult);
+            string? nextCursor = pageResult.NextCursor != null
+                ? FormatCursor(pageResult.NextCursor)
+                : null;
+
+            return Result.Success(new CustomerKeysetQueryResult(
+                pageResult.Items,
+                nextCursor,
+                pageResult.HasMore,
+                filteredCount,
+                totalCustomers,
+                individualCount,
+                corporateCount,
+                walkInCount));
         }
         catch (Exception ex)
         {
             Trace.TraceError($"Müşteriler keyset sayfalanırken hata oluştu: {ex}");
-            return Result.Failure<KeysetDatePageResult<CustomerListItemDto>>($"Müşteri keyset sorgusu başarısız: {ex.Message}");
+            return Result.Failure<CustomerKeysetQueryResult>($"Müşteri keyset sorgusu başarısız: {ex.Message}");
         }
+    }
+
+    private static IQueryable<Customer> ApplyFoldedSearch(IQueryable<Customer> query, string? searchText)
+    {
+        if (string.IsNullOrWhiteSpace(searchText))
+            return query;
+
+        string folded = CustomerValidationHelper.FoldForSearch(searchText);
+        string digits = CustomerValidationHelper.ExtractPhoneDigits(searchText);
+        string foldedPattern = $"%{folded}%";
+
+        if (!string.IsNullOrEmpty(folded) && digits.Length >= 3)
+        {
+            return query.Where(c =>
+                EF.Functions.ILike(c.SearchText, foldedPattern) ||
+                c.PhoneDigits.Contains(digits));
+        }
+
+        if (!string.IsNullOrEmpty(folded))
+        {
+            return query.Where(c => EF.Functions.ILike(c.SearchText, foldedPattern));
+        }
+
+        if (digits.Length >= 3)
+        {
+            return query.Where(c => c.PhoneDigits.Contains(digits));
+        }
+
+        return query;
+    }
+
+    private static string FormatCursor(KeysetDateCursor cursor)
+    {
+        var utc = cursor.CreatedAtUtc.Kind == DateTimeKind.Utc
+            ? cursor.CreatedAtUtc
+            : DateTime.SpecifyKind(cursor.CreatedAtUtc, DateTimeKind.Utc);
+        return $"{utc.Ticks.ToString(CultureInfo.InvariantCulture)}|{cursor.Id.ToString(CultureInfo.InvariantCulture)}";
+    }
+
+    private static KeysetDateCursor? TryParseCursor(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var parts = raw.Split('|', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length != 2) return null;
+        if (long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var ticks) &&
+            int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var id))
+        {
+            return new KeysetDateCursor(new DateTime(ticks, DateTimeKind.Utc), id);
+        }
+        return null;
     }
 }

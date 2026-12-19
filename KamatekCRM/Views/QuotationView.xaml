@@ -1,12 +1,12 @@
 <UserControl x:Class="KamatekCrm.Views.QuotationView"
               xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" 
-              xmlns:d="http://schemas.microsoft.com/expression/blend/2008" 
+              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
               xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
               xmlns:converters="clr-namespace:KamatekCrm.Converters"
-              mc:Ignorable="d" 
-              d:DesignHeight="768" d:DesignWidth="1100"
+              mc:Ignorable="d"
+              d:DesignHeight="768" d:DesignWidth="1093"
               Background="{DynamicResource SurfacePageBrush}">
 
     <UserControl.Resources>
@@ -15,276 +15,738 @@
     </UserControl.Resources>
 
     <Grid>
-        <!-- Main Form Container -->
-        <Grid Margin="24">
+        <Grid Margin="14,12">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/> <!-- Row 0: Header -->
-                <RowDefinition Height="*"/>    <!-- Row 1: Body -->
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- ════════ ROW 0: HEADER ════════ -->
-            <Border Grid.Row="0" Style="{DynamicResource CardPanel}" Padding="20,16" Margin="0,0,0,16">
-                <DockPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="40" Height="40" CornerRadius="10" Background="{DynamicResource ThemePrimary}" Margin="0,0,12,0">
-                            <ui:SymbolIcon Symbol="DocumentText24" FontSize="20" Foreground="{DynamicResource TextOnPrimaryBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            <!-- ROW 0: COMPACT HEADER & TAB SWITCHER (1366x768 @ 125% DPI Uyumlu) -->
+            <Border Grid.Row="0" Style="{DynamicResource CardPanel}" Padding="14,10" Margin="0,0,0,10">
+                <DockPanel LastChildFill="True">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <!-- RBAC Korumalı Kâr Marjı Rozeti (3 Temada WCAG >= 4.5:1) -->
+                        <Border CornerRadius="6" Padding="10,5" Margin="0,0,10,0" VerticalAlignment="Center" BorderThickness="1"
+                                Visibility="{Binding CanViewCost, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource BadgeSuccessBgBrush}"/>
+                                    <Setter Property="BorderBrush" Value="{DynamicResource BadgeSuccessFgBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsProfitable}" Value="False">
+                                            <Setter Property="Background" Value="{DynamicResource BadgeErrorBgBrush}"/>
+                                            <Setter Property="BorderBrush" Value="{DynamicResource BadgeErrorFgBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding ProfitDisplay}" FontWeight="Bold" FontSize="12"
+                                       Typography.NumeralAlignment="Tabular">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource BadgeSuccessFgBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsProfitable}" Value="False">
+                                                <Setter Property="Foreground" Value="{DynamicResource BadgeErrorFgBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </Border>
-                        <StackPanel VerticalAlignment="Center">
+
+                        <ui:Button Command="{Binding NewQuoteCommand}"
+                                   Icon="{ui:SymbolIcon Add24}" Content="Yeni"
+                                   Appearance="Secondary" Height="34" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                                   AutomationProperties.Name="Yeni teklif başlat"/>
+
+                        <ui:Button Command="{Binding SaveQuoteCommand}"
+                                   Icon="{ui:SymbolIcon Save24}" Content="Kaydet"
+                                   Appearance="Primary" Height="34" Padding="12,0" Margin="0,0,6,0" Cursor="Hand"
+                                   AutomationProperties.Name="Teklifi taslak kaydet veya güncelle"/>
+
+                        <ui:Button Command="{Binding SaveAndSendCommand}"
+                                   Icon="{ui:SymbolIcon Send24}" Content="Gönder"
+                                   Appearance="Secondary" Height="34" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                                   AutomationProperties.Name="Teklifi kaydet ve gönderildi işaretle"/>
+
+                        <CheckBox IsChecked="{Binding HideDiscountColumnInPdf}" Content="İsk. Gizle"
+                                  VerticalAlignment="Center" Margin="2,0,6,0" FontSize="11"
+                                  AutomationProperties.Name="Teklif PDF çıktısında iskonto sütununu gizle"/>
+
+                        <ui:Button Command="{Binding ExportQuotePdfCommand}"
+                                   Icon="{ui:SymbolIcon DocumentPdf24}" Content="Teklif PDF"
+                                   Appearance="Secondary" Height="34" Padding="10,0" Margin="0,0,4,0" Cursor="Hand"
+                                   AutomationProperties.Name="Teklif PDF oluştur"/>
+
+                        <ui:Button Command="{Binding ExportSaleReceiptPdfCommand}"
+                                   Icon="{ui:SymbolIcon DocumentText24}" Content="Makbuz"
+                                   Appearance="Secondary" Height="34" Padding="8,0" Margin="0,0,4,0" Cursor="Hand"
+                                   ToolTip="Satış ve tahsilat makbuzu PDF"
+                                   AutomationProperties.Name="Satış makbuzu PDF oluştur"/>
+
+                        <ui:Button Command="{Binding ExportCustodyDeliveryPdfCommand}"
+                                   Icon="{ui:SymbolIcon Box24}" Content="İrsaliye"
+                                   Appearance="Secondary" Height="34" Padding="8,0" Margin="0,0,4,0" Cursor="Hand"
+                                   ToolTip="Fiyatsız mağaza ve emanet teslim irsaliyesi PDF"
+                                   AutomationProperties.Name="Fiyatsız teslim irsaliyesi PDF oluştur"/>
+
+                        <ui:Button Command="{Binding PrepareWhatsAppDraftCommand}"
+                                   Icon="{ui:SymbolIcon Send24}" Content="WA"
+                                   Appearance="Secondary" Height="34" Padding="8,0" Cursor="Hand"
+                                   ToolTip="Onaylı WhatsApp mesaj taslağı hazırla"
+                                   AutomationProperties.Name="WhatsApp mesaj taslağı hazırla"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="34" Height="34" CornerRadius="8" Background="{DynamicResource AccentPrimaryBrush}" Margin="0,0,10,0">
+                            <ui:SymbolIcon Symbol="DocumentText24" FontSize="18" Foreground="{DynamicResource TextOnPrimaryBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="Fiyat Teklifi Hazırla" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                <Border Background="{DynamicResource ThemeSidebarHover}" CornerRadius="6" Padding="8,2" Margin="8,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding QuoteNumber}" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource ThemePrimary}"/>
+                                <TextBlock Text="Malzeme Fiyat Teklifi" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                <Border Background="{DynamicResource BadgeInfoBgBrush}" CornerRadius="5" Padding="7,2" Margin="8,0,0,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding QuoteNumber}" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource BadgeInfoFgBrush}" Typography.NumeralAlignment="Tabular"/>
                                 </Border>
                             </StackPanel>
-                            <TextBlock Text="Müşterinize özel teknik ve ticari teklif oluşturun ve kar marjını izleyin" FontSize="12" Foreground="{DynamicResource ThemeTextSecondary}"/>
+                            <TextBlock Text="Toptan / perakende teklif, stok ayırma ve kayıtlı teklif yönetimi" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
-                    </StackPanel>
-                    
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" DockPanel.Dock="Right" VerticalAlignment="Center">
-                        <!-- Dynamic Profit Margin Badge -->
-                        <Border CornerRadius="5" Padding="14,6" Margin="0,0,16,0" VerticalAlignment="Center" BorderThickness="1">
-                    <Border.Style>
-                        <Style TargetType="Border">
-                            <Setter Property="Background" Value="{DynamicResource StatusSuccessBgBrush}"/>
-                            <Setter Property="BorderBrush" Value="{DynamicResource SuccessBrush}"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsProfitable}" Value="False">
-                                    <Setter Property="Background" Value="{DynamicResource StatusErrorBgBrush}"/>
-                                    <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </Border.Style>
-                            <TextBlock Text="{Binding ProfitDisplay}" Foreground="{DynamicResource TextOnPrimaryBrush}" FontWeight="Bold" FontSize="12"/>
-                        </Border>
 
-                        <ui:Button Command="{Binding SaveQuoteCommand}" 
-                                   Icon="{ui:SymbolIcon Save24}" Content="Teklifi Kaydet"
-                                   Appearance="Primary" Height="40" Padding="16,0" Margin="0,0,8,0" Cursor="Hand"/>
+                        <!-- 2-Sekme Geçişi -->
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:Button Command="{Binding SwitchToEditorTabCommand}" Content="Teklif Editörü"
+                                       Height="32" Padding="12,0" Margin="0,0,6,0" Cursor="Hand"
+                                       AutomationProperties.Name="Teklif Editörü sekmesi">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Secondary"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsEditorTabActive}" Value="True">
+                                                <Setter Property="Appearance" Value="Primary"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
 
-                        <ui:Button Command="{Binding SaveAndSendCommand}" 
-                                   Icon="{ui:SymbolIcon Send24}" Content="Kaydet ve Gönder"
-                                   Appearance="Secondary" Height="40" Padding="16,0" Margin="0,0,8,0" Cursor="Hand"/>
-
-                        <ui:Button Command="{Binding ExportPdfCommand}" 
-                                   Icon="{ui:SymbolIcon DocumentPdf24}" Content="PDF Oluştur"
-                                   Appearance="Secondary" Height="40" Padding="16,0" Cursor="Hand"/>
+                            <ui:Button Command="{Binding SwitchToSavedListTabCommand}"
+                                       Height="32" Padding="12,0" Cursor="Hand"
+                                       AutomationProperties.Name="Kayıtlı Teklifler ve Ayrılan Ürünler sekmesi">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Secondary"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSavedListTabActive}" Value="True">
+                                                <Setter Property="Appearance" Value="Primary"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Kayıtlı Teklifler &amp; Ayrılanlar" VerticalAlignment="Center"/>
+                                    <Border Background="{DynamicResource BadgeWarningBgBrush}" CornerRadius="9" Padding="6,1" Margin="6,0,0,0"
+                                            Visibility="{Binding HasActiveReservations, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                        <TextBlock Text="{Binding ActiveReservationCount}" FontSize="11" FontWeight="Bold"
+                                                   Foreground="{DynamicResource BadgeWarningFgBrush}" Typography.NumeralAlignment="Tabular"/>
+                                    </Border>
+                                </StackPanel>
+                            </ui:Button>
+                        </StackPanel>
                     </StackPanel>
                 </DockPanel>
             </Border>
 
-            <!-- ════════ ROW 1: BODY ════════ -->
-            <Grid Grid.Row="1">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="300"/>
-                    <ColumnDefinition Width="16"/>
-                    <ColumnDefinition Width="*"/>
-                </Grid.ColumnDefinitions>
+            <!-- ROW 1: AKTİF REZERVASYON BİLGİ ŞERİDİ (3 Temada Yüksek Kontrast) -->
+            <Border Grid.Row="1" CornerRadius="8" Padding="12,8" Margin="0,0,0,10" BorderThickness="1"
+                    Visibility="{Binding IsQuoteReserved, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource BadgeWarningBgBrush}"/>
+                        <Setter Property="BorderBrush" Value="{DynamicResource BadgeWarningFgBrush}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsReservationExpired}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource BadgeErrorBgBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource BadgeErrorFgBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <DockPanel>
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                        <ui:Button Command="{Binding ReserveStockCommand}" Icon="{ui:SymbolIcon ArrowSync24}" Content="Süreyi Uzat"
+                                   Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                                   AutomationProperties.Name="Rezervasyon süresini uzat"/>
+                        <ui:Button Command="{Binding ReleaseReservationCommand}" Icon="{ui:SymbolIcon Dismiss24}" Content="Rezerveyi Boşa Çıkar"
+                                   Appearance="Secondary" Height="30" Padding="10,0" Cursor="Hand"
+                                   AutomationProperties.Name="Stok rezervasyonunu boşa çıkar"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:SymbolIcon Symbol="LockClosed24" FontSize="16" Margin="0,0,8,0" Foreground="{DynamicResource BadgeWarningFgBrush}"/>
+                        <TextBlock Text="{Binding ReservationBannerText}" FontSize="12" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Foreground" Value="{DynamicResource BadgeWarningFgBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsReservationExpired}" Value="True">
+                                            <Setter Property="Foreground" Value="{DynamicResource BadgeErrorFgBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
-                <!-- Left Master Info Card -->
-                <Border Grid.Column="0" Style="{DynamicResource CardPanel}" Padding="16">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
-                            <TextBlock Text="MÜŞTERİ &amp; TEKLİF BİLGİLERİ" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,0,0,16"/>
-                            
-                            <!-- Müşteri Seçimi -->
-                            <StackPanel Margin="0,0,0,16">
-                                <Label Content="Müşteri Seçin *" Style="{StaticResource ModernLabel}"/>
-                                <ComboBox ItemsSource="{Binding Customers}" 
-                                          SelectedItem="{Binding SelectedCustomer}" 
-                                          DisplayMemberPath="FullName" 
-                                          IsEditable="True" Height="38"
-                                          Style="{StaticResource ModernComboBox}"/>
-                            </StackPanel>
+            <!-- ROW 2: TAB 0 — TEKLİF EDİTÖRÜ (Sabit 300px Sol Panel Kaldırıldı, Tam Akışkan) -->
+            <Grid Grid.Row="2" Visibility="{Binding IsEditorTabActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                            <!-- Para Birimi (Sabit TRY - yanıltıcı tek elemanlı seçim kutusu yerine salt-okunur bilgi) -->
-                            <StackPanel Margin="0,0,0,16">
-                                <Label Content="Para Birimi" Style="{StaticResource ModernLabel}"/>
-                                <Border Background="{DynamicResource ControlBgBrush}"
-                                        BorderBrush="{DynamicResource BorderBrush}"
-                                        BorderThickness="1"
-                                        CornerRadius="6"
-                                        Height="38"
-                                        Padding="12,0">
-                                    <TextBlock Text="₺ Türk Lirası (TRY)"
-                                               VerticalAlignment="Center"
-                                               FontWeight="SemiBold"
-                                               Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                </Border>
-                            </StackPanel>
-
-                            <!-- Teklif Tarihi -->
-                            <StackPanel Margin="0,0,0,16">
-                                <Label Content="Teklif Tarihi" Style="{StaticResource ModernLabel}"/>
-                                <DatePicker SelectedDate="{Binding QuoteDate}" Height="38"/>
-                            </StackPanel>
-
-                            <!-- Geçerlilik Tarihi -->
-                            <StackPanel Margin="0,0,0,16">
-                                <Label Content="Geçerlilik Tarihi" Style="{StaticResource ModernLabel}"/>
-                                <DatePicker SelectedDate="{Binding ValidUntil}" Height="38"/>
-                            </StackPanel>
-
-                            <!-- Şartlar ve Notlar -->
-                            <StackPanel>
-                                <Label Content="Teklif Notları &amp; Şartlar" Style="{StaticResource ModernLabel}"/>
-                                <TextBox Text="{Binding TermsAndConditions, UpdateSourceTrigger=PropertyChanged}" 
-                                         Style="{DynamicResource ModernTextBox}" AcceptsReturn="True" TextWrapping="Wrap" Height="100"/>
-                            </StackPanel>
-                        </StackPanel>
-                    </ScrollViewer>
-                </Border>
-
-                <!-- Right Quote Lines Table -->
-                <Border Grid.Column="2" Style="{DynamicResource CardPanel}" Padding="16">
+                <!-- Üst Kompakt Bilgi & Rezervasyon Şeridi -->
+                <Border Grid.Row="0" Style="{DynamicResource CardPanel}" Padding="12,10" Margin="0,0,0,10">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
                             <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="2*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="1.2*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="1.3*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="0.9*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="0.9*"/>
+                        </Grid.ColumnDefinitions>
 
-                        <!-- Header Toolbar -->
-                        <DockPanel Grid.Row="0" Margin="0,0,0,16">
-                            <TextBlock Text="Teklif Kalemleri" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                            <ui:Button Command="{Binding ToggleSidebarCommand}" 
-                                       Icon="{ui:SymbolIcon Add24}" Content="Malzeme Ekle"
-                                       Appearance="Primary" HorizontalAlignment="Right" Height="36" Padding="14,0" Cursor="Hand"/>
-                        </DockPanel>
+                        <!-- Müşteri Canlı Arama + Seçim (500k Ölçek) -->
+                        <StackPanel Grid.Row="0" Grid.Column="0">
+                            <TextBlock Text="Müşteri Ara ve Seç *" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="1.3*"/>
+                                </Grid.ColumnDefinitions>
+                                <ui:TextBox Grid.Column="0" Text="{Binding CustomerSearchTerm, UpdateSourceTrigger=PropertyChanged}"
+                                            PlaceholderText="Ad / Tel / Kod..." Height="34"
+                                            AutomationProperties.Name="Müşteri arama kutusu"/>
+                                <ComboBox Grid.Column="2" ItemsSource="{Binding Customers}" SelectedItem="{Binding SelectedCustomer}"
+                                          DisplayMemberPath="FullName" Height="34" Style="{StaticResource ModernComboBox}"
+                                          AutomationProperties.Name="Müşteri seçimi"/>
+                            </Grid>
+                        </StackPanel>
 
-                        <!-- Quote Lines DataGrid -->
-                        <DataGrid Grid.Row="1" ItemsSource="{Binding QuoteLines}" 
-                                  Style="{StaticResource ModernDataGrid}"
-                                  ColumnHeaderStyle="{DynamicResource ModernDataGridColumnHeader}"
-                                  AutoGenerateColumns="False" CanUserAddRows="False" 
-                                  GridLinesVisibility="Horizontal" HeadersVisibility="Column">
-                            <DataGrid.Columns>
-                                <!-- Ürün Adı -->
-                                <DataGridTextColumn Header="Ürün / Hizmet" Binding="{Binding ProductName}" Width="*" IsReadOnly="True" FontWeight="SemiBold"/>
-                                
-                                <!-- Stok -->
-                                <DataGridTextColumn Header="Mevcut Stok" Binding="{Binding CurrentStockQuantity}" Width="90" IsReadOnly="True">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="HorizontalAlignment" Value="Center"/>
-                                            <Setter Property="Foreground" Value="{DynamicResource ThemeSuccess}"/>
+                        <!-- Depo Seçimi -->
+                        <StackPanel Grid.Row="0" Grid.Column="2">
+                            <TextBlock Text="Depo / Mağaza *" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <ComboBox ItemsSource="{Binding Warehouses}" SelectedItem="{Binding SelectedWarehouse}"
+                                      DisplayMemberPath="Name" Height="34" Style="{StaticResource ModernComboBox}"
+                                      AutomationProperties.Name="Depo seçimi"/>
+                        </StackPanel>
+
+                        <!-- Teklif Başlığı -->
+                        <StackPanel Grid.Row="0" Grid.Column="4">
+                            <TextBlock Text="Teklif Başlığı / Referans" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <ui:TextBox Text="{Binding QuoteTitle, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Örn: Toptan Kamera Paketi"
+                                        Height="34" AutomationProperties.Name="Teklif başlığı"/>
+                        </StackPanel>
+
+                        <!-- Teklif Tarihi -->
+                        <StackPanel Grid.Row="0" Grid.Column="6">
+                            <TextBlock Text="Teklif Tarihi" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <DatePicker SelectedDate="{Binding QuoteDate}" Height="34" Typography.NumeralAlignment="Tabular"
+                                        AutomationProperties.Name="Teklif tarihi"/>
+                        </StackPanel>
+
+                        <!-- Geçerlilik Tarihi -->
+                        <StackPanel Grid.Row="0" Grid.Column="8">
+                            <TextBlock Text="Geçerlilik" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                            <DatePicker SelectedDate="{Binding ValidUntil}" Height="34" Typography.NumeralAlignment="Tabular"
+                                        AutomationProperties.Name="Geçerlilik tarihi"/>
+                        </StackPanel>
+
+                        <!-- Satır İçi Stok Ayırma & Revizyon Çubuğu -->
+                        <DockPanel Grid.Row="1" Grid.ColumnSpan="9" Margin="0,10,0,0">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                <TextBlock Text="Ayırma Süresi:" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <ui:Button Command="{Binding SetReserveDaysCommand}" CommandParameter="2" Content="2 Gün" Height="28" Padding="8,0" Margin="0,0,4,0" Cursor="Hand"
+                                           AutomationProperties.Name="2 gün rezerve et">
+                                    <ui:Button.Style>
+                                        <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                            <Setter Property="Appearance" Value="Secondary"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsReserve2Days}" Value="True">
+                                                    <Setter Property="Appearance" Value="Primary"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
                                         </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
-
-                                <!-- Miktar (+/- Spinners) -->
-                                <DataGridTemplateColumn Header="Miktar" Width="110">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                                <ui:Button Icon="{ui:SymbolIcon Subtract12}"
-                                                           Command="{Binding DataContext.DecreaseLineQuantityCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                                           CommandParameter="{Binding}" Height="26" Width="26" Padding="0" Appearance="Secondary" Cursor="Hand"
-                                                           AutomationProperties.Name="Miktarı azalt" ToolTip="Miktarı azalt"/>
-                                                <TextBlock Text="{Binding Quantity}" FontWeight="Bold" Margin="8,0" VerticalAlignment="Center"/>
-                                                <ui:Button Icon="{ui:SymbolIcon Add12}"
-                                                           Command="{Binding DataContext.IncreaseLineQuantityCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                                           CommandParameter="{Binding}" Height="26" Width="26" Padding="0" Appearance="Secondary" Cursor="Hand"
-                                                           AutomationProperties.Name="Miktarı artır" ToolTip="Miktarı artır"/>
-                                            </StackPanel>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-
-                                <DataGridTextColumn Header="Birim" Binding="{Binding Unit}" Width="70" IsReadOnly="True"/>
-
-                                <!-- Birim Fiyat (Sağa Hizalı) -->
-                                <DataGridTextColumn Header="Birim Fiyat" Binding="{Binding UnitPrice, StringFormat='{}₺{0:N2}'}" Width="110">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                    </ui:Button.Style>
+                                </ui:Button>
+                                <ui:Button Command="{Binding SetReserveDaysCommand}" CommandParameter="3" Content="3 Gün" Height="28" Padding="8,0" Margin="0,0,4,0" Cursor="Hand"
+                                           AutomationProperties.Name="3 gün rezerve et">
+                                    <ui:Button.Style>
+                                        <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                            <Setter Property="Appearance" Value="Secondary"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsReserve3Days}" Value="True">
+                                                    <Setter Property="Appearance" Value="Primary"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
                                         </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
-
-                                <!-- İskonto % (Sağa Hizalı) -->
-                                <DataGridTextColumn Header="İskonto %" Binding="{Binding DiscountPercent, StringFormat='{}%{0:N0}'}" Width="80">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                    </ui:Button.Style>
+                                </ui:Button>
+                                <ui:Button Command="{Binding SetReserveDaysCommand}" CommandParameter="7" Content="7 Gün" Height="28" Padding="8,0" Margin="0,0,8,0" Cursor="Hand"
+                                           AutomationProperties.Name="7 gün rezerve et">
+                                    <ui:Button.Style>
+                                        <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                            <Setter Property="Appearance" Value="Secondary"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsReserve7Days}" Value="True">
+                                                    <Setter Property="Appearance" Value="Primary"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
                                         </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
+                                    </ui:Button.Style>
+                                </ui:Button>
 
-                                <!-- KDV % (Sağa Hizalı) -->
-                                <DataGridTextColumn Header="KDV %" Binding="{Binding TaxPercent, StringFormat='{}%{0:N0}'}" Width="75">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="HorizontalAlignment" Value="Right"/>
-                                        </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
+                                <ui:Button Command="{Binding ReserveStockCommand}" Icon="{ui:SymbolIcon LockClosed24}" Content="Stok Ayır"
+                                           Appearance="Primary" Height="30" Padding="12,0" Margin="0,0,6,0" Cursor="Hand"
+                                           AutomationProperties.Name="Teklif ürünlerini depoda ayır"/>
 
-                                <!-- Satır Toplamı (Sağa Hizalı) -->
-                                <DataGridTextColumn Header="Satır Toplamı" Binding="{Binding LineTotal, StringFormat='{}₺{0:N2}'}" Width="120" IsReadOnly="True" FontWeight="Bold">
-                                    <DataGridTextColumn.ElementStyle>
-                                        <Style TargetType="TextBlock">
-                                            <Setter Property="HorizontalAlignment" Value="Right"/>
-                                            <Setter Property="Foreground" Value="{DynamicResource ThemeTextPrimary}"/>
-                                        </Style>
-                                    </DataGridTextColumn.ElementStyle>
-                                </DataGridTextColumn>
+                                <ui:Button Command="{Binding DuplicateOrReviseCommand}" Icon="{ui:SymbolIcon Edit24}" Content="Kopyala / Revize"
+                                           Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                                           AutomationProperties.Name="Teklifi kopyala veya yeni revizyon oluştur"/>
 
-                                <!-- İŞLEMLER KOLONU (Sil) -->
-                                <DataGridTemplateColumn Header="İşlemler" Width="70">
-                                    <DataGridTemplateColumn.CellTemplate>
-                                        <DataTemplate>
-                                            <ui:Button Icon="{ui:SymbolIcon Delete24}"
-                                                       Command="{Binding DataContext.RemoveLineCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                                       CommandParameter="{Binding}"
-                                                       Appearance="Secondary" Height="28" Width="28" Padding="0" Foreground="{DynamicResource ThemeError}" ToolTip="Listeden Çıkar" Cursor="Hand"/>
-                                        </DataTemplate>
-                                    </DataGridTemplateColumn.CellTemplate>
-                                </DataGridTemplateColumn>
-                            </DataGrid.Columns>
-                        </DataGrid>
-
-                        <!-- Totals Summary -->
-                        <Border Grid.Row="2" Background="{DynamicResource SurfacePageBrush}" CornerRadius="10" Padding="16" Margin="0,16,0,0">
-                            <StackPanel HorizontalAlignment="Right" Width="300">
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock Text="Ara Toplam:" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                                    <TextBlock Text="{Binding SubTotal, StringFormat='{}₺{0:N2}'}" HorizontalAlignment="Right" FontWeight="SemiBold"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,0,0,6">
-                                    <TextBlock Text="İskonto Toplamı:" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                                    <TextBlock Text="{Binding TotalDiscount, StringFormat='{}-₺{0:N2}'}" HorizontalAlignment="Right" Foreground="{DynamicResource ThemeError}"/>
-                                </DockPanel>
-                                <DockPanel Margin="0,0,0,8">
-                                    <TextBlock Text="KDV Toplamı:" Foreground="{DynamicResource ThemeTextSecondary}"/>
-                                    <TextBlock Text="{Binding TotalTax, StringFormat='{}₺{0:N2}'}" HorizontalAlignment="Right" FontWeight="SemiBold"/>
-                                </DockPanel>
-                                <Separator Margin="0,0,0,8" Background="{DynamicResource ThemeDivider}"/>
-                                <DockPanel>
-                                    <TextBlock Text="GENEL TOPLAM:" FontWeight="Bold" FontSize="14" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                    <TextBlock Text="{Binding GrandTotal, StringFormat='{}₺{0:N2}'}" HorizontalAlignment="Right" FontWeight="Bold" FontSize="20" Foreground="{DynamicResource ThemePrimary}"/>
-                                </DockPanel>
+                                <ui:Button Command="{Binding CreateShortagePosCommand}" Icon="{ui:SymbolIcon Box24}" Content="Eksik Stok PO"
+                                           Appearance="Secondary" Height="30" Padding="10,0" Cursor="Hand"
+                                           ToolTip="Eksik stoklar için tedarikçiye göre taslak satın alma siparişi oluştur"
+                                           AutomationProperties.Name="Eksik stoktan taslak satın alma siparişi oluştur"/>
                             </StackPanel>
-                        </Border>
+
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Button Command="{Binding ToggleSidebarCommand}" Icon="{ui:SymbolIcon Add24}" Content="Ürün Ekle"
+                                           Appearance="Primary" Height="30" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                                           AutomationProperties.Name="Ürün arama ve ekleme panelini aç"/>
+
+                                <ui:TextBox Text="{Binding QuickBarcodeInput, UpdateSourceTrigger=PropertyChanged}"
+                                            PlaceholderText="Barkod / SKU + Enter" Width="175" Height="30" Margin="0,0,6,0"
+                                            Typography.NumeralAlignment="Tabular"
+                                            AutomationProperties.Name="Barkod veya SKU hızlı ekleme kutusu">
+                                    <ui:TextBox.InputBindings>
+                                        <KeyBinding Key="Return" Command="{Binding QuickAddByBarcodeCommand}"/>
+                                    </ui:TextBox.InputBindings>
+                                </ui:TextBox>
+
+                                <ui:Button Command="{Binding ToggleExcelPasteDrawerCommand}" Icon="{ui:SymbolIcon DocumentText24}" Content="Excel Yapıştır"
+                                           Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,8,0" Cursor="Hand"
+                                           AutomationProperties.Name="Excel veya panodan toplu ürün yapıştır"/>
+                            </StackPanel>
+                        </DockPanel>
                     </Grid>
                 </Border>
+
+                <!-- Eksik Stok PO / Excel Yapıştır Bilgilendirme Bandı -->
+                <StackPanel Grid.Row="1" VerticalAlignment="Top" Panel.ZIndex="5" Margin="0,0,0,0"/>
+
+                <!-- Ana Teklif Kalemleri Tablosu (3 Stok Sütunu: Rafta / Ayrılan / Satılabilir) -->
+                <Border Grid.Row="1" Style="{DynamicResource CardPanel}" Padding="10" Margin="0,0,0,10">
+                    <DataGrid ItemsSource="{Binding QuoteLines}" AutoGenerateColumns="False" CanUserAddRows="False"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              Background="Transparent" BorderThickness="0" RowHeight="40"
+                              AutomationProperties.Name="Teklif kalemleri tablosu">
+                        <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="Ürün / SKU" Width="2.4*" IsReadOnly="True">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel VerticalAlignment="Center" Margin="4,0">
+                                            <TextBlock Text="{Binding ProductName}" FontWeight="SemiBold" FontSize="12"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Text="{Binding ProductCode}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTextColumn Header="Rafta" Binding="{Binding PhysicalStock}" Width="68" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Header="Ayrılan" Binding="{Binding ReservedStock}" Width="68" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource BadgeWarningFgBrush}"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Header="Satılabilir" Binding="{Binding AvailableStock}" Width="78" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource BadgeSuccessFgBrush}"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTemplateColumn Header="Miktar" Width="110">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <ui:Button Content="-" Command="{Binding DataContext.DecreaseLineQuantityCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                       CommandParameter="{Binding}" Width="24" Height="24" Padding="0" Appearance="Secondary" Cursor="Hand"
+                                                       AutomationProperties.Name="Miktarı azalt"/>
+                                            <TextBox Text="{Binding Quantity, UpdateSourceTrigger=PropertyChanged}" Width="38" Height="24"
+                                                     HorizontalContentAlignment="Center" VerticalContentAlignment="Center" Margin="4,0"
+                                                     Typography.NumeralAlignment="Tabular"/>
+                                            <ui:Button Content="+" Command="{Binding DataContext.IncreaseLineQuantityCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                       CommandParameter="{Binding}" Width="24" Height="24" Padding="0" Appearance="Secondary" Cursor="Hand"
+                                                       AutomationProperties.Name="Miktarı artır"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+
+                            <DataGridTextColumn Header="Birim Fiyat (₺)" Binding="{Binding UnitPrice, StringFormat='{}{0:N2}', UpdateSourceTrigger=LostFocus}" Width="110">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Header="İsk %" Binding="{Binding DiscountPercent, StringFormat='{}{0:N1}', UpdateSourceTrigger=LostFocus}" Width="66">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Header="KDV %" Binding="{Binding TaxPercent, StringFormat='{}{0:N0}'}" Width="58" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTextColumn Header="Toplam (₺)" Binding="{Binding LineTotal, StringFormat='{}{0:N2}'}" Width="110" IsReadOnly="True">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource AccentPrimaryBrush}"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+
+                            <DataGridTemplateColumn Header="" Width="42">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <ui:Button Icon="{ui:SymbolIcon Delete24}"
+                                                   Command="{Binding DataContext.RemoveLineCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                   CommandParameter="{Binding}" Appearance="Secondary" Width="28" Height="28" Padding="0" Cursor="Hand"
+                                                   AutomationProperties.Name="Satırı sil"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+
+                <!-- Alt Özet & Şartlar Şeridi -->
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="320"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{DynamicResource CardPanel}" Padding="10">
+                        <StackPanel>
+                            <TextBlock Text="Teklif Şartları ve Notlar" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                            <TextBox Text="{Binding TermsAndConditions, UpdateSourceTrigger=PropertyChanged}"
+                                     AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                     Height="68" Background="{DynamicResource SurfaceSubtleBrush}"
+                                     Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                     Padding="8,6" AutomationProperties.Name="Teklif şartları ve notlar"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Style="{DynamicResource CardPanel}" Padding="12,10">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,3">
+                                <TextBlock Text="Ara Toplam" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{Binding SubTotal, StringFormat='{}₺{0:N2}'}" HorizontalAlignment="Right" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,3">
+                                <TextBlock Text="İskonto" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{Binding TotalDiscount, StringFormat='{}₺{0:N2}'}" HorizontalAlignment="Right" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                            </DockPanel>
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock Text="KDV Toplam" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{Binding TotalTax, StringFormat='{}₺{0:N2}'}" HorizontalAlignment="Right" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                            </DockPanel>
+                            <Separator Margin="0,0,0,6" Background="{DynamicResource BorderSubtleBrush}"/>
+                            <DockPanel>
+                                <TextBlock Text="GENEL TOPLAM" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{Binding GrandTotal, StringFormat='{}₺{0:N2}'}" HorizontalAlignment="Right" FontWeight="Bold" FontSize="18"
+                                           Foreground="{DynamicResource AccentPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- ROW 2: TAB 1 — KAYITLI TEKLİFLER & AYRILAN ÜRÜNLER -->
+            <Grid Grid.Row="2" Visibility="{Binding IsSavedListTabActive, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Filtre Çipleri & Arama -->
+                <Border Grid.Row="0" Style="{DynamicResource CardPanel}" Padding="12,8" Margin="0,0,0,10">
+                    <DockPanel>
+                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                            <ui:Button Command="{Binding SetSavedFilterCommand}" CommandParameter="All" Content="Tümü" Height="30" Padding="10,0" Margin="0,0,4,0" Cursor="Hand"
+                                       AutomationProperties.Name="Tüm teklifleri göster">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Secondary"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFilterAll}" Value="True">
+                                                <Setter Property="Appearance" Value="Primary"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                            <ui:Button Command="{Binding SetSavedFilterCommand}" CommandParameter="Draft" Content="Taslak" Height="30" Padding="10,0" Margin="0,0,4,0" Cursor="Hand"
+                                       AutomationProperties.Name="Taslak teklifleri filtrele">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Secondary"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFilterDraft}" Value="True">
+                                                <Setter Property="Appearance" Value="Primary"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                            <ui:Button Command="{Binding SetSavedFilterCommand}" CommandParameter="Reserved" Content="Ayrılanlar" Height="30" Padding="10,0" Margin="0,0,4,0" Cursor="Hand"
+                                       AutomationProperties.Name="Stok ayrılan teklifleri filtrele">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Secondary"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFilterReserved}" Value="True">
+                                                <Setter Property="Appearance" Value="Primary"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                            <ui:Button Command="{Binding SetSavedFilterCommand}" CommandParameter="Custody" Content="Emanetler" Height="30" Padding="10,0" Margin="0,0,8,0" Cursor="Hand"
+                                       AutomationProperties.Name="Mağazada emanet bekleyenleri filtrele">
+                                <ui:Button.Style>
+                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                        <Setter Property="Appearance" Value="Secondary"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsFilterCustody}" Value="True">
+                                                <Setter Property="Appearance" Value="Primary"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:Button.Style>
+                            </ui:Button>
+                            <ui:Button Command="{Binding LoadSavedQuotesCommand}" Icon="{ui:SymbolIcon ArrowSync24}" Content="Yenile"
+                                       Appearance="Secondary" Height="30" Padding="10,0" Cursor="Hand"
+                                       AutomationProperties.Name="Teklif listesini yenile"/>
+                        </StackPanel>
+
+                        <ui:TextBox Text="{Binding SavedQuoteSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                    Icon="{ui:SymbolIcon Search24}" PlaceholderText="Teklif No, Müşteri Adı veya Telefon ara..."
+                                    Width="320" Height="32" HorizontalAlignment="Left"
+                                    AutomationProperties.Name="Kayıtlı teklif arama kutusu"/>
+                    </DockPanel>
+                </Border>
+
+                <!-- Kayıtlı Teklifler Tablosu -->
+                <Border Grid.Row="1" Style="{DynamicResource CardPanel}" Padding="10" Margin="0,0,0,10">
+                    <DataGrid ItemsSource="{Binding SavedQuotes}" AutoGenerateColumns="False" IsReadOnly="True"
+                              HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              Background="Transparent" BorderThickness="0" RowHeight="42"
+                              AutomationProperties.Name="Kayıtlı teklifler tablosu">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Teklif No" Binding="{Binding QuoteNumber}" Width="125">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="FontWeight" Value="SemiBold"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Müşteri" Binding="{Binding CustomerName}" Width="1.6*"/>
+                            <DataGridTextColumn Header="Depo" Binding="{Binding WarehouseName}" Width="115"/>
+                            <DataGridTextColumn Header="Durum" Binding="{Binding StatusDisplay}" Width="90"/>
+                            <DataGridTemplateColumn Header="Stok / Teslimat" Width="155">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <Border CornerRadius="5" Padding="8,2" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsReserved}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource BadgeWarningBgBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsReservationExpired}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource BadgeErrorBgBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding FulfillmentDisplay}" FontSize="11" FontWeight="SemiBold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsReserved}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource BadgeWarningFgBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsReservationExpired}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource BadgeErrorFgBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTextColumn Header="Rezerve Bitiş" Binding="{Binding ReservationExpiresDisplay}" Width="125">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Kalem" Binding="{Binding LineCount}" Width="55">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Genel Toplam" Binding="{Binding GrandTotal, StringFormat='{}₺{0:N2}'}" Width="115">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Margin" Value="0,0,8,0"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTemplateColumn Header="İşlem" Width="175">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ui:Button Command="{Binding DataContext.LoadQuoteCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                       CommandParameter="{Binding}" Content="Aç" Appearance="Primary"
+                                                       Height="26" Padding="10,0" Margin="0,0,4,0" Cursor="Hand"
+                                                       AutomationProperties.Name="Teklifi editörde aç"/>
+                                            <ui:Button Command="{Binding DataContext.ReleaseSavedQuoteReservationCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                       CommandParameter="{Binding}" Content="Boşa Çıkar" Appearance="Secondary"
+                                                       Height="26" Padding="8,0" Cursor="Hand"
+                                                       Visibility="{Binding IsReserved, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                       AutomationProperties.Name="Teklif rezervasyonunu boşa çıkar"/>
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+
+                <!-- Sayfalama Çubuğu -->
+                <DockPanel Grid.Row="2">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                        <ui:Button Command="{Binding PreviousSavedQuotesPageCommand}" Content="Önceki" Appearance="Secondary"
+                                   Height="30" Padding="12,0" Margin="0,0,8,0" Cursor="Hand"
+                                   AutomationProperties.Name="Önceki sayfa"/>
+                        <TextBlock Text="{Binding SavedQuotesPageInfo}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                        <ui:Button Command="{Binding NextSavedQuotesPageCommand}" Content="Sonraki" Appearance="Secondary"
+                                   Height="30" Padding="12,0" Cursor="Hand"
+                                   AutomationProperties.Name="Sonraki sayfa"/>
+                    </StackPanel>
+                    <TextBlock Text="Ayrılan ürünler mağazada rafta durur; başka müşteriye satışı sistem tarafından engellenir."
+                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                </DockPanel>
             </Grid>
         </Grid>
 
-        <!-- Product Search Drawer (Sidebar Popup when IsSidebarOpen = true) -->
+        <!-- ÜRÜN ARAMA & EKLEME ÇEKMECESİ (0 Ham Emoji, 3 Stok Sütunu) -->
         <Grid Visibility="{Binding IsSidebarOpen, Converter={StaticResource BooleanToVisibilityConverter}}" Panel.ZIndex="100">
-            <!-- Dim Backdrop -->
             <Border Background="{DynamicResource SurfaceOverlayBrush}">
                 <Border.InputBindings>
                     <MouseBinding MouseAction="LeftClick" Command="{Binding ToggleSidebarCommand}"/>
                 </Border.InputBindings>
             </Border>
 
-            <!-- Right Drawer Container -->
-            <Border HorizontalAlignment="Right" Width="420" 
-                    Background="{DynamicResource SurfacePageBrush}" 
-                    BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1,0,0,0"
-                    Padding="24">
+            <Border HorizontalAlignment="Right" Width="440"
+                    Background="{DynamicResource SurfacePageBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1,0,0,0"
+                    Padding="18">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -293,22 +755,26 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <DockPanel Grid.Row="0" Margin="0,0,0,20">
-                        <TextBlock Text="📦 Malzeme &amp; Hizmet Ekle" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource ThemeTextPrimary}" VerticalAlignment="Center"/>
-                        <ui:Button Icon="{ui:SymbolIcon Dismiss24}" Command="{Binding ToggleSidebarCommand}" Appearance="Secondary" HorizontalAlignment="Right" Width="32" Height="32" Padding="0" Cursor="Hand"
+                    <DockPanel Grid.Row="0" Margin="0,0,0,14">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="Box24" FontSize="18" Margin="0,0,8,0" Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                            <TextBlock Text="Malzeme &amp; Ürün Ekle" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <ui:Button Icon="{ui:SymbolIcon Dismiss24}" Command="{Binding ToggleSidebarCommand}" Appearance="Secondary"
+                                   HorizontalAlignment="Right" Width="32" Height="32" Padding="0" Cursor="Hand"
                                    AutomationProperties.Name="Malzeme panelini kapat" ToolTip="Malzeme panelini kapat"/>
                     </DockPanel>
 
-                    <!-- Search Input -->
-                    <StackPanel Grid.Row="1" Margin="0,0,0,16">
-                        <Label Content="Ürün Adı veya SKU Ara" Style="{StaticResource ModernLabel}"/>
-                        <ui:TextBox Text="{Binding SearchTerm, UpdateSourceTrigger=PropertyChanged}" Icon="{ui:SymbolIcon Search24}" Height="38"/>
+                    <StackPanel Grid.Row="1" Margin="0,0,0,12">
+                        <TextBlock Text="Barkod, SKU veya Ürün Adı Ara" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                        <ui:TextBox Text="{Binding SearchTerm, UpdateSourceTrigger=PropertyChanged}"
+                                    Icon="{ui:SymbolIcon Search24}" PlaceholderText="En az 2 karakter girin..." Height="36"
+                                    AutomationProperties.Name="Ürün arama kutusu"/>
                     </StackPanel>
 
-                    <!-- Search Results List with Rich Product Cards (Dinamik Yükseklik) -->
-                    <Border Grid.Row="2" Style="{DynamicResource CardPanel}" Padding="6" Margin="0,0,0,16">
-                        <ListBox ItemsSource="{Binding SearchResults}" SelectedItem="{Binding SelectedProduct}" 
-                                 MinHeight="220" Background="Transparent" BorderThickness="0"
+                    <Border Grid.Row="2" Style="{DynamicResource CardPanel}" Padding="6" Margin="0,0,0,12">
+                        <ListBox ItemsSource="{Binding SearchResults}" SelectedItem="{Binding SelectedProduct}"
+                                 MinHeight="200" Background="Transparent" BorderThickness="0"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  ScrollViewer.VerticalScrollBarVisibility="Auto">
                             <ListBox.ItemContainerStyle>
@@ -328,8 +794,8 @@
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Border Background="{DynamicResource SurfacePageBrush}" CornerRadius="8" Padding="10"
-                                            BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1">
+                                    <Border Background="{DynamicResource SurfaceCardBrush}" CornerRadius="8" Padding="10"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto"/>
@@ -337,29 +803,37 @@
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
 
-                                            <!-- Image Thumbnail -->
-                                            <Border Grid.Column="0" Width="36" Height="36" CornerRadius="6"
-                                                    Background="{DynamicResource ThemeSidebarHover}" Margin="0,0,10,0" VerticalAlignment="Center" ClipToBounds="True">
+                                            <Border Grid.Column="0" Width="34" Height="34" CornerRadius="6"
+                                                    Background="{DynamicResource SurfaceSubtleBrush}" Margin="0,0,10,0" VerticalAlignment="Center" ClipToBounds="True">
                                                 <Grid>
-                                                    <ui:SymbolIcon Symbol="Box24" FontSize="18" Opacity="0.3" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                                    <Image Stretch="Uniform" MaxWidth="34" MaxHeight="34" HorizontalAlignment="Center" VerticalAlignment="Center" ClipToBounds="True" Source="{Binding ImagePath, Converter={StaticResource ImagePathConverter}}"/>
+                                                    <ui:SymbolIcon Symbol="Box24" FontSize="16" Opacity="0.35" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                    <Image Stretch="Uniform" MaxWidth="32" MaxHeight="32" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           ClipToBounds="True" Source="{Binding ImagePath, Converter={StaticResource ImagePathConverter}}"/>
                                                 </Grid>
                                             </Border>
 
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding ProductName}" FontWeight="Bold" FontSize="13" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource ThemeTextPrimary}"/>
-                                                <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
-                                                    <TextBlock Text="{Binding SKU, StringFormat='SKU: {0}'}" FontSize="10" Foreground="{DynamicResource ThemeTextSecondary}" Margin="0,0,12,0"/>
-                                                    <TextBlock Text="{Binding TotalStockQuantity, StringFormat='Stok: {0}'}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource ThemeSuccess}"/>
+                                                <TextBlock Text="{Binding ProductName}" FontWeight="Bold" FontSize="12" TextTrimming="CharacterEllipsis"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="{Binding Sku, StringFormat='SKU: {0}'}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                <StackPanel Orientation="Horizontal" Margin="0,3,0,0">
+                                                    <TextBlock Text="{Binding PhysicalStock, StringFormat='Rafta: {0}'}" FontSize="10"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,8,0" Typography.NumeralAlignment="Tabular"/>
+                                                    <TextBlock Text="{Binding ReservedOrCustodyStock, StringFormat='Ayrılan: {0}'}" FontSize="10"
+                                                               Foreground="{DynamicResource BadgeWarningFgBrush}" Margin="0,0,8,0" Typography.NumeralAlignment="Tabular"/>
+                                                    <TextBlock Text="{Binding AvailableStock, StringFormat='Satılabilir: {0}'}" FontSize="10" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource BadgeSuccessFgBrush}" Typography.NumeralAlignment="Tabular"/>
                                                 </StackPanel>
                                             </StackPanel>
-                                            
+
                                             <StackPanel Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
-                                                <TextBlock Text="{Binding SalePrice, StringFormat='₺{0:N2}'}" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource ThemePrimary}"/>
+                                                <TextBlock Text="{Binding SalePrice, StringFormat='{}₺{0:N2}'}" FontWeight="Bold" FontSize="12"
+                                                           Foreground="{DynamicResource AccentPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
                                                 <ui:Button Command="{Binding DataContext.AddProductDirectCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
                                                            CommandParameter="{Binding}"
                                                            Icon="{ui:SymbolIcon Add12}" Content="Ekle"
-                                                           Appearance="Primary" Height="26" Padding="8,0" Margin="0,4,0,0" HorizontalAlignment="Right" Cursor="Hand"/>
+                                                           Appearance="Primary" Height="26" Padding="8,0" Margin="0,4,0,0" HorizontalAlignment="Right" Cursor="Hand"
+                                                           AutomationProperties.Name="Ürünü teklife ekle"/>
                                             </StackPanel>
                                         </Grid>
                                     </Border>
@@ -368,27 +842,106 @@
                         </ListBox>
                     </Border>
 
-                    <!-- Quantity & Add Action -->
                     <StackPanel Grid.Row="3">
-                        <Grid Margin="0,0,0,16">
+                        <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="12"/>
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <Label Content="Miktar" Style="{StaticResource ModernLabel}"/>
-                                <ui:TextBox Text="{Binding NewQuantity, UpdateSourceTrigger=PropertyChanged}" Height="38"/>
+                                <TextBlock Text="Miktar" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <ui:TextBox Text="{Binding NewQuantity, UpdateSourceTrigger=PropertyChanged}" Height="34" Typography.NumeralAlignment="Tabular"
+                                            AutomationProperties.Name="Eklenecek miktar"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
-                                <Label Content="İskonto %" Style="{StaticResource ModernLabel}"/>
-                                <ui:TextBox Text="{Binding NewDiscount, UpdateSourceTrigger=PropertyChanged}" Height="38"/>
+                                <TextBlock Text="İskonto %" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <ui:TextBox Text="{Binding NewDiscount, UpdateSourceTrigger=PropertyChanged}" Height="34" Typography.NumeralAlignment="Tabular"
+                                            AutomationProperties.Name="Eklenecek iskonto yüzdesi"/>
                             </StackPanel>
                         </Grid>
 
-                        <ui:Button Command="{Binding AddProductCommand}" 
+                        <ui:Button Command="{Binding AddProductCommand}"
                                    Icon="{ui:SymbolIcon Add24}" Content="Seçili Ürünü Ekle"
-                                   Appearance="Primary" Height="40" FontWeight="Bold" HorizontalAlignment="Stretch" Cursor="Hand"/>
+                                   Appearance="Primary" Height="38" FontWeight="Bold" HorizontalAlignment="Stretch" Cursor="Hand"
+                                   AutomationProperties.Name="Seçili ürünü teklife ekle"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- EXCEL / PANODAN TOPLU YAPIŞTIRMA ÇEKMECESİ (0 ShowDialog) -->
+        <Grid Visibility="{Binding IsExcelPasteDrawerOpen, Converter={StaticResource BooleanToVisibilityConverter}}" Panel.ZIndex="110">
+            <Border Background="{DynamicResource SurfaceOverlayBrush}">
+                <Border.InputBindings>
+                    <MouseBinding MouseAction="LeftClick" Command="{Binding ToggleExcelPasteDrawerCommand}"/>
+                </Border.InputBindings>
+            </Border>
+            <Border HorizontalAlignment="Right" Width="440" Background="{DynamicResource SurfacePageBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1,0,0,0" Padding="18">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                        <TextBlock Text="Excel / Panodan Toplu Ürün Ekle" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                        <ui:Button Icon="{ui:SymbolIcon Dismiss24}" Command="{Binding ToggleExcelPasteDrawerCommand}" Appearance="Secondary"
+                                   HorizontalAlignment="Right" Width="30" Height="30" Padding="0" Cursor="Hand"
+                                   AutomationProperties.Name="Excel yapıştırma panelini kapat"/>
+                    </DockPanel>
+                    <TextBlock Grid.Row="1" Text="Her satıra 'Barkod/SKU [TAB veya ;] Adet' yapıştırın veya kutuyu boş bırakıp doğrudan panodan aktarın."
+                               FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" Margin="0,0,0,10"/>
+                    <TextBox Grid.Row="2" Text="{Binding ExcelClipboardText, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True" AcceptsTab="True" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"
+                             Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource BorderDefaultBrush}" Padding="8" FontFamily="Consolas" FontSize="12"
+                             AutomationProperties.Name="Excel toplu yapıştırma metin alanı"/>
+                    <TextBlock Grid.Row="3" Text="{Binding ExcelPasteUnmatchedSummary}" FontSize="11" Foreground="{DynamicResource BadgeWarningFgBrush}"
+                               TextWrapping="Wrap" Margin="0,8,0,8"/>
+                    <ui:Button Grid.Row="4" Command="{Binding ImportFromExcelClipboardCommand}" Icon="{ui:SymbolIcon Add24}"
+                               Content="Panodan / Metinden Ekle" Appearance="Primary" Height="38" HorizontalAlignment="Stretch" Cursor="Hand"
+                               AutomationProperties.Name="Yapıştırılan ürünleri teklife aktar"/>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ONAYLI WHATSAPP MESAJ TASLAĞI ÇEKMECESİ (0 ShowDialog, Otomatik Göndermez) -->
+        <Grid Visibility="{Binding IsWhatsAppDraftOpen, Converter={StaticResource BooleanToVisibilityConverter}}" Panel.ZIndex="120">
+            <Border Background="{DynamicResource SurfaceOverlayBrush}">
+                <Border.InputBindings>
+                    <MouseBinding MouseAction="LeftClick" Command="{Binding CloseWhatsAppDraftCommand}"/>
+                </Border.InputBindings>
+            </Border>
+            <Border HorizontalAlignment="Right" Width="420" Background="{DynamicResource SurfacePageBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1,0,0,0" Padding="18">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                        <TextBlock Text="WhatsApp Mesaj Taslağı (Onaylı)" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                        <ui:Button Icon="{ui:SymbolIcon Dismiss24}" Command="{Binding CloseWhatsAppDraftCommand}" Appearance="Secondary"
+                                   HorizontalAlignment="Right" Width="30" Height="30" Padding="0" Cursor="Hand"
+                                   AutomationProperties.Name="WhatsApp taslağını kapat"/>
+                    </DockPanel>
+                    <TextBox Grid.Row="1" Text="{Binding WhatsAppDraftText, UpdateSourceTrigger=PropertyChanged}"
+                             AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             Background="{DynamicResource SurfaceSubtleBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource BorderDefaultBrush}" Padding="10" FontSize="12" Margin="0,0,0,12"
+                             AutomationProperties.Name="WhatsApp mesaj taslağı metni"/>
+                    <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                        <ui:Button Command="{Binding CopyWhatsAppDraftCommand}" Content="Panoya Kopyala" Appearance="Secondary"
+                                   Height="34" Padding="12,0" Margin="0,0,8,0" Cursor="Hand"
+                                   AutomationProperties.Name="WhatsApp taslağını panoya kopyala"/>
+                        <ui:Button Command="{Binding OpenWhatsAppUrlCommand}" Icon="{ui:SymbolIcon Send24}" Content="WhatsApp'ta Aç"
+                                   Appearance="Primary" Height="34" Padding="12,0" Cursor="Hand"
+                                   AutomationProperties.Name="Onaylı taslağı WhatsApp ile aç"/>
                     </StackPanel>
                 </Grid>
             </Border>

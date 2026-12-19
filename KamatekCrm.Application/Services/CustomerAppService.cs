@@ -14,10 +14,12 @@ namespace KamatekCrm.ApplicationCore.Services
     public class CustomerAppService : ICustomerAppService
     {
         private readonly IUnitOfWork _unitOfWork;
+        private readonly ICustomerCodeGenerator? _codeGenerator;
 
-        public CustomerAppService(IUnitOfWork unitOfWork)
+        public CustomerAppService(IUnitOfWork unitOfWork, ICustomerCodeGenerator? codeGenerator = null)
         {
             _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
+            _codeGenerator = codeGenerator;
         }
 
         public async Task<Result<List<CustomerListItemDto>>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -50,7 +52,9 @@ namespace KamatekCrm.ApplicationCore.Services
                 if (customer is null || customer.IsDeleted)
                     return Result.Failure<CustomerDetailDto>($"Müşteri bulunamadı (ID: {id})");
 
-                return Result.Success(customer.ToDetailDto());
+                var detail = customer.ToDetailDto();
+                detail.RowVersion = await _unitOfWork.GetCustomerRowVersionAsync(id, cancellationToken);
+                return Result.Success(detail);
             }
             catch (Exception ex)
             {
@@ -86,25 +90,100 @@ namespace KamatekCrm.ApplicationCore.Services
             }
         }
 
+        public async Task<Result<CustomerDuplicateDto?>> FindDuplicateAsync(
+            int? excludeCustomerId,
+            string? phone,
+            string? tcKimlikNo,
+            string? taxNumber,
+            string? email,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var found = await _unitOfWork.FindDuplicateCustomerAsync(
+                    excludeCustomerId,
+                    phone,
+                    tcKimlikNo,
+                    taxNumber,
+                    email,
+                    cancellationToken);
+
+                if (found is null)
+                    return Result.Success<CustomerDuplicateDto?>(null);
+
+                return Result.Success<CustomerDuplicateDto?>(new CustomerDuplicateDto
+                {
+                    Id = found.Value.Id,
+                    CustomerCode = found.Value.CustomerCode,
+                    FullName = found.Value.FullName,
+                    PhoneNumber = found.Value.PhoneNumber,
+                    MatchReason = found.Value.MatchReason
+                });
+            }
+            catch (Exception ex)
+            {
+                return Result.Failure<CustomerDuplicateDto?>($"Mükerrer kontrolü sırasında hata oluştu: {ex.Message}");
+            }
+        }
+
         public async Task<Result<int>> CreateAsync(CustomerCreateUpdateDto dto, CancellationToken cancellationToken = default)
         {
             try
             {
-                // İş kuralı: Müşteri kodu benzersiz olmalı
-                var existing = await _unitOfWork.Repository<Customer>()
-                    .FindAsync(c => c.CustomerCode == dto.CustomerCode && !c.IsDeleted, cancellationToken);
+                var dupResult = await FindDuplicateAsync(
+                    null,
+                    dto.PhoneNumber,
+                    dto.TcKimlikNo,
+                    dto.TaxNumber,
+                    dto.Email,
+                    cancellationToken);
+                if (dupResult.IsFailure)
+                    return Result.Failure<int>(dupResult.Error);
+                if (dupResult.Value is not null)
+                    return Result.Failure<int>($"Bu müşteri zaten sistemde kayıtlıdır ({dupResult.Value.MatchReason}): {dupResult.Value.FullName} ({dupResult.Value.CustomerCode}).");
 
-                if (existing.Any())
-                    return Result.Failure<int>($"'{dto.CustomerCode}' müşteri kodu zaten kullanımda.");
+                if (string.IsNullOrWhiteSpace(dto.CustomerCode))
+                {
+                    dto.CustomerCode = _codeGenerator != null
+                        ? await _codeGenerator.GenerateNextCodeAsync(cancellationToken)
+                        : $"MŞ-{DateTime.UtcNow.Year}-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+                }
+                else
+                {
+                    var existing = await _unitOfWork.Repository<Customer>()
+                        .FindAsync(c => c.CustomerCode == dto.CustomerCode && !c.IsDeleted, cancellationToken);
+                    if (existing.Any())
+                        return Result.Failure<int>($"'{dto.CustomerCode}' müşteri kodu zaten kullanımda.");
+                }
 
-                var entity = new Customer();
-                dto.ApplyToEntity(entity);
-                entity.CreatedDate = DateTime.UtcNow;
+                return await _unitOfWork.ExecuteInTransactionAsync(async () =>
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    var actor = string.IsNullOrWhiteSpace(dto.PerformedBy) ? "Sistem" : dto.PerformedBy.Trim();
 
-                await _unitOfWork.Repository<Customer>().AddAsync(entity, cancellationToken);
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                    var entity = new Customer();
+                    dto.ApplyToEntity(entity);
+                    entity.CreatedDate = nowUtc;
+                    entity.CreatedBy = actor;
 
-                return Result.Success(entity.Id);
+                    await _unitOfWork.Repository<Customer>().AddAsync(entity, cancellationToken);
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                    var activity = new CustomerActivity
+                    {
+                        CustomerId = entity.Id,
+                        Type = ActivityType.Created,
+                        Description = $"Yeni müşteri kartı oluşturuldu: {entity.FullName} ({entity.CustomerCode})",
+                        RelatedId = entity.Id,
+                        RelatedType = "Customer",
+                        CreatedDate = nowUtc,
+                        CreatedBy = actor
+                    };
+                    await _unitOfWork.Repository<CustomerActivity>().AddAsync(activity, cancellationToken);
+                    await _unitOfWork.SaveChangesAsync(cancellationToken);
+
+                    return Result.Success(entity.Id);
+                }, cancellationToken);
             }
             catch (Exception ex)
             {
@@ -112,37 +191,70 @@ namespace KamatekCrm.ApplicationCore.Services
             }
         }
 
-        public async Task<Result> UpdateAsync(CustomerCreateUpdateDto dto, CancellationToken cancellationToken = default)
+        public async Task<Result<uint>> UpdateAsync(CustomerCreateUpdateDto dto, CancellationToken cancellationToken = default)
         {
             try
             {
+                var dupResult = await FindDuplicateAsync(
+                    dto.Id,
+                    dto.PhoneNumber,
+                    dto.TcKimlikNo,
+                    dto.TaxNumber,
+                    dto.Email,
+                    cancellationToken);
+                if (dupResult.IsFailure)
+                    return Result.Failure<uint>(dupResult.Error);
+                if (dupResult.Value is not null)
+                    return Result.Failure<uint>($"Bu {dupResult.Value.MatchReason} bilgisi başka bir müşteride ({dupResult.Value.FullName} - {dupResult.Value.CustomerCode}) kayıtlıdır!");
+
                 var entity = await _unitOfWork.Repository<Customer>()
                     .GetByIdAsync(dto.Id, cancellationToken);
 
                 if (entity is null || entity.IsDeleted)
-                    return Result.Failure($"Güncellenecek müşteri bulunamadı (ID: {dto.Id})");
+                    return Result.Failure<uint>($"Güncellenecek müşteri bulunamadı (ID: {dto.Id})");
 
                 // İş kuralı: Müşteri kodu değiştiyse benzersizliğini kontrol et
-                if (entity.CustomerCode != dto.CustomerCode)
+                if (!string.IsNullOrWhiteSpace(dto.CustomerCode) && entity.CustomerCode != dto.CustomerCode)
                 {
                     var codeConflict = await _unitOfWork.Repository<Customer>()
                         .FindAsync(c => c.CustomerCode == dto.CustomerCode && c.Id != dto.Id && !c.IsDeleted, cancellationToken);
 
                     if (codeConflict.Any())
-                        return Result.Failure($"'{dto.CustomerCode}' müşteri kodu başka bir müşteri tarafından kullanılıyor.");
+                        return Result.Failure<uint>($"'{dto.CustomerCode}' müşteri kodu başka bir müşteri tarafından kullanılıyor.");
+                }
+                else if (string.IsNullOrWhiteSpace(dto.CustomerCode))
+                {
+                    dto.CustomerCode = entity.CustomerCode;
                 }
 
                 dto.ApplyToEntity(entity);
                 entity.ModifiedDate = DateTime.UtcNow;
+                if (!string.IsNullOrWhiteSpace(dto.PerformedBy))
+                    entity.ModifiedBy = dto.PerformedBy.Trim();
+
+                if (dto.ExpectedRowVersion > 0)
+                {
+                    _unitOfWork.SetOriginalConcurrencyToken(entity, dto.ExpectedRowVersion);
+                }
 
                 _unitOfWork.Repository<Customer>().Update(entity);
-                await _unitOfWork.SaveChangesAsync(cancellationToken);
+                var (_, conflict) = await _unitOfWork.TrySaveChangesAsync(cancellationToken);
+                if (conflict)
+                {
+                    return Result.Failure<uint>("Bu müşteri başka bir oturumda güncellendi. Değişiklikleriniz korundu; güncel veriyi yenileyip tekrar deneyin.");
+                }
 
-                return Result.Success();
+                var refreshedRowVersion = await _unitOfWork.GetCustomerRowVersionAsync(entity.Id, cancellationToken);
+                if (refreshedRowVersion == 0)
+                {
+                    refreshedRowVersion = _unitOfWork.GetCurrentConcurrencyToken(entity);
+                }
+
+                return Result.Success(refreshedRowVersion);
             }
             catch (Exception ex)
             {
-                return Result.Failure($"Müşteri güncellenirken hata oluştu: {ex.Message}");
+                return Result.Failure<uint>($"Müşteri güncellenirken hata oluştu: {ex.Message}");
             }
         }
 

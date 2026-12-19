@@ -82,7 +82,7 @@ public sealed class StandardQuoteServiceTests
     {
         await using var fixture = await StandardQuoteFixture.CreateAsync();
         var unsupported = fixture.CommandFor(
-            Guid.NewGuid(), fixture.ProductId, 1, 100m, 0m, QuoteStatus.Draft) with { Currency = "USD" };
+            Guid.NewGuid(), fixture.ProductId, 1, 100m, 0m, QuoteStatus.Draft) with { Currency = "GBP" };
         var line = unsupported.Lines[0] with { };
         var duplicate = unsupported with
         {
@@ -97,6 +97,103 @@ public sealed class StandardQuoteServiceTests
         (await verify.Quotes.CountAsync()).Should().Be(0);
         (await verify.QuoteLines.CountAsync()).Should().Be(0);
         (await verify.ActivityLogs.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public void PricingPolicy_CalculateForTargetGrandTotal_AdjustsDiscountToHitTarget()
+    {
+        var result = StandardQuotePricingPolicy.CalculateForTargetGrandTotal(
+            [(1, 2, 100m, 40m, 20m), (2, 1, 50m, 10m, 20m)],
+            250m);
+
+        result.IsSuccess.Should().BeTrue(result.Error);
+        result.Value!.CalculatedGrandTotal.Should().Be(250m);
+        result.Value.GlobalDiscountPercent.Should().BeGreaterThan(0m);
+    }
+
+    [Fact]
+    public void BulkQuotePasteParser_ParsesTabSemicolonAndMergesDuplicatesSkippingHeaders()
+    {
+        var raw = "SKU\tAdet\r\nSTD-CAM\t2\r\n869000000088;3\r\nstd-cam,1\r\n";
+        var parsed = BulkQuotePasteParser.Parse(raw);
+
+        parsed.SkippedLineCount.Should().Be(1);
+        parsed.Entries.Should().HaveCount(2);
+        parsed.Entries[0].Code.Should().Be("STD-CAM");
+        parsed.Entries[0].Quantity.Should().Be(3);
+        parsed.Entries[1].Code.Should().Be("869000000088");
+        parsed.Entries[1].Quantity.Should().Be(3);
+    }
+
+    [Fact]
+    public async Task ConvertQuoteToSaleAsync_CustodyAndPartialDelivery_UpdatesStockAndStatusAtomically()
+    {
+        await using var fixture = await StandardQuoteFixture.CreateAsync();
+        int warehouseId;
+        await using (var seed = fixture.CreateContext())
+        {
+            var warehouse = new Warehouse { Name = "Merkez Depo", Type = WarehouseType.MainWarehouse, IsActive = true };
+            seed.Warehouses.Add(warehouse);
+            await seed.SaveChangesAsync();
+            warehouseId = warehouse.Id;
+            seed.Inventories.Add(new Inventory { WarehouseId = warehouseId, ProductId = fixture.ProductId, Quantity = 10 });
+            await seed.SaveChangesAsync();
+        }
+
+        var saved = await fixture.Command.SaveAsync(fixture.CommandFor(
+            Guid.NewGuid(), fixture.ProductId, 4, 100m, 0m, QuoteStatus.Sent));
+        saved.IsSuccess.Should().BeTrue(saved.Error);
+
+        var converted = await fixture.Command.ConvertQuoteToSaleAsync(new ConvertStandardQuoteToSaleCommand(
+            Guid.NewGuid(),
+            saved.Value!.QuoteId,
+            warehouseId,
+            [new StandardQuotePaymentInput(PaymentMethod.Cash, saved.Value.Pricing.GrandTotal)],
+            HoldInStoreAsCustody: true));
+
+        converted.IsSuccess.Should().BeTrue(converted.Error);
+        converted.Value!.FulfillmentStatus.Should().Be(QuoteFulfillmentStatus.SoldPendingPickup);
+        converted.Value.CustodyRemainingQuantity.Should().Be(4);
+
+        var secondAttempt = await fixture.Command.ConvertQuoteToSaleAsync(new ConvertStandardQuoteToSaleCommand(
+            Guid.NewGuid(),
+            saved.Value.QuoteId,
+            warehouseId,
+            [new StandardQuotePaymentInput(PaymentMethod.Cash, saved.Value.Pricing.GrandTotal)]));
+        secondAttempt.IsFailure.Should().BeTrue();
+
+        int quoteLineId;
+        await using (var verifyAfterSale = fixture.CreateContext())
+        {
+            (await verifyAfterSale.Inventories.SingleAsync(i => i.WarehouseId == warehouseId && i.ProductId == fixture.ProductId))
+                .Quantity.Should().Be(10);
+            quoteLineId = (await verifyAfterSale.QuoteLines.SingleAsync(l => l.QuoteId == saved.Value.QuoteId)).Id;
+        }
+
+        var firstDelivery = await fixture.Command.RecordCustodyDeliveryAsync(new RecordQuoteCustodyDeliveryCommand(
+            Guid.NewGuid(),
+            saved.Value.QuoteId,
+            [new CustodyDeliveryLineInput(quoteLineId, 1)],
+            "Ali Veli",
+            "İlk teslim"));
+        firstDelivery.IsSuccess.Should().BeTrue(firstDelivery.Error);
+        firstDelivery.Value!.FulfillmentStatus.Should().Be(QuoteFulfillmentStatus.PartiallyDelivered);
+        firstDelivery.Value.RemainingCustodyQuantity.Should().Be(3);
+
+        var finalDelivery = await fixture.Command.RecordCustodyDeliveryAsync(new RecordQuoteCustodyDeliveryCommand(
+            Guid.NewGuid(),
+            saved.Value.QuoteId,
+            [new CustodyDeliveryLineInput(quoteLineId, 3)],
+            "Ali Veli",
+            "Kalan teslim"));
+        finalDelivery.IsSuccess.Should().BeTrue(finalDelivery.Error);
+        finalDelivery.Value!.FulfillmentStatus.Should().Be(QuoteFulfillmentStatus.Delivered);
+        finalDelivery.Value.RemainingCustodyQuantity.Should().Be(0);
+
+        await using var verifyFinal = fixture.CreateContext();
+        (await verifyFinal.Inventories.SingleAsync(i => i.WarehouseId == warehouseId && i.ProductId == fixture.ProductId))
+            .Quantity.Should().Be(6);
+        (await verifyFinal.StockReservations.CountAsync(r => r.IsActive)).Should().Be(0);
     }
 
     [Fact]
@@ -123,15 +220,78 @@ public sealed class StandardQuoteServiceTests
         var saved = await fixture.Command.SaveAsync(fixture.CommandFor(
             Guid.NewGuid(), fixture.ProductId, 1, 100m, 0m, QuoteStatus.Draft));
 
-        var workspace = await fixture.Read.GetWorkspaceAsync();
+        var workspace = await fixture.Read.GetWorkspaceAsync(fixture.CustomerId);
+        var customerSearch = await fixture.Read.SearchCustomersAsync("Standart");
         var search = await fixture.Read.SearchProductsAsync("kamera");
+        var paged = await fixture.Read.GetPagedQuotesAsync();
         var document = await fixture.Read.GetDocumentAsync(saved.Value!.QuoteId);
 
         workspace.Value!.Customers.Should().ContainSingle(customer => customer.FullName == "Standart Müşteri");
+        customerSearch.Value.Should().ContainSingle(customer => customer.FullName == "Standart Müşteri");
         search.Value.Should().ContainSingle(product =>
             product.Id == fixture.ProductId && product.PurchasePrice == 40m && product.TaxPercent == 20m);
+        paged.Value!.Items.Should().ContainSingle(item => item.Id == saved.Value.QuoteId);
         document.Value!.Quote.Customer!.FullName.Should().Be("Standart Müşteri");
         document.Value.Lines.Should().ContainSingle(line => line.ProductName == "Standart Kamera");
+    }
+
+    [Fact]
+    public async Task ReadService_WhenViewCostsDenied_MasksPurchasePriceAndProfit()
+    {
+        await using var fixture = await StandardQuoteFixture.CreateAsync(isAuthorized: true, canViewCosts: false);
+        var saved = await fixture.Command.SaveAsync(fixture.CommandFor(
+            Guid.NewGuid(), fixture.ProductId, 2, 100m, 0m, QuoteStatus.Draft));
+
+        var workspace = await fixture.Read.GetWorkspaceAsync();
+        var search = await fixture.Read.SearchProductsAsync("kamera");
+        var paged = await fixture.Read.GetPagedQuotesAsync();
+        var document = await fixture.Read.GetDocumentAsync(saved.Value!.QuoteId);
+
+        workspace.Value!.CanViewCost.Should().BeFalse();
+        search.Value!.Single().PurchasePrice.Should().Be(0m);
+        paged.Value!.CanViewCost.Should().BeFalse();
+        paged.Value.Items.Single().TotalCost.Should().Be(0m);
+        paged.Value.Items.Single().TotalProfit.Should().Be(0m);
+        document.Value!.Lines.Single().PurchasePrice.Should().Be(0m);
+    }
+
+    [Fact]
+    public async Task ReserveAndReleaseStock_TracksReservationWithoutChangingPhysicalInventory()
+    {
+        await using var fixture = await StandardQuoteFixture.CreateAsync();
+        int warehouseId;
+        await using (var seed = fixture.CreateContext())
+        {
+            var warehouse = new Warehouse { Name = "Merkez Depo", Type = WarehouseType.MainWarehouse, IsActive = true };
+            seed.Warehouses.Add(warehouse);
+            await seed.SaveChangesAsync();
+            warehouseId = warehouse.Id;
+            seed.Inventories.Add(new Inventory { WarehouseId = warehouseId, ProductId = fixture.ProductId, Quantity = 5 });
+            await seed.SaveChangesAsync();
+        }
+
+        var saved = await fixture.Command.SaveAsync(fixture.CommandFor(
+            Guid.NewGuid(), fixture.ProductId, 3, 100m, 0m, QuoteStatus.Sent));
+        var reserved = await fixture.Command.ReserveStockAsync(
+            new ReserveStandardQuoteCommand(Guid.NewGuid(), saved.Value!.QuoteId, warehouseId, 7));
+
+        reserved.IsSuccess.Should().BeTrue(reserved.Error);
+        reserved.Value!.FulfillmentStatus.Should().Be(QuoteFulfillmentStatus.Reserved);
+
+        var search = await fixture.Read.SearchProductsAsync("kamera", 20, warehouseId);
+        search.Value!.Single().PhysicalStock.Should().Be(5);
+        search.Value.Single().ReservedOrCustodyStock.Should().Be(3);
+        search.Value.Single().AvailableStock.Should().Be(2);
+
+        var released = await fixture.Command.ReleaseReservationAsync(
+            new ReleaseStandardQuoteReservationCommand(Guid.NewGuid(), saved.Value.QuoteId, "Test iptal"));
+        released.IsSuccess.Should().BeTrue(released.Error);
+        released.Value!.FulfillmentStatus.Should().Be(QuoteFulfillmentStatus.None);
+
+        await using var verify = fixture.CreateContext();
+        (await verify.Inventories.SingleAsync(i => i.WarehouseId == warehouseId && i.ProductId == fixture.ProductId))
+            .Quantity.Should().Be(5);
+        (await verify.StockReservations.CountAsync(r => r.IsActive)).Should().Be(0);
     }
 
     [Fact]
@@ -217,7 +377,7 @@ public sealed class StandardQuoteServiceTests
         public int CustomerId { get; }
         public int ProductId { get; }
 
-        public static async Task<StandardQuoteFixture> CreateAsync(bool isAuthorized = true)
+        public static async Task<StandardQuoteFixture> CreateAsync(bool isAuthorized = true, bool canViewCosts = true)
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
@@ -254,11 +414,12 @@ public sealed class StandardQuoteServiceTests
             var factory = new Mock<IDbContextFactory<AppDbContext>>();
             factory.Setup(item => item.CreateDbContextAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new AppDbContext(options));
-            var authorization = new TestAuthorizationService(isAuthorized);
+            var authorization = new TestAuthorizationService(isAuthorized, canViewCosts);
             var user = new TestCurrentUserContext();
+            var retail = new RetailTransactionService(factory.Object, authorization);
             return new StandardQuoteFixture(
                 connection, options,
-                new StandardQuoteCommandService(factory.Object, authorization, user),
+                new StandardQuoteCommandService(factory.Object, authorization, user, null, retail),
                 new StandardQuoteReadService(factory.Object, authorization),
                 customerId, productId);
         }
@@ -283,13 +444,19 @@ public sealed class StandardQuoteServiceTests
         public async ValueTask DisposeAsync() => await _connection.DisposeAsync();
     }
 
-    private sealed class TestAuthorizationService(bool allowed) : IApplicationAuthorizationService
+    private sealed class TestAuthorizationService(bool allowed, bool canViewCosts = true) : IApplicationAuthorizationService
     {
-        public bool IsAuthorized(ApplicationPermission permission) => allowed;
+        public bool IsAuthorized(ApplicationPermission permission) =>
+            permission == ApplicationPermission.ViewCosts ? allowed && canViewCosts : allowed;
         public KamatekCrm.ApplicationCore.Common.Result Authorize(ApplicationPermission permission) =>
-            allowed
+            IsAuthorized(permission)
                 ? KamatekCrm.ApplicationCore.Common.Result.Success()
                 : KamatekCrm.ApplicationCore.Common.Result.Failure("Yetkisiz işlem.");
+        public decimal? GetMaxDiscountPercent() => allowed ? 100m : 0m;
+        public bool CanApplyDiscount(decimal percent) => allowed || percent <= 0m;
+        public bool CanSellBelowCost() => allowed;
+        public bool CanAccessWarehouse(int warehouseId) => allowed;
+        public System.Collections.Generic.IReadOnlyCollection<int>? GetAllowedWarehouseIds() => null;
     }
 
     private sealed class TestCurrentUserContext : ICurrentUserContext

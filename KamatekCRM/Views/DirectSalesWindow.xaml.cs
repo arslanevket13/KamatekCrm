@@ -1,3 +1,4 @@
+using System;
 using System.ComponentModel;
 using System.Windows;
 using KamatekCrm.ViewModels;
@@ -10,11 +11,19 @@ namespace KamatekCrm.Views
     /// </summary>
     public partial class DirectSalesWindow : Window
     {
+        private DirectSalesViewModel? _viewModel;
+        private bool _isClosing;
+
         public DirectSalesWindow(DirectSalesViewModel viewModel)
         {
             InitializeComponent();
+            _viewModel = viewModel;
             DataContext = viewModel;
+
             Loaded += DirectSalesWindow_Loaded;
+            Closing += DirectSalesWindow_Closing;
+            Closed += DirectSalesWindow_Closed;
+
             if (viewModel is INotifyPropertyChanged npc)
             {
                 npc.PropertyChanged += ViewModel_PropertyChanged;
@@ -23,25 +32,61 @@ namespace KamatekCrm.Views
 
         private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName == nameof(DirectSalesViewModel.FocusBarcodeRequested) && DataContext is DirectSalesViewModel vm)
+            if (_isClosing || _viewModel == null) return;
+
+            if (e.PropertyName == nameof(DirectSalesViewModel.FocusBarcodeRequested) && _viewModel.FocusBarcodeRequested)
             {
-                if (vm.FocusBarcodeRequested)
-                {
-                    FocusBarcode();
-                    vm.FocusBarcodeRequested = false;
-                }
+                FocusBarcode();
+                _viewModel.FocusBarcodeRequested = false;
+            }
+            else if (e.PropertyName == nameof(DirectSalesViewModel.FocusCustomerSearchRequested) && _viewModel.FocusCustomerSearchRequested)
+            {
+                FocusCustomerSearch();
+                _viewModel.FocusCustomerSearchRequested = false;
             }
         }
 
         private void DirectSalesWindow_Loaded(object sender, RoutedEventArgs e)
         {
-            BarcodeTextBox.Focus();
+            FocusBarcode();
+        }
+
+        private void DirectSalesWindow_Closing(object? sender, CancelEventArgs e)
+        {
+            _isClosing = true;
+        }
+
+        private void DirectSalesWindow_Closed(object? sender, EventArgs e)
+        {
+            Loaded -= DirectSalesWindow_Loaded;
+            Closing -= DirectSalesWindow_Closing;
+            Closed -= DirectSalesWindow_Closed;
+
+            if (_viewModel is INotifyPropertyChanged npc)
+            {
+                npc.PropertyChanged -= ViewModel_PropertyChanged;
+            }
+
+            if (DataContext is IDisposable disposable)
+            {
+                disposable.Dispose();
+            }
+
+            _viewModel = null;
         }
 
         public void FocusBarcode()
         {
+            if (_isClosing || !IsLoaded) return;
             BarcodeTextBox.Focus();
             BarcodeTextBox.SelectAll();
+        }
+
+        public void FocusCustomerSearch()
+        {
+            if (_isClosing || !IsLoaded) return;
+            CustomerSearchTextBox.Focus();
+            CustomerSearchTextBox.SelectAll();
         }
 
         public override void OnApplyTemplate()

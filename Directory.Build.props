@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Çevrimdışı geliştirme ortamında api.nuget.org erişilemediğinde NU1900 uyarılarını önler -->
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+</Project>

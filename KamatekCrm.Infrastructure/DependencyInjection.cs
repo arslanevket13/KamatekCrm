@@ -3,8 +3,10 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.Infrastructure.Diagnostics;
 using KamatekCrm.Infrastructure.Repositories;
 using KamatekCrm.Infrastructure.Services;
+using KamatekCrm.Shared.Diagnostics;
 using KamatekCrm.Shared.Repositories;
 using KamatekCrm.Shared.Services;
 using KamatekCrm.ApplicationCore.Interfaces;
@@ -19,6 +21,7 @@ namespace KamatekCrm.Infrastructure
             services.AddSingleton<IDatabaseInitializationService, DatabaseInitializationService>();
             services.AddTransient<IServiceJobCommandService, ServiceJobCommandService>();
             services.AddTransient<IServiceJobReadService, ServiceJobReadService>();
+            services.AddTransient<IRepairTaxonomyService, RepairTaxonomyService>();
             services.AddTransient<IWorkOrderIntelligenceService, WorkOrderIntelligenceService>();
             services.AddTransient<ISavedViewService, SavedViewService>();
             services.AddSingleton<IDomainEventBus, DomainEventBus>();
@@ -28,7 +31,15 @@ namespace KamatekCrm.Infrastructure
             services.AddTransient<IFieldChaosService, FieldChaosService>();
             services.AddTransient<ScaleBenchmarkSeeder>();
             services.AddTransient<IRetailTransactionService, RetailTransactionService>();
+            services.AddTransient<IPosReadService, PosReadService>();
+            services.AddTransient<IPosCartParkService, PosCartParkService>();
+            services.AddTransient<IFinanceReadService, FinanceReadService>();
+            services.AddTransient<IFinanceCommandService, FinanceCommandService>();
             services.AddTransient<IPurchasingCommandService, PurchasingCommandService>();
+            services.AddTransient<ISupplier360Service, Supplier360Service>();
+            services.AddTransient<IBrandService, BrandService>();
+            services.AddTransient<IUserManagementReadService, UserManagementReadService>();
+            services.AddTransient<IUserManagementCommandService, UserManagementCommandService>();
             services.AddTransient<IAuditTrailService, AuditTrailService>();
             services.AddTransient<ITransactionReadService, TransactionReadService>();
             services.AddTransient<IStockCountCommandService, StockCountCommandService>();
@@ -39,9 +50,17 @@ namespace KamatekCrm.Infrastructure
             services.AddTransient<IStandardQuoteReadService, StandardQuoteReadService>();
             services.AddTransient<ICustomerInteractionCommandService, CustomerInteractionCommandService>();
             services.AddTransient<ICustomerInteractionReadService, CustomerInteractionReadService>();
+            services.AddTransient<IInteractionSlaMonitorService, InteractionSlaMonitorService>();
+            services.AddSingleton<IInteractionDraftStore, LocalFileInteractionDraftStore>();
             services.AddTransient<ICustomerReadService, CustomerReadService>();
+            services.AddTransient<ICustomerDocumentService, CustomerDocumentService>();
+        services.AddTransient<ICustomerNoteService, CustomerNoteService>();
+        services.AddTransient<ICustomerLedgerService, CustomerLedgerService>();
+            services.AddTransient<ICustomerCodeGenerator, CustomerCodeGenerator>();
             services.AddSingleton<KamatekCrm.ApplicationCore.ErrorHandling.IExceptionClassifier, ErrorHandling.ExceptionMapper>();
 
+            services.AddSingleton<ILiveDiagnosticsHub>(_ => LiveDiagnosticsHub.Instance);
+            services.AddSingleton<EfCoreDiagnosticsInterceptor>();
             services.AddSingleton<IDbContextFactory<AppDbContext>, DynamicAppDbContextFactory>();
 
             services.AddTransient<IUnitOfWork, UnitOfWork>();
@@ -58,10 +77,14 @@ namespace KamatekCrm.Infrastructure
         private sealed class DynamicAppDbContextFactory : IDbContextFactory<AppDbContext>
         {
             private readonly IDatabaseConnectionProvider _connectionProvider;
+            private readonly EfCoreDiagnosticsInterceptor _diagnosticsInterceptor;
 
-            public DynamicAppDbContextFactory(IDatabaseConnectionProvider connectionProvider)
+            public DynamicAppDbContextFactory(
+                IDatabaseConnectionProvider connectionProvider,
+                EfCoreDiagnosticsInterceptor diagnosticsInterceptor)
             {
                 _connectionProvider = connectionProvider;
+                _diagnosticsInterceptor = diagnosticsInterceptor;
             }
 
             public AppDbContext CreateDbContext()
@@ -76,6 +99,7 @@ namespace KamatekCrm.Infrastructure
                         maxRetryDelay: TimeSpan.FromSeconds(10),
                         errorCodesToAdd: null);
                 });
+                optionsBuilder.AddInterceptors(_diagnosticsInterceptor);
                 optionsBuilder.ConfigureWarnings(warnings =>
                     warnings.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.PendingModelChangesWarning));
 

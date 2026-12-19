@@ -7,7 +7,12 @@ using System.Threading.Tasks;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using KamatekCrm.ApplicationCore.DTOs.Transactions;
+using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.Services;
+using KamatekCrm.Services.Domain;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 using Microsoft.EntityFrameworkCore;
@@ -19,8 +24,13 @@ namespace KamatekCrm.ViewModels
     /// </summary>
     public partial class StockReportsViewModel : ObservableObject
     {
-        private AppDbContext _context;
         private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+        private readonly IApplicationAuthorizationService? _authorizationService;
+        private readonly IInventoryDomainService? _inventoryDomainService;
+        private readonly IPurchasingCommandService? _purchasingCommandService;
+        private readonly IToastService? _toastService;
+
+        public bool CanViewCost => _authorizationService?.IsAuthorized(ApplicationPermission.ViewCosts) ?? false;
 
         // Filtreler
         [ObservableProperty] private DateTime? _startDate;
@@ -35,6 +45,7 @@ namespace KamatekCrm.ViewModels
         public ObservableCollection<StockTransactionReportItem> Transactions { get; set; }
         public ObservableCollection<CriticalStockReportItem> CriticalStockItems { get; set; } = new();
         public ObservableCollection<DeadStockReportItem> DeadStockItems { get; set; } = new();
+        public ObservableCollection<BurnRateReorderSuggestion> BurnRateSuggestions { get; } = new();
         public ObservableCollection<Warehouse> Warehouses { get; set; }
         public ObservableCollection<Product> Products { get; set; }
         public ObservableCollection<TransactionTypeItem> TransactionTypes { get; set; }
@@ -54,14 +65,22 @@ namespace KamatekCrm.ViewModels
 
         #endregion
 
-        public StockReportsViewModel(IDbContextFactory<AppDbContext> dbContextFactory)
+        public StockReportsViewModel(
+            IDbContextFactory<AppDbContext> dbContextFactory,
+            IApplicationAuthorizationService? authorizationService = null,
+            IInventoryDomainService? inventoryDomainService = null,
+            IPurchasingCommandService? purchasingCommandService = null,
+            IToastService? toastService = null)
         {
             _dbContextFactory = dbContextFactory;
-            _context = _dbContextFactory.CreateDbContext();
+            _authorizationService = authorizationService;
+            _inventoryDomainService = inventoryDomainService;
+            _purchasingCommandService = purchasingCommandService;
+            _toastService = toastService;
 
             Transactions = new ObservableCollection<StockTransactionReportItem>();
-            Warehouses = new ObservableCollection<Warehouse>(_context.Warehouses.AsNoTracking().ToList());
-            Products = new ObservableCollection<Product>(_context.Products.AsNoTracking().OrderBy(p => p.ProductName).ToList());
+            Warehouses = new ObservableCollection<Warehouse>();
+            Products = new ObservableCollection<Product>();
 
             TransactionTypes = new ObservableCollection<TransactionTypeItem>
             {
@@ -81,23 +100,56 @@ namespace KamatekCrm.ViewModels
             StartDate = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc).AddDays(-30);
             EndDate = DateTime.SpecifyKind(DateTime.UtcNow.Date, DateTimeKind.Utc);
 
-            // İlk yükleme
-            Search();
+            // İlk yükleme (asenkron — 500k ölçek uyumlu)
+            InitializeFiltersAsync().SafeFireAndForget("StockReportsViewModel.InitializeFiltersAsync");
+            SearchAsync().SafeFireAndForget("StockReportsViewModel.SearchAsync");
             RefreshStockAnalysisAsync().SafeFireAndForget("StockReportsViewModel.RefreshStockAnalysisAsync");
+        }
+
+        private async Task InitializeFiltersAsync()
+        {
+            try
+            {
+                await using var context = await _dbContextFactory.CreateDbContextAsync();
+                var warehouses = await context.Warehouses.AsNoTracking()
+                    .OrderBy(w => w.Name)
+                    .Take(200)
+                    .ToListAsync();
+                var products = await context.Products.AsNoTracking()
+                    .OrderBy(p => p.ProductName)
+                    .Take(200)
+                    .ToListAsync();
+
+                Warehouses.Clear();
+                foreach (var w in warehouses) Warehouses.Add(w);
+
+                Products.Clear();
+                foreach (var p in products) Products.Add(p);
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Filtreler yüklenirken hata: {ex.Message}";
+            }
         }
 
         /// <summary>
         /// Filtrelere göre stok hareketlerini sorgular
         /// </summary>
         [RelayCommand]
-        private void Search()
+        private async Task Search()
+        {
+            await SearchAsync();
+        }
+
+        private async Task SearchAsync()
         {
             IsLoading = true;
             Transactions.Clear();
 
             try
             {
-                var query = _context.StockTransactions.AsNoTracking()
+                await using var context = await _dbContextFactory.CreateDbContextAsync();
+                var query = context.StockTransactions.AsNoTracking()
                     .Include(t => t.Product)
                     .Include(t => t.SourceWarehouse)
                     .Include(t => t.TargetWarehouse)
@@ -134,11 +186,11 @@ namespace KamatekCrm.ViewModels
                                              t.TargetWarehouseId == SelectedWarehouse.Id);
 
                 // Sonuçları getir ve dönüştür
-                var results = query
+                var results = await query
                     .OrderByDescending(t => t.Date)
                     .ThenByDescending(t => t.Id)
                     .Take(500)
-                    .ToList();
+                    .ToListAsync();
 
                 foreach (var tx in results)
                 {
@@ -178,7 +230,7 @@ namespace KamatekCrm.ViewModels
 
         /// <summary>
         /// Kritik stoklar, önerilen sipariş miktarları ve son 90 gün hareketsiz (dead) stok analizini
-        /// N+1 sorgusu olmadan tek bir GroupBy SQL sorgusuyla hesaplar.
+        /// 500k ürün ölçeğinde SQL filtreleme ve agregasyon ile hesaplar.
         /// </summary>
         [RelayCommand]
         public async Task RefreshStockAnalysisAsync()
@@ -187,25 +239,44 @@ namespace KamatekCrm.ViewModels
             {
                 await using var context = await _dbContextFactory.CreateDbContextAsync();
 
-                var products = await context.Products.AsNoTracking()
-                    .Include(p => p.Inventories)
+                // Açık satın alma siparişi bekleyen ürün ID'leri (MinStockLevel == 0 olsa bile izlenir)
+                var openPoProductIds = await context.PurchaseOrderItems.AsNoTracking()
+                    .Where(i => i.ProductId.HasValue &&
+                                i.PurchaseOrder != null &&
+                                (i.PurchaseOrder.Status == PurchaseStatus.Pending ||
+                                 i.PurchaseOrder.Status == PurchaseStatus.Ordered ||
+                                 i.PurchaseOrder.Status == PurchaseStatus.PartiallyReceived))
+                    .Select(i => i.ProductId!.Value)
+                    .Distinct()
                     .ToListAsync();
 
-                foreach (var p in products)
-                {
-                    p.TotalStockQuantity = p.Inventories?.Sum(i => i.Quantity) ?? 0;
-                }
+                // 1. Kritik Stok Analizi (SQL filtreli — MinStockLevel == 0 ama tükenen veya açık PO bekleyenler dahil)
+                var criticalQuery = context.Products.AsNoTracking()
+                    .Where(p =>
+                        (p.MinStockLevel > 0 && p.TotalStockQuantity <= p.MinStockLevel) ||
+                        (p.MinStockLevel == 0 && (p.TotalStockQuantity <= 0 || openPoProductIds.Contains(p.Id))));
 
-                // 1. Kritik Stok Analizi
-                CriticalStockItems.Clear();
-                var criticals = products
-                    .Where(p => p.MinStockLevel > 0 && p.TotalStockQuantity <= p.MinStockLevel)
+                CriticalStockCount = await criticalQuery.CountAsync();
+                var criticals = await criticalQuery
                     .OrderBy(p => p.TotalStockQuantity)
-                    .ToList();
+                    .ThenBy(p => p.ProductName)
+                    .Take(200)
+                    .Select(p => new
+                    {
+                        p.Id,
+                        p.SKU,
+                        p.ProductName,
+                        p.TotalStockQuantity,
+                        p.MinStockLevel,
+                        p.PurchasePrice
+                    })
+                    .ToListAsync();
 
+                CriticalStockItems.Clear();
                 foreach (var p in criticals)
                 {
-                    int suggestedQty = Math.Max(1, (p.MinStockLevel * 2) - Math.Max(0, p.TotalStockQuantity));
+                    int targetFloor = p.MinStockLevel > 0 ? p.MinStockLevel : 5;
+                    int suggestedQty = Math.Max(1, (targetFloor * 2) - Math.Max(0, p.TotalStockQuantity));
                     CriticalStockItems.Add(new CriticalStockReportItem
                     {
                         ProductId = p.Id,
@@ -218,11 +289,11 @@ namespace KamatekCrm.ViewModels
                         EstimatedCost = suggestedQty * p.PurchasePrice
                     });
                 }
-                CriticalStockCount = CriticalStockItems.Count;
 
-                // 2. Hareketsiz (Dead) Stok Analizi (Son 90 gün) — Tek GroupBy SQL sorgusu
+                // 2. Hareketsiz (Dead) Stok Analizi (Son 90 gün — SQL filtreli + SQL agregasyon)
                 DeadStockItems.Clear();
-                var cutoffDate = DateTime.UtcNow.AddDays(-90);
+                var nowUtc = DateTime.UtcNow;
+                var cutoffDate = nowUtc.AddDays(-90);
 
                 var outgoingTxTypes = new[]
                 {
@@ -232,36 +303,54 @@ namespace KamatekCrm.ViewModels
                     StockTransactionType.ReturnToSupplier
                 };
 
-                var lastOutgoingByProduct = await context.StockTransactions.AsNoTracking()
-                    .Where(t => t.ProductId.HasValue && outgoingTxTypes.Contains(t.TransactionType))
-                    .GroupBy(t => t.ProductId!.Value)
-                    .Select(g => new
-                    {
-                        ProductId = g.Key,
-                        LastDate = g.Max(t => t.Date)
-                    })
-                    .ToDictionaryAsync(x => x.ProductId, x => (DateTime?)x.LastDate);
+                var recentActiveProductIds = await context.StockTransactions.AsNoTracking()
+                    .Where(t => t.ProductId.HasValue &&
+                                t.Date >= cutoffDate &&
+                                outgoingTxTypes.Contains(t.TransactionType))
+                    .Select(t => t.ProductId!.Value)
+                    .Distinct()
+                    .ToListAsync();
 
-                var deadCandidates = products
-                    .Where(p => p.TotalStockQuantity > 0 &&
-                                (!lastOutgoingByProduct.TryGetValue(p.Id, out var lastDate) ||
-                                 !lastDate.HasValue ||
-                                 lastDate.Value < cutoffDate))
+                var deadQuery = context.Products.AsNoTracking()
+                    .Where(p => p.TotalStockQuantity > 0 && !recentActiveProductIds.Contains(p.Id));
+
+                DeadStockCount = await deadQuery.CountAsync();
+                DeadStockTotalValue = await deadQuery
+                    .SumAsync(p => (decimal?)(p.TotalStockQuantity * p.PurchasePrice)) ?? 0m;
+
+                var deadCandidates = await deadQuery
                     .OrderByDescending(p => p.TotalStockQuantity * p.PurchasePrice)
-                    .ToList();
+                    .Take(200)
+                    .Select(p => new
+                    {
+                        p.Id,
+                        p.SKU,
+                        p.ProductName,
+                        p.TotalStockQuantity,
+                        p.PurchasePrice
+                    })
+                    .ToListAsync();
 
-                decimal deadVal = 0m;
-                var nowUtc = DateTime.UtcNow;
+                var deadIds = deadCandidates.Select(d => d.Id).ToList();
+                var lastOutgoingByDeadProduct = deadIds.Count > 0
+                    ? await context.StockTransactions.AsNoTracking()
+                        .Where(t => t.ProductId.HasValue &&
+                                    deadIds.Contains(t.ProductId.Value) &&
+                                    outgoingTxTypes.Contains(t.TransactionType))
+                        .GroupBy(t => t.ProductId!.Value)
+                        .Select(g => new { ProductId = g.Key, LastDate = g.Max(t => t.Date) })
+                        .ToDictionaryAsync(x => x.ProductId, x => (DateTime?)x.LastDate)
+                    : new Dictionary<int, DateTime?>();
+
                 foreach (var p in deadCandidates)
                 {
-                    lastOutgoingByProduct.TryGetValue(p.Id, out var lastTxDate);
+                    lastOutgoingByDeadProduct.TryGetValue(p.Id, out var lastTxDate);
 
                     int daysWithoutMovement = lastTxDate.HasValue
                         ? (int)(nowUtc - lastTxDate.Value).TotalDays
                         : 90;
 
                     decimal itemValue = Math.Max(0, p.TotalStockQuantity) * p.PurchasePrice;
-                    deadVal += itemValue;
 
                     DeadStockItems.Add(new DeadStockReportItem
                     {
@@ -276,16 +365,110 @@ namespace KamatekCrm.ViewModels
                     });
                 }
 
-                DeadStockCount = DeadStockItems.Count;
-                DeadStockTotalValue = deadVal;
+                // 3. Negatif stok korumalı toplam envanter maliyet değerlemesi (SQL Sum)
+                TotalInventoryValuation = await context.Products.AsNoTracking()
+                    .Where(p => p.TotalStockQuantity > 0)
+                    .SumAsync(p => (decimal?)(p.TotalStockQuantity * p.PurchasePrice)) ?? 0m;
 
-                // 3. Negatif stok korumalı toplam envanter maliyet değerlemesi
-                TotalInventoryValuation = products.Sum(p => Math.Max(0, p.TotalStockQuantity) * p.PurchasePrice);
+                // 4. 0-LLM Tükenme Hızı (Burn-Rate) & Tek Tık PO Önerileri
+                if (_inventoryDomainService != null)
+                {
+                    var suggestions = await _inventoryDomainService.GetBurnRateReorderSuggestionsAsync(30, 100);
+                    BurnRateSuggestions.Clear();
+                    foreach (var s in suggestions) BurnRateSuggestions.Add(s);
+                }
             }
             catch (Exception ex)
             {
                 StatusMessage = $"Stok analiz hatası: {ex.Message}";
             }
+        }
+
+        [RelayCommand]
+        private async Task CreateDraftPurchaseOrders()
+        {
+            if (_purchasingCommandService == null)
+            {
+                _toastService?.ShowWarning("Satın alma servisi hazır değil.");
+                return;
+            }
+
+            var grouped = BurnRateSuggestions
+                .Where(s => s.SupplierId.HasValue && s.SupplierId.Value > 0 && s.SuggestedOrderQuantity > 0)
+                .GroupBy(s => s.SupplierId!.Value)
+                .ToList();
+
+            if (grouped.Count == 0)
+            {
+                _toastService?.ShowWarning("Tedarikçisi tanımlı kritik/tükenme önerisi bulunamadı.");
+                return;
+            }
+
+            int createdCount = 0;
+            foreach (var group in grouped)
+            {
+                var lines = group.Select(item => new PurchaseLineInput(
+                    item.ProductId,
+                    item.ProductName,
+                    item.SuggestedOrderQuantity,
+                    item.PurchasePrice,
+                    0m,
+                    20m,
+                    Math.Round(item.SuggestedOrderQuantity * item.PurchasePrice * 1.20m, 2),
+                    item.Sku)).ToList();
+
+                var cmd = new CreatePurchaseCommand(
+                    group.Key,
+                    $"PO-AUTO-{DateTime.UtcNow:yyyyMMddHHmm}-{group.Key}",
+                    DateTime.UtcNow,
+                    lines,
+                    "Burn-Rate kritik stok analizinden otomatik taslak sipariş",
+                    App.CurrentUser?.AdSoyad ?? "Sistem",
+                    Guid.NewGuid().ToString(),
+                    ReceiveImmediately: false);
+
+                var res = await _purchasingCommandService.CreatePurchaseAsync(cmd);
+                if (res.IsSuccess) createdCount++;
+            }
+
+            if (createdCount > 0)
+            {
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Purchasing"));
+                StatusMessage = $"{createdCount} tedarikçi için taslak satın alma siparişi oluşturuldu.";
+                _toastService?.ShowSuccess("Tek Tık PO Taslağı", StatusMessage);
+            }
+            else
+            {
+                _toastService?.ShowWarning("Sipariş taslağı oluşturulamadı.");
+            }
+        }
+
+        [RelayCommand]
+        private void CopyWhatsAppOrderText()
+        {
+            if (BurnRateSuggestions.Count == 0)
+            {
+                _toastService?.ShowWarning("Kopyalanacak sipariş önerisi yok.");
+                return;
+            }
+
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine($"Merhaba, güncel sipariş talebimiz ({DateTime.UtcNow.ToLocalTime():dd.MM.yyyy}):");
+            foreach (var group in BurnRateSuggestions.GroupBy(s => s.SupplierName))
+            {
+                sb.AppendLine();
+                sb.AppendLine($"[{group.Key}]");
+                foreach (var item in group.Take(25))
+                {
+                    sb.AppendLine($"- {item.ProductName} ({item.Sku}): {item.SuggestedOrderQuantity} adet");
+                }
+            }
+            sb.AppendLine();
+            sb.AppendLine("Uygun fiyat ve termin bilginizi rica ederiz.");
+
+            System.Windows.Clipboard.SetText(sb.ToString());
+            StatusMessage = "Tedarikçi sipariş metni panoya kopyalandı (WhatsApp/E-posta gönderimine hazır).";
+            _toastService?.ShowSuccess("Sipariş Metni Kopyalandı", StatusMessage);
         }
 
         /// <summary>
@@ -354,7 +537,7 @@ namespace KamatekCrm.ViewModels
             SelectedTransactionType = null;
             SelectedProduct = null;
             SelectedWarehouse = null;
-            Search();
+            SearchAsync().SafeFireAndForget("StockReportsViewModel.ClearFilters");
         }
 
         private bool CanExport() => Transactions != null && Transactions.Any();

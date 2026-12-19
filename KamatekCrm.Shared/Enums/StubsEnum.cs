@@ -13,8 +13,11 @@ namespace KamatekCrm.Shared.Enums
         Cancelled = 4,
         Completed = 5,
         PartiallyReturned = 6,
-        Returned = 7
+        Returned = 7,
+        PartiallyReceived = 8
     }
+    public enum SupplierTransactionType { Debt = 0, Payment = 1, Return = 2, Adjustment = 3 }
+    public enum SupplierRmaStatus { Sent = 0, Inspecting = 1, Replaced = 2, CreditNote = 3, Rejected = 4 }
     public enum WarehouseType { MainWarehouse, Mobile, Other, Vehicle }
     public enum StockTransactionType { In, Out, Sale, Purchase, AdjustmentPlus, AdjustmentMinus, OpeningStock, Transfer, Adjustment, ReturnToSupplier, ReturnFromCustomer, ServiceUsage }
     public enum StockCountMode { FullWarehouse, Manual }
@@ -23,7 +26,7 @@ namespace KamatekCrm.Shared.Enums
     public enum ProductCategoryType { Camera, Intercom, FireAlarm, Security, SmartHome, Network, Other, Cable, BurglarAlarm, AccessControl, Satellite, FiberOptic }
     
     public enum AttachmentEntityType { ServiceJob, Customer, Product, Quote, Invoice }
-    public enum PaymentMethod { Cash, CreditCard, BankTransfer, MobilePayment, Check, OnAccount }
+    public enum PaymentMethod { Cash, CreditCard, BankTransfer, MobilePayment, Check, OnAccount, PromissoryNote }
 
     /// <summary>İş emri tesliminde ödeme durumu (Paket 7 — Teslim & Faturalandırma).</summary>
     public enum PaymentStatus { Unpaid = 0, Partial = 1, Paid = 2 }

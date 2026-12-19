@@ -38,6 +38,18 @@ namespace KamatekCrm.Shared.Models
         public DateTime? LastLoginDate { get; set; }
         public bool MustChangePassword { get; set; }
 
+        #region IAM 360 - Güvenlik, Lockout, Profil ve Operasyonel Limitler
+        [MaxLength(64)]
+        public string SecurityStamp { get; set; } = string.Empty;
+        public int FailedLoginCount { get; set; } = 0;
+        public DateTime? LockoutEndUtc { get; set; }
+        [MaxLength(500)]
+        public string? AvatarPath { get; set; }
+        public decimal? MaxDiscountPercent { get; set; }
+        public bool CanSellBelowCost { get; set; } = false;
+        public string? AllowedWarehouseIdsJson { get; set; }
+        #endregion
+
         #region RBAC - Granular Permissions
         public bool CanViewFinance { get; set; } = false;
         public bool CanViewAnalytics { get; set; } = false;

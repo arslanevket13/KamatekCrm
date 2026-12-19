@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using KamatekCrm.Shared.Enums;
 
@@ -91,6 +92,26 @@ namespace KamatekCrm.Shared.Models
         public string? RecordedByUser { get; set; }
         public string? DetailedNote { get; set; }
         public string? ReconciliationKey { get; set; }
+
+        // Enterprise AR/AP Ledger alanları (Faz 1)
+        [MaxLength(32)]
+        public string? PaymentMethodCode { get; set; }
+        [MaxLength(64)]
+        public string? ReferenceNo { get; set; }
+        public Guid? InstallmentGroupId { get; set; }
+        public int? InstallmentIndex { get; set; }
+        public int? InstallmentCount { get; set; }
+        [Column(TypeName = "numeric(18,2)")]
+        public decimal DiscountAmount { get; set; } = 0m;
+        public long? ReceiptDocumentId { get; set; }
+        public bool IsReversed { get; set; } = false;
+        public int? ReversalOfTransactionId { get; set; }
+        [MaxLength(300)]
+        public string? ReversalReason { get; set; }
+        public DateTime? ReversedAtUtc { get; set; }
+        [MaxLength(100)]
+        public string? ReversedBy { get; set; }
+
         [ForeignKey(nameof(CustomerId))]
         public virtual Customer? Customer { get; set; }
     }
@@ -111,8 +132,19 @@ namespace KamatekCrm.Shared.Models
         public int? CustomerId { get; set; }
         public int? SalesReturnId { get; set; }
         public int? PurchaseReturnId { get; set; }
+        public int? AccountId { get; set; }
+        public int? ReversalOfId { get; set; }
+        public bool IsReversed { get; set; }
+        [MaxLength(48)]
+        public string? SourceModule { get; set; }
+        public int? SourceEntityId { get; set; }
+
         [ForeignKey(nameof(CustomerId))]
         public virtual Customer? Customer { get; set; }
+        [ForeignKey(nameof(AccountId))]
+        public virtual FinancialAccount? Account { get; set; }
+        [ForeignKey(nameof(ReversalOfId))]
+        public virtual CashTransaction? ReversalOf { get; set; }
 
         [NotMapped]
         public bool IsIncome => TransactionType is CashTransactionType.Income or CashTransactionType.CashIncome or CashTransactionType.CardIncome or CashTransactionType.TransferIncome;

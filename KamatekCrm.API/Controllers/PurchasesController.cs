@@ -60,7 +60,53 @@ namespace KamatekCrm.API.Controllers
             return Ok(ApiResponse<PurchaseOrder>.Ok(order));
         }
 
-        /// <summary>Satınalma faturaları</summary>
+        /// <summary>Satın alma sipariş özeti (WPF birincil kaynak — kısmi teslimat ve vade dahil)</summary>
+        [HttpGet("orders/summary")]
+        public async Task<IActionResult> GetOrderSummaries(
+            [FromQuery] int? supplierId,
+            [FromQuery] KamatekCrm.Shared.Enums.PurchaseStatus? status,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 20)
+        {
+            var safePage = Math.Max(1, page);
+            var safePageSize = Math.Clamp(pageSize, 1, 100);
+            var query = _context.PurchaseOrders.AsNoTracking()
+                .Include(po => po.Supplier)
+                .Include(po => po.Items)
+                .Include(po => po.Receipts)
+                .Include(po => po.Payments)
+                .AsQueryable();
+
+            if (supplierId.HasValue) query = query.Where(po => po.SupplierId == supplierId.Value);
+            if (status.HasValue) query = query.Where(po => po.Status == status.Value);
+
+            var total = await query.CountAsync();
+            var orders = await query
+                .OrderByDescending(po => po.OrderDate)
+                .Skip((safePage - 1) * safePageSize)
+                .Take(safePageSize)
+                .Select(po => new
+                {
+                    po.Id,
+                    po.InvoiceNumber,
+                    po.WaybillNumber,
+                    po.OrderDate,
+                    po.PaymentDueDateUtc,
+                    Status = po.Status.ToString(),
+                    po.TotalAmount,
+                    PaidAmount = po.Payments.Where(p => p.PaymentMethod != KamatekCrm.Shared.Enums.PaymentMethod.OnAccount).Sum(p => p.Amount),
+                    SupplierId = po.SupplierId,
+                    SupplierName = string.IsNullOrWhiteSpace(po.Supplier.CompanyName) ? po.Supplier.Name : po.Supplier.CompanyName,
+                    ItemCount = po.Items.Count,
+                    ReceiptCount = po.Receipts.Count
+                })
+                .ToListAsync();
+
+            var pagination = new PaginationMeta { Page = safePage, PageSize = safePageSize, TotalCount = total };
+            return Ok(ApiResponse<object>.Ok(orders, pagination));
+        }
+
+        /// <summary>Satınalma faturaları (geriye uyumlu)</summary>
         [HttpGet("invoices")]
         public async Task<IActionResult> GetInvoices(
             [FromQuery] int? supplierId,
@@ -131,11 +177,32 @@ namespace KamatekCrm.API.Controllers
             }));
         }
 
-        /// <summary>Tedarikçi bazlı ödeme özeti</summary>
+        /// <summary>Tedarikçi bazlı ödeme özeti (PurchaseOrders birincil + legacy PurchaseInvoices uyumlu)</summary>
         [HttpGet("payment-summary")]
         public async Task<IActionResult> GetPaymentSummary()
         {
-            var summary = await _context.PurchaseInvoices
+            var orderSummary = await _context.PurchaseOrders.AsNoTracking()
+                .Where(po => po.Status != KamatekCrm.Shared.Enums.PurchaseStatus.Cancelled)
+                .GroupBy(po => new { po.SupplierId, Name = string.IsNullOrWhiteSpace(po.Supplier.CompanyName) ? po.Supplier.Name : po.Supplier.CompanyName, po.Supplier.Balance })
+                .Select(g => new
+                {
+                    Supplier = g.Key.Name,
+                    TotalInvoiced = g.Sum(po => po.TotalAmount),
+                    TotalPaid = g.SelectMany(po => po.Payments)
+                        .Where(p => p.PaymentMethod != KamatekCrm.Shared.Enums.PaymentMethod.OnAccount)
+                        .Sum(p => p.Amount),
+                    TotalRemaining = g.Key.Balance,
+                    InvoiceCount = g.Count(),
+                    UnpaidCount = g.Count(po => po.Status != KamatekCrm.Shared.Enums.PurchaseStatus.Completed && po.Status != KamatekCrm.Shared.Enums.PurchaseStatus.Returned)
+                })
+                .OrderByDescending(x => x.TotalRemaining)
+                .Take(200)
+                .ToListAsync();
+
+            if (orderSummary.Count > 0)
+                return Ok(ApiResponse<object>.Ok(orderSummary));
+
+            var legacySummary = await _context.PurchaseInvoices.AsNoTracking()
                 .GroupBy(pi => pi.Supplier.Name)
                 .Select(g => new
                 {
@@ -147,9 +214,10 @@ namespace KamatekCrm.API.Controllers
                     UnpaidCount = g.Count(pi => pi.PaymentStatus != PurchaseInvoicePaymentStatus.Paid)
                 })
                 .OrderByDescending(x => x.TotalRemaining)
+                .Take(200)
                 .ToListAsync();
 
-            return Ok(ApiResponse<object>.Ok(summary));
+            return Ok(ApiResponse<object>.Ok(legacySummary));
         }
     }
 

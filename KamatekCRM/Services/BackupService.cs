@@ -24,8 +24,6 @@ public sealed class BackupService : IBackupService
     private static readonly Regex ToolVersionRegex = new(@"(\d+)(?:\.\d+)*\s*$", RegexOptions.Compiled);
     private static readonly string PostgresToolsDirectory =
         Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PostgresTools");
-    private static readonly string ManagedPostgresBinDirectory =
-        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PostgresRuntime", "bin");
 
     private readonly IDatabaseConnectionProvider _connectionProvider;
     private readonly IBackupIntegrityService _integrityService;
@@ -239,6 +237,23 @@ public sealed class BackupService : IBackupService
 
     public static string ResolvePsqlPath(int serverMajor = 0) => ResolvePostgresTool("psql.exe", serverMajor);
 
+    /// <summary>
+    /// Aktif sistemde çözümlenen pg_dump yolunu ve sürüm bilgisini döndürür (Ayarlar/Tanılama ekranları için).
+    /// </summary>
+    public static (string? Path, int MajorVersion) TryResolvePgDumpInfo()
+    {
+        try
+        {
+            var path = ResolvePostgresTool("pg_dump.exe", serverMajor: 0);
+            var major = ProbeToolMajorVersion(path);
+            return (path, major);
+        }
+        catch
+        {
+            return (null, 0);
+        }
+    }
+
     private static int QueryServerMajorVersion(NpgsqlConnectionStringBuilder connection)
     {
         try
@@ -285,10 +300,25 @@ public sealed class BackupService : IBackupService
             }
         }
 
-        // 1. Uygulama ile gelen yönetilen PostgresRuntime\bin ve PostgresTools
-        var managedPath = Path.Combine(ManagedPostgresBinDirectory, toolName);
-        AddCandidate(managedPath, 0);
-        AddCandidate(Path.Combine(PostgresToolsDirectory, toolName), 1);
+        // 0. Yapılandırılmış bağımsız sistem PostgreSQL BinDirectory (en yüksek öncelik)
+        var configuredBinDir = AppSettings.SystemPostgresBinDirectory;
+        if (!string.IsNullOrWhiteSpace(configuredBinDir))
+        {
+            AddCandidate(Path.Combine(configuredBinDir, toolName), 0);
+        }
+
+        // 0b. KamatekCRM kurulumunun resmi PostgreSQL 17 bin dizini
+        AddCandidate(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PostgreSQL", "bin", toolName), 0);
+        var defaultInstalledPgBin = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            "KamatekCRM", "PostgreSQL", "bin", toolName);
+        AddCandidate(defaultInstalledPgBin, 0);
+
+        // 1. Windows Registry üzerinden dinamik tespit edilen sistem PostgreSQL kurulumları
+        foreach (var regBinDir in SystemPostgresDetector.EnumerateRegistryBinDirectories())
+        {
+            AddCandidate(Path.Combine(regBinDir, toolName), 1);
+        }
 
         // 2. Sistemde kurulu PostgreSQL sürümleri (Program Files)
         foreach (var programFiles in new[]
@@ -323,22 +353,20 @@ public sealed class BackupService : IBackupService
             }
         }
 
+        // 4. Yalnızca son çare olarak uygulama yanındaki PostgresTools klasörü (ve Dev üst dizin fallback)
+        AddCandidate(Path.Combine(PostgresToolsDirectory, toolName), 4);
+        var devToolsDir = TryFindDevPostgresToolsDirectory();
+        if (!string.IsNullOrWhiteSpace(devToolsDir))
+        {
+            AddCandidate(Path.Combine(devToolsDir, toolName), 5);
+        }
+
         if (candidates.Count == 0)
         {
             throw new FileNotFoundException(
                 serverMajor > 0
                     ? $"PostgreSQL {serverMajor} ile uyumlu {toolName} bulunamadı. Lütfen PostgreSQL {serverMajor} istemci araçlarını kurun."
-                    : $"{toolName} bulunamadı. PostgresRuntime veya PostgreSQL istemci araçlarını kontrol edin.");
-        }
-
-        // Yönetilen yerel PostgreSQL aktifse ve bundled PostgresRuntime\bin sürümü sunucuyla uyumluysa önceliklendir
-        if (AppSettings.IsManagedLocalPostgres && File.Exists(managedPath))
-        {
-            var managedMajor = ProbeToolMajorVersion(managedPath);
-            if (serverMajor <= 0 || (managedMajor > 0 && managedMajor >= serverMajor))
-            {
-                return Path.GetFullPath(managedPath);
-            }
+                    : $"{toolName} bulunamadı. Sistem PostgreSQL kurulumunu veya PATH ayarını kontrol edin.");
         }
 
         var inspected = candidates
@@ -417,12 +445,36 @@ public sealed class BackupService : IBackupService
             throw new InvalidOperationException("PostgreSQL bağlantı dizesi bulunamadı.");
 
         var builder = new NpgsqlConnectionStringBuilder(connectionString);
+        if (builder.Port <= 0)
+            builder.Port = AppSettings.SystemPostgresPort > 0 ? AppSettings.SystemPostgresPort : 5432;
         if (string.IsNullOrWhiteSpace(builder.Host) ||
             string.IsNullOrWhiteSpace(builder.Database) ||
             string.IsNullOrWhiteSpace(builder.Username))
             throw new InvalidOperationException("PostgreSQL bağlantı dizesinde host, veritabanı veya kullanıcı eksik.");
 
         return builder;
+    }
+
+    private static string? TryFindDevPostgresToolsDirectory()
+    {
+        try
+        {
+            var dir = new DirectoryInfo(AppContext.BaseDirectory);
+            for (int depth = 0; depth < 6 && dir is not null; depth++, dir = dir.Parent)
+            {
+                var candidate = Path.Combine(dir.FullName, "PostgresTools");
+                if (Directory.Exists(candidate))
+                    return candidate;
+                var nested = Path.Combine(dir.FullName, "KamatekCRM", "PostgresTools");
+                if (Directory.Exists(nested))
+                    return nested;
+            }
+        }
+        catch
+        {
+            // Dev fallback opsiyoneldir; hata yutulur.
+        }
+        return null;
     }
 
     private static ProcessResult RunPostgresTool(

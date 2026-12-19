@@ -26,10 +26,28 @@ public sealed record CreatePurchaseCommand(
     int? WarehouseId = null,
     IReadOnlyCollection<PaymentAllocationInput>? Settlements = null);
 
+public sealed record WaitingRepairMatchDto(
+    int JobId,
+    string JobCode,
+    string CustomerName,
+    string DeviceSummary,
+    IReadOnlyList<string> MatchedProductNames);
+
+public sealed record PriceSpikeWarningDto(
+    int ProductId,
+    string ProductName,
+    decimal OldCost,
+    decimal NewCost,
+    decimal SpikePercent);
+
 public sealed record PurchaseCommandResult(
     int PurchaseOrderId,
     decimal TotalAmount,
-    bool WasAlreadyProcessed);
+    bool WasAlreadyProcessed,
+    int? ReceiptId = null,
+    PurchaseStatus? NewStatus = null,
+    IReadOnlyList<PriceSpikeWarningDto>? PriceSpikeWarnings = null,
+    IReadOnlyList<WaitingRepairMatchDto>? WaitingRepairs = null);
 
 public sealed record ReceivePurchaseCommand(
     int PurchaseOrderId,
@@ -69,3 +87,88 @@ public sealed record ReturnPurchaseCommand(
     string CreatedBy,
     string IdempotencyKey,
     bool LegacySettlementOverride = false);
+
+public sealed record PartialReceiptLineInput(
+    int PurchaseOrderItemId,
+    int QuantityReceived,
+    decimal? UnitCost = null,
+    decimal? VatRate = null);
+
+public sealed record PartialReceiptRequest(
+    int PurchaseOrderId,
+    int WarehouseId,
+    IReadOnlyCollection<PartialReceiptLineInput> Lines,
+    IReadOnlyCollection<PaymentAllocationInput>? Settlements,
+    string? WaybillNumber,
+    string? InvoiceNumber,
+    DateTime? PaymentDueDateUtc,
+    string? Notes,
+    string CreatedBy,
+    string IdempotencyKey);
+
+public sealed record RecordSupplierPaymentCommand(
+    int SupplierId,
+    decimal Amount,
+    PaymentMethod PaymentMethod,
+    string? ReferenceNo,
+    string? Description,
+    int? PurchaseOrderId,
+    string CreatedBy,
+    DateTime? DueDateUtc = null);
+
+public sealed record SupplierLedgerEntryDto(
+    long Id,
+    int SupplierId,
+    int? PurchaseOrderId,
+    int? PurchaseOrderReceiptId,
+    SupplierTransactionType Type,
+    PaymentMethod PaymentMethod,
+    decimal Amount,
+    DateTime? DueDateUtc,
+    string ReferenceNo,
+    string Description,
+    DateTime CreatedAtUtc,
+    string CreatedBy,
+    bool IsReversed = false,
+    long? ReversedTransactionId = null,
+    string? ReversalReason = null);
+
+public sealed record SupplierAgingSummaryDto(
+    decimal CurrentNotDue,
+    decimal Overdue1To30,
+    decimal Overdue31To60,
+    decimal Overdue61Plus,
+    decimal TotalBalance,
+    decimal OverdueTotal);
+
+public sealed record UpcomingSupplierDueDto(
+    int SupplierId,
+    string SupplierName,
+    int? PurchaseOrderId,
+    string ReferenceNo,
+    decimal Amount,
+    decimal SupplierBalance,
+    DateTime DueDateUtc,
+    bool IsOverdue);
+
+public sealed record SavePurchaseOrderDocumentCommand(
+    int PurchaseOrderId,
+    int? PurchaseOrderReceiptId,
+    string FileName,
+    string RelativePath,
+    string MimeType,
+    long SizeBytes,
+    string Sha256,
+    string UploadedBy);
+
+public sealed record PurchaseOrderDocumentDto(
+    long Id,
+    int PurchaseOrderId,
+    int? PurchaseOrderReceiptId,
+    string FileName,
+    string RelativePath,
+    string MimeType,
+    long SizeBytes,
+    string Sha256,
+    DateTime UploadedAtUtc,
+    string UploadedBy);

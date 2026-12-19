@@ -61,6 +61,8 @@ namespace KamatekCrm.Infrastructure.Data
 
         // --- Kullanıcı Yönetimi ---
         public DbSet<User> Users { get; set; }
+        public DbSet<UserPermissionOverride> UserPermissionOverrides { get; set; }
+        public DbSet<UserSession> UserSessions { get; set; }
 
         // --- Audit Logging ---
         public DbSet<ActivityLog> ActivityLogs { get; set; }
@@ -98,7 +100,31 @@ namespace KamatekCrm.Infrastructure.Data
 
         // --- ERP Major Update (POS & Purchasing) ---
         public DbSet<PosTransaction> PosTransactions { get; set; }
+        public DbSet<ParkedPosCart> ParkedPosCarts { get; set; }
         public DbSet<PurchaseInvoice> PurchaseInvoices { get; set; }
+        public DbSet<PurchaseOrderReceipt> PurchaseOrderReceipts { get; set; }
+        public DbSet<PurchaseOrderDocument> PurchaseOrderDocuments { get; set; }
+        public DbSet<SupplierTransaction> SupplierTransactions { get; set; }
+        public DbSet<SupplierProduct> SupplierProducts { get; set; }
+        public DbSet<SupplierContact> SupplierContacts { get; set; }
+        public DbSet<SupplierDocument> SupplierDocuments { get; set; }
+        public DbSet<SupplierRma> SupplierRmas { get; set; }
+        public DbSet<SupplierInteraction> SupplierInteractions { get; set; }
+        public DbSet<SupplierReminder> SupplierReminders { get; set; }
+
+        // --- Cari, DMS, Notlar, Teklif Teslimat, Paket Şablonları ve Servis Kanıtları ---
+        public DbSet<CustomerDocument> CustomerDocuments { get; set; }
+        public DbSet<CustomerNote> CustomerNotes { get; set; }
+        public DbSet<CustomerPaymentInstrument> CustomerPaymentInstruments { get; set; }
+        public DbSet<TransactionAllocation> TransactionAllocations { get; set; }
+        public DbSet<QuoteDelivery> QuoteDeliveries { get; set; }
+        public DbSet<QuotePackageTemplate> QuotePackageTemplates { get; set; }
+        public DbSet<ServiceJobEvidence> ServiceJobEvidence { get; set; }
+
+        // --- Finans & Hazine 360 ---
+        public DbSet<FinancialAccount> FinancialAccounts { get; set; }
+        public DbSet<CashDayClosing> CashDayClosings { get; set; }
+        public DbSet<RecurringExpense> RecurringExpenses { get; set; }
 
         // --- Stok Görselleri ve Rezervasyon ---
         public DbSet<InventoryImage> InventoryImages { get; set; }
@@ -108,6 +134,7 @@ namespace KamatekCrm.Infrastructure.Data
         public DbSet<CustomerActivity> CustomerActivities { get; set; }
         public DbSet<CustomerInteraction> CustomerInteractions { get; set; }
         public DbSet<CustomerInteractionHistory> CustomerInteractionHistories { get; set; }
+        public DbSet<CustomerInteractionAttachment> CustomerInteractionAttachments { get; set; }
 
         // --- Rota Planlama & Teknisyen Konum ---
         public DbSet<RoutePoint> RoutePoints { get; set; }
@@ -128,6 +155,8 @@ namespace KamatekCrm.Infrastructure.Data
         public DbSet<MaterialKitItem> MaterialKitItems { get; set; }
         public DbSet<KamatekCrm.Shared.Models.Common.SavedView> SavedViews { get; set; }
         public DbSet<KamatekCrm.Shared.Models.Common.ActivityTimelineEntry> ActivityTimelineEntries { get; set; }
+        public DbSet<RepairDeviceCategory> RepairDeviceCategories { get; set; }
+        public DbSet<RepairDeviceType> RepairDeviceTypes { get; set; }
 
         protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
         {
@@ -173,6 +202,21 @@ namespace KamatekCrm.Infrastructure.Data
                 .HasIndex(warehouse => warehouse.IsQuarantine)
                 .IsUnique()
                 .HasFilter("\"IsQuarantine\" = TRUE");
+
+            modelBuilder.Entity<RepairDeviceCategory>(entity =>
+            {
+                entity.HasIndex(c => c.Name).IsUnique();
+                entity.HasIndex(c => new { c.SectorPack, c.IsActive, c.SortOrder });
+            });
+
+            modelBuilder.Entity<RepairDeviceType>(entity =>
+            {
+                entity.HasOne(t => t.Category)
+                    .WithMany(c => c.DeviceTypes)
+                    .HasForeignKey(t => t.CategoryId)
+                    .OnDelete(DeleteBehavior.Cascade);
+                entity.HasIndex(t => new { t.CategoryId, t.Name }).IsUnique();
+            });
 
             // xmin yalnız PostgreSQL sistem sütunudur; SQLite transaction testlerinde
             // fiziksel NOT NULL sütununa dönüşmesine izin verilmez.
@@ -261,6 +305,10 @@ namespace KamatekCrm.Infrastructure.Data
                 entity.HasIndex(e => e.Direction);
                 entity.HasIndex(e => e.BallInCourt);
                 entity.HasIndex(e => e.SnoozedUntilUtc);
+                entity.HasIndex(e => e.IdempotencyKey)
+                    .IsUnique()
+                    .HasFilter("\"IdempotencyKey\" IS NOT NULL")
+                    .HasDatabaseName("UX_CustomerInteractions_IdempotencyKey");
 
                 entity.Property(e => e.LinkedEntityType).HasMaxLength(50);
                 entity.Property(e => e.EntriesJson).HasColumnType("jsonb");
@@ -461,11 +509,92 @@ namespace KamatekCrm.Infrastructure.Data
                       );
             });
 
-            modelBuilder.Entity<Brand>().HasData(
-                new Brand { Id = 1, Name = "Hikvision" },
-                new Brand { Id = 2, Name = "Dahua" },
-                new Brand { Id = 3, Name = "Next" }
-            );
+            modelBuilder.Entity<Brand>(entity =>
+            {
+                entity.Property(e => e.Name).HasMaxLength(150);
+                entity.Property(e => e.LogoPath).HasMaxLength(500);
+                entity.Property(e => e.LogoSha256).HasMaxLength(64);
+                entity.Property(e => e.Website).HasMaxLength(300);
+                entity.HasData(
+                    new Brand { Id = 1, Name = "Hikvision", IsActive = true, CreatedAtUtc = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+                    new Brand { Id = 2, Name = "Dahua", IsActive = true, CreatedAtUtc = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc) },
+                    new Brand { Id = 3, Name = "Next", IsActive = true, CreatedAtUtc = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc) }
+                );
+            });
+
+            modelBuilder.Entity<Product>(entity =>
+            {
+                entity.Property(e => e.LogoPath).HasMaxLength(500);
+            });
+
+            modelBuilder.Entity<Supplier>(entity =>
+            {
+                entity.Property(e => e.LogoPath).HasMaxLength(500);
+                entity.Property(e => e.LogoSha256).HasMaxLength(64);
+            });
+
+            modelBuilder.Entity<User>(entity =>
+            {
+                entity.Property(e => e.SecurityStamp).HasMaxLength(64);
+                entity.Property(e => e.AvatarPath).HasMaxLength(500);
+                entity.Property(e => e.MaxDiscountPercent).HasColumnType("decimal(5,2)");
+            });
+
+            modelBuilder.Entity<UserPermissionOverride>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Permission).HasMaxLength(64).IsRequired();
+                entity.Property(e => e.UpdatedBy).HasMaxLength(128);
+                entity.HasIndex(e => new { e.UserId, e.Permission })
+                      .IsUnique()
+                      .HasDatabaseName("UX_UserPermissionOverrides_User_Perm");
+                entity.HasOne(e => e.User)
+                      .WithMany()
+                      .HasForeignKey(e => e.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<UserSession>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.SessionTokenHash).HasMaxLength(64).IsRequired();
+                entity.Property(e => e.ClientType).HasMaxLength(16).IsRequired();
+                entity.Property(e => e.DeviceName).HasMaxLength(128);
+                entity.Property(e => e.IpAddress).HasMaxLength(64);
+                entity.Property(e => e.RevokedBy).HasMaxLength(128);
+                entity.HasIndex(e => new { e.UserId, e.RevokedAtUtc })
+                      .HasDatabaseName("IX_UserSessions_User_Active");
+                entity.HasOne(e => e.User)
+                      .WithMany()
+                      .HasForeignKey(e => e.UserId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<CustomerInteraction>(entity =>
+            {
+                entity.Property(e => e.ConvertedEntityType).HasMaxLength(48);
+                entity.Property(e => e.ConvertedEntityNumber).HasMaxLength(80);
+                entity.HasIndex(e => new { e.IsActive, e.IsArchived, e.Status, e.Priority, e.SlaDueAtUtc })
+                      .HasDatabaseName("IX_CustomerInteractions_Queue_Priority");
+                entity.HasIndex(e => new { e.AssignedToUserId, e.Status, e.FollowUpDate })
+                      .HasDatabaseName("IX_CustomerInteractions_Assigned_Status");
+            });
+
+            modelBuilder.Entity<CustomerInteractionAttachment>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.FileName).HasMaxLength(260).IsRequired();
+                entity.Property(e => e.RelativePath).HasMaxLength(500).IsRequired();
+                entity.Property(e => e.MimeType).HasMaxLength(100);
+                entity.Property(e => e.Sha256).HasMaxLength(64);
+                entity.Property(e => e.UploadedBy).HasMaxLength(128);
+                entity.HasIndex(e => e.InteractionId)
+                      .HasDatabaseName("IX_CustomerInteractionAttachments_InteractionId");
+                entity.HasOne(e => e.Interaction)
+                      .WithMany()
+                      .HasForeignKey(e => e.InteractionId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
 
             modelBuilder.Entity<Category>().HasData(
                 new Category { Id = 3, Name = "Diafon" }
@@ -627,6 +756,142 @@ namespace KamatekCrm.Infrastructure.Data
                       .OnDelete(DeleteBehavior.Restrict);
             });
 
+            modelBuilder.Entity<ParkedPosCart>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Label).HasMaxLength(160).IsRequired();
+                entity.Property(e => e.CashierName).HasMaxLength(128).IsRequired();
+                entity.Property(e => e.GlobalDiscountPercent).HasColumnType("decimal(5,2)");
+                entity.Property(e => e.ItemsJson).IsRequired();
+                entity.HasIndex(e => new { e.WarehouseId, e.ParkedAtUtc })
+                      .HasDatabaseName("IX_ParkedPosCarts_Warehouse_ParkedAt");
+
+                entity.HasOne(e => e.Warehouse)
+                      .WithMany()
+                      .HasForeignKey(e => e.WarehouseId)
+                      .OnDelete(DeleteBehavior.Cascade);
+
+                entity.HasOne(e => e.Customer)
+                      .WithMany()
+                      .HasForeignKey(e => e.CustomerId)
+                      .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<SupplierContact>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.FullName).HasMaxLength(150).IsRequired();
+                entity.Property(e => e.RoleTitle).HasMaxLength(80);
+                entity.Property(e => e.Phone).HasMaxLength(40);
+                entity.Property(e => e.Email).HasMaxLength(150);
+                entity.Property(e => e.Notes).HasMaxLength(300);
+                entity.HasIndex(e => e.SupplierId).HasDatabaseName("IX_SupplierContacts_SupplierId");
+                entity.HasOne(e => e.Supplier)
+                      .WithMany()
+                      .HasForeignKey(e => e.SupplierId)
+                      .OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<SupplierDocument>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Category).HasMaxLength(40);
+                entity.Property(e => e.FileName).HasMaxLength(260).IsRequired();
+                entity.Property(e => e.RelativePath).HasMaxLength(500).IsRequired();
+                entity.Property(e => e.MimeType).HasMaxLength(100);
+                entity.Property(e => e.Sha256).HasMaxLength(64);
+                entity.Property(e => e.UploadedBy).HasMaxLength(128);
+                entity.Property(e => e.RelatedEntityType).HasMaxLength(48);
+                entity.Property(e => e.DocumentNumber).HasMaxLength(80);
+                entity.HasIndex(e => e.SupplierId).HasDatabaseName("IX_SupplierDocuments_SupplierId");
+                entity.HasOne(e => e.Supplier)
+                      .WithMany()
+                      .HasForeignKey(e => e.SupplierId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(e => e.SupplierTransaction)
+                      .WithMany()
+                      .HasForeignKey(e => e.SupplierTransactionId)
+                      .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<SupplierRma>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.RmaNumber).HasMaxLength(40).IsRequired();
+                entity.Property(e => e.SerialNumber).HasMaxLength(128);
+                entity.Property(e => e.UnitCost).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CreditNoteAmount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.Reason).HasMaxLength(500);
+                entity.Property(e => e.ResolutionNote).HasMaxLength(500);
+                entity.HasIndex(e => e.RmaNumber).IsUnique().HasDatabaseName("UX_SupplierRmas_RmaNumber");
+                entity.HasIndex(e => new { e.SupplierId, e.Status }).HasDatabaseName("IX_SupplierRmas_Supplier_Status");
+                entity.HasOne(e => e.Supplier)
+                      .WithMany()
+                      .HasForeignKey(e => e.SupplierId)
+                      .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.Product)
+                      .WithMany()
+                      .HasForeignKey(e => e.ProductId)
+                      .OnDelete(DeleteBehavior.Restrict);
+                entity.HasOne(e => e.PurchaseOrder)
+                      .WithMany()
+                      .HasForeignKey(e => e.PurchaseOrderId)
+                      .OnDelete(DeleteBehavior.SetNull);
+                entity.HasOne(e => e.ServiceJob)
+                      .WithMany()
+                      .HasForeignKey(e => e.ServiceJobId)
+                      .OnDelete(DeleteBehavior.SetNull);
+                entity.HasOne(e => e.SupplierTransaction)
+                      .WithMany()
+                      .HasForeignKey(e => e.SupplierTransactionId)
+                      .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<SupplierInteraction>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Channel).HasMaxLength(32).IsRequired();
+                entity.Property(e => e.Direction).HasMaxLength(16).IsRequired();
+                entity.Property(e => e.Outcome).HasMaxLength(32).IsRequired();
+                entity.Property(e => e.Subject).HasMaxLength(200).IsRequired();
+                entity.Property(e => e.Summary).HasMaxLength(2000);
+                entity.Property(e => e.RelatedEntityType).HasMaxLength(48);
+                entity.Property(e => e.CreatedBy).HasMaxLength(128);
+                entity.HasIndex(e => new { e.SupplierId, e.CreatedAtUtc })
+                      .HasDatabaseName("IX_SupplierInteractions_Supplier_CreatedAtUtc");
+                entity.HasOne(e => e.Supplier)
+                      .WithMany()
+                      .HasForeignKey(e => e.SupplierId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(e => e.Contact)
+                      .WithMany()
+                      .HasForeignKey(e => e.ContactId)
+                      .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<SupplierReminder>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Title).HasMaxLength(200).IsRequired();
+                entity.Property(e => e.ReminderType).HasMaxLength(32).IsRequired();
+                entity.Property(e => e.Priority).HasMaxLength(16).IsRequired();
+                entity.Property(e => e.Notes).HasMaxLength(1000);
+                entity.Property(e => e.CompletedBy).HasMaxLength(128);
+                entity.Property(e => e.CreatedBy).HasMaxLength(128);
+                entity.HasIndex(e => new { e.IsCompleted, e.DueAtUtc })
+                      .HasDatabaseName("IX_SupplierReminders_Completed_DueAtUtc");
+                entity.HasIndex(e => new { e.SupplierId, e.DueAtUtc })
+                      .HasDatabaseName("IX_SupplierReminders_Supplier_DueAtUtc");
+                entity.HasOne(e => e.Supplier)
+                      .WithMany()
+                      .HasForeignKey(e => e.SupplierId)
+                      .OnDelete(DeleteBehavior.Cascade);
+                entity.HasOne(e => e.Contact)
+                      .WithMany()
+                      .HasForeignKey(e => e.ContactId)
+                      .OnDelete(DeleteBehavior.SetNull);
+            });
+
             modelBuilder.Entity<PurchaseInvoice>(entity =>
             {
                 entity.HasKey(e => e.Id);
@@ -666,6 +931,57 @@ namespace KamatekCrm.Infrastructure.Data
             {
                 entity.HasIndex(e => e.Date);
                 entity.HasIndex(e => e.TransactionType);
+                entity.HasIndex(e => new { e.Date, e.TransactionType }).HasDatabaseName("IX_CashTransactions_Date_Type");
+                entity.HasIndex(e => new { e.AccountId, e.Date }).HasDatabaseName("IX_CashTransactions_Account_Date");
+                entity.Property(e => e.SourceModule).HasMaxLength(48);
+                entity.HasOne(e => e.Account)
+                      .WithMany()
+                      .HasForeignKey(e => e.AccountId)
+                      .OnDelete(DeleteBehavior.SetNull);
+                entity.HasOne(e => e.ReversalOf)
+                      .WithMany()
+                      .HasForeignKey(e => e.ReversalOfId)
+                      .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<FinancialAccount>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Name).HasMaxLength(120).IsRequired();
+                entity.Property(e => e.AccountType).HasMaxLength(32).IsRequired();
+                entity.Property(e => e.Currency).HasMaxLength(8).IsRequired();
+                entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
+            });
+
+            modelBuilder.Entity<CashDayClosing>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.OpeningBalance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.ExpectedCash).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CountedCash).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.Variance).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CardTotal).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.BankTotal).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.ExpenseTotal).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.Notes).HasMaxLength(500);
+                entity.Property(e => e.ClosedBy).HasMaxLength(128).IsRequired();
+                entity.HasOne(e => e.Account)
+                      .WithMany()
+                      .HasForeignKey(e => e.AccountId)
+                      .OnDelete(DeleteBehavior.SetNull);
+            });
+
+            modelBuilder.Entity<RecurringExpense>(entity =>
+            {
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Title).HasMaxLength(160).IsRequired();
+                entity.Property(e => e.Category).HasMaxLength(80).IsRequired();
+                entity.Property(e => e.Amount).HasColumnType("decimal(18,2)");
+                entity.Property(e => e.CreatedBy).HasMaxLength(128).IsRequired();
+                entity.HasOne(e => e.Account)
+                      .WithMany()
+                      .HasForeignKey(e => e.AccountId)
+                      .OnDelete(DeleteBehavior.SetNull);
             });
 
             modelBuilder.Entity<StockTransaction>(entity =>
@@ -1033,6 +1349,25 @@ namespace KamatekCrm.Infrastructure.Data
                             }
                         }
                         break;
+                }
+            }
+
+            foreach (var customerEntry in ChangeTracker.Entries<Customer>())
+            {
+                if (customerEntry.State is EntityState.Added or EntityState.Modified)
+                {
+                    var c = customerEntry.Entity;
+                    c.PhoneDigits = KamatekCrm.Shared.Helpers.CustomerValidationHelper.ExtractPhoneDigits(c.PhoneNumber);
+                    c.SearchText = KamatekCrm.Shared.Helpers.CustomerValidationHelper.BuildCustomerSearchText(
+                        c.FullName,
+                        c.CompanyName,
+                        c.CustomerCode,
+                        c.PhoneDigits,
+                        c.City,
+                        c.District,
+                        c.Neighborhood,
+                        c.Street,
+                        c.Tags);
                 }
             }
         }

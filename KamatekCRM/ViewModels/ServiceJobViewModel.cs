@@ -2,6 +2,7 @@ using KamatekCrm.Helpers;
 using System;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
@@ -28,8 +29,9 @@ namespace KamatekCrm.ViewModels
     /// <summary>
     /// İş kaydı ViewModel - Wizard UI ile KRİTİK İŞ MANTIĞI İÇERİR
     /// </summary>
-    public partial class ServiceJobViewModel : ViewModelBase
+    public partial class ServiceJobViewModel : ViewModelBase, IDisposable
     {
+        private bool _isDisposed;
         private readonly NavigationService _navigationService;
         private readonly IToastService _toastService;
         private readonly ILoadingService _loadingService;
@@ -38,6 +40,7 @@ namespace KamatekCrm.ViewModels
         private readonly PdfService _pdfService;
         private readonly IDialogService _dialogService;
         private readonly ISlaService? _slaService;
+        private readonly IApplicationAuthorizationService? _authorizationService;
         private ServiceJobRowDto? _selectedServiceJob;
         private CancellationTokenSource? _searchCts;
 
@@ -80,7 +83,8 @@ namespace KamatekCrm.ViewModels
             IDialogService dialogService,
             ISlaService? slaService = null,
             IWorkOrderIntelligenceService? intelligenceService = null,
-            IWorkspaceTabLauncher? tabLauncher = null)
+            IWorkspaceTabLauncher? tabLauncher = null,
+            IApplicationAuthorizationService? authorizationService = null)
         {
             ArgumentNullException.ThrowIfNull(serviceJobReadService);
             _navigationService = navigationService;
@@ -93,6 +97,7 @@ namespace KamatekCrm.ViewModels
             _dialogService = dialogService;
             _slaService = slaService;
             _intelligenceService = intelligenceService;
+            _authorizationService = authorizationService;
 
             ServiceJobs = new ObservableCollection<ServiceJobRowDto>();
             Customers = new ObservableCollection<ServiceJobCustomerLookupDto>();
@@ -134,6 +139,21 @@ namespace KamatekCrm.ViewModels
 
         public ServiceJobViewModel() : this(null!, null!, null!, null!, null!, null!, null!)
         {
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed) return;
+            _isDisposed = true;
+            _searchCts?.Cancel();
+            _searchCts?.Dispose();
+            _searchCts = null;
+            _customerSearchCts?.Cancel();
+            _customerSearchCts?.Dispose();
+            _customerSearchCts = null;
+            _productSearchCts?.Cancel();
+            _productSearchCts?.Dispose();
+            _productSearchCts = null;
         }
 
 
@@ -192,7 +212,7 @@ namespace KamatekCrm.ViewModels
         #region Structure Type Properties (Yapı Tipi)
 
         /// <summary>
-        /// Yapı tipleri listesi (ComboBox için)
+        /// Yapı tipleri listesi (ComboBox için — geriye dönük uyumluluk)
         /// </summary>
         public ObservableCollection<StructureType> StructureTypes { get; } = new ObservableCollection<StructureType>
         {
@@ -201,6 +221,73 @@ namespace KamatekCrm.ViewModels
             StructureType.Site,
             StructureType.Commercial
         };
+
+        /// <summary>
+        /// Merkezi Türkçe Yapı Türü seçenekleri (0 İngilizce, 0 ham emoji).
+        /// </summary>
+        public IReadOnlyList<KamatekCrm.Converters.StructureTypeOption> StructureTypeOptions { get; } =
+        [
+            new(StructureType.SingleUnit, KamatekCrm.Converters.StructureTypeLocalization.ToTurkish(StructureType.SingleUnit)),
+            new(StructureType.Apartment, KamatekCrm.Converters.StructureTypeLocalization.ToTurkish(StructureType.Apartment)),
+            new(StructureType.Site, KamatekCrm.Converters.StructureTypeLocalization.ToTurkish(StructureType.Site)),
+            new(StructureType.Commercial, KamatekCrm.Converters.StructureTypeLocalization.ToTurkish(StructureType.Commercial))
+        ];
+
+        // K1A: Keşif Talebi -> Proje & Fiyat Teklifi Köprüsü alanları
+        public ObservableCollection<ServiceJobProjectLookupDto> DiscoveryProjectChoices { get; } =
+        [
+            new ServiceJobProjectLookupDto(0, "+ Yeni Proje Oluştur")
+        ];
+
+        private int _selectedDiscoveryProjectId;
+        public int SelectedDiscoveryProjectId
+        {
+            get => _selectedDiscoveryProjectId;
+            set
+            {
+                if (SetProperty(ref _selectedDiscoveryProjectId, value))
+                {
+                    OnPropertyChanged(nameof(IsCreatingNewDiscoveryProject));
+                }
+            }
+        }
+
+        public bool IsCreatingNewDiscoveryProject => SelectedDiscoveryProjectId <= 0;
+
+        private string _discoveryProjectTitle = string.Empty;
+        public string DiscoveryProjectTitle
+        {
+            get => _discoveryProjectTitle;
+            set => SetProperty(ref _discoveryProjectTitle, value);
+        }
+
+        private string _discoveryProjectDetails = string.Empty;
+        public string DiscoveryProjectDetails
+        {
+            get => _discoveryProjectDetails;
+            set => SetProperty(ref _discoveryProjectDetails, value);
+        }
+
+        private int _discoveryFloorCount = 1;
+        public int DiscoveryFloorCount
+        {
+            get => _discoveryFloorCount;
+            set => SetProperty(ref _discoveryFloorCount, Math.Max(1, value));
+        }
+
+        [RelayCommand]
+        private void OpenLinkedProjectQuote(ServiceJobRowDto? targetJob = null)
+        {
+            var job = targetJob ?? SelectedServiceJob;
+            if (job?.ServiceProjectId is not > 0)
+            {
+                _toastService?.ShowWarning("Bu iş emrine bağlı bir proje teklifi bulunmuyor.");
+                return;
+            }
+
+            var launcher = App.ServiceProvider?.GetService(typeof(IWorkspaceTabLauncher)) as IWorkspaceTabLauncher;
+            launcher?.OpenProjectQuoteTab(job.ServiceProjectId.Value);
+        }
 
         /// <summary>
         /// Seçili yapı tipi
@@ -1510,7 +1597,14 @@ namespace KamatekCrm.ViewModels
             TechnicianNotes = job.TechnicianNotes;
             EstimatedDuration = job.EstimatedDuration;
             SlaDeadline = job.SlaDeadline;
-            SelectedTechnicianId = job.AssignedTechnicianId;
+            var resolvedTechId = job.AssignedTechnicianId
+                ?? (!string.IsNullOrWhiteSpace(job.AssignedTechnician)
+                    ? Technicians.FirstOrDefault(t => string.Equals(t.FullName, job.AssignedTechnician.Trim(), StringComparison.OrdinalIgnoreCase))?.Id
+                    : null);
+            SelectedTechnicianId = resolvedTechId;
+            AssignedTechnician = !string.IsNullOrWhiteSpace(job.AssignedTechnician)
+                ? job.AssignedTechnician
+                : Technicians.FirstOrDefault(t => t.Id == resolvedTechId)?.FullName;
 
             SelectedCustomer = Customers.FirstOrDefault(c => c.Id == job.CustomerId);
             if (SelectedCustomer != null && job.CustomerAssetId.HasValue)
@@ -1568,7 +1662,9 @@ namespace KamatekCrm.ViewModels
                 _pdfService,
                 _dialogService,
                 _slaService,
-                _intelligenceService);
+                _intelligenceService,
+                _tabLauncher,
+                _authorizationService);
             
             await newVm.InitializeForCreateAsync();
 
@@ -1709,7 +1805,8 @@ namespace KamatekCrm.ViewModels
                 _serviceJobCommandService,
                 _serviceJobReadService,
                 _pdfService,
-                _dialogService);
+                _dialogService,
+                authorizationService: _authorizationService);
 
             await editVm.InitializeForEditAsync(job);
             if (_tabLauncher is not null)
@@ -1744,7 +1841,8 @@ namespace KamatekCrm.ViewModels
                 _serviceJobCommandService,
                 _serviceJobReadService,
                 _pdfService,
-                _dialogService);
+                _dialogService,
+                authorizationService: _authorizationService);
 
             await editVm.InitializeForEditAsync(targetJob);
             editVm.IsDiscoveryOnly = false;
@@ -2379,6 +2477,9 @@ namespace KamatekCrm.ViewModels
         private async Task LoadCustomerProjects()
         {
             CustomerProjects.Clear();
+            DiscoveryProjectChoices.Clear();
+            DiscoveryProjectChoices.Add(new ServiceJobProjectLookupDto(0, "+ Yeni Proje Oluştur"));
+            SelectedDiscoveryProjectId = 0;
             if (SelectedCustomer == null) return;
 
             try
@@ -2389,7 +2490,11 @@ namespace KamatekCrm.ViewModels
                     _toastService.ShowError(result.Error);
                     return;
                 }
-                foreach (var project in result.Value!) CustomerProjects.Add(project);
+                foreach (var project in result.Value!)
+                {
+                    CustomerProjects.Add(project);
+                    DiscoveryProjectChoices.Add(project);
+                }
             }
             catch (Exception ex)
             {
@@ -2613,7 +2718,8 @@ namespace KamatekCrm.ViewModels
                     CompletedDate = _isEditing ? SelectedServiceJob?.CompletedDate : null,
                     ScheduledDate = ScheduledDate,
                     AssignedTechnicianId = SelectedTechnicianId,
-                    AssignedTechnician = Technicians.FirstOrDefault(item => item.Id == SelectedTechnicianId)?.FullName,
+                    AssignedUserId = SelectedTechnicianId,
+                    AssignedTechnician = Technicians.FirstOrDefault(item => item.Id == SelectedTechnicianId)?.FullName ?? AssignedTechnician,
                     Priority = SelectedPriority,
                     LaborCost = LaborCost,
                     DiscountAmount = DiscountAmount,
@@ -2648,7 +2754,19 @@ namespace KamatekCrm.ViewModels
                         NewAssetLocation)
                     : null;
 
+                var discoveryProject = IsDiscoveryOnly
+                    ? new ServiceJobDiscoveryProjectInput(
+                        ExistingProjectId: SelectedDiscoveryProjectId > 0 ? SelectedDiscoveryProjectId : null,
+                        ProjectTitle: string.IsNullOrWhiteSpace(DiscoveryProjectTitle) ? null : DiscoveryProjectTitle.Trim(),
+                        StructureType: SelectedStructureType,
+                        DiscoverySummary: string.IsNullOrWhiteSpace(DiscoveryProjectDetails) ? Description : DiscoveryProjectDetails.Trim(),
+                        BlockCount: ShowBlockCount ? BlockCount : 1,
+                        FloorCount: DiscoveryFloorCount,
+                        UnitCount: TotalUnitCount)
+                    : null;
+
                 bool wasEditing = _isEditing;
+                bool wasDiscovery = IsDiscoveryOnly;
                 if (_loadingService != null) _loadingService.Show("İş emri kaydediliyor...");
                 var saveResult = await _serviceJobCommandService.SaveAsync(new ServiceJobSaveRequest(
                     jobToSave,
@@ -2656,12 +2774,19 @@ namespace KamatekCrm.ViewModels
                     wasEditing,
                     App.CurrentUser?.Username ?? "Sistem",
                     quickCustomer,
-                    newAsset));
+                    newAsset,
+                    discoveryProject));
 
                 if (saveResult.IsFailure || saveResult.Value is null)
                 {
                     _toastService?.ShowError(saveResult.Error);
                     return;
+                }
+
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", saveResult.Value.JobId));
+                if (saveResult.Value.LinkedProjectId.HasValue && saveResult.Value.LinkedProjectId.Value > 0)
+                {
+                    EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ProjectQuote", saveResult.Value.LinkedProjectId.Value));
                 }
 
                 if (quickCustomer is not null || newAsset is not null) await LoadWorkspace();
@@ -2671,9 +2796,12 @@ namespace KamatekCrm.ViewModels
                 string reservationMessage = saveResult.Value.ReservationCount > 0
                     ? $" {saveResult.Value.ReservationCount} stok rezervasyonu oluşturuldu."
                     : string.Empty;
+                string projectBridgeMessage = saveResult.Value.LinkedProjectId.HasValue && wasDiscovery
+                    ? " Proje & Fiyat Teklifi ekranına taslak olarak aktarıldı."
+                    : string.Empty;
                 _toastService?.ShowSuccess(
                     (wasEditing ? "İş kaydı başarıyla güncellendi." : "İş kaydı başarıyla oluşturuldu.") +
-                    reservationMessage);
+                    reservationMessage + projectBridgeMessage);
                 SaveCompleted?.Invoke();
             }
             catch (Exception ex)
@@ -2819,6 +2947,10 @@ namespace KamatekCrm.ViewModels
 
             // Single-page form reset
             SelectedStructureType = StructureType.SingleUnit;
+            SelectedDiscoveryProjectId = 0;
+            DiscoveryProjectTitle = string.Empty;
+            DiscoveryProjectDetails = string.Empty;
+            DiscoveryFloorCount = 1;
             SelectedCustomer = null;
             SelectedJobCategory = JobCategory.CCTV;
             // Kategorileri temizle

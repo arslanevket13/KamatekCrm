@@ -17,5 +17,6 @@ public enum ApplicationPermission
     ViewCustomerIdentityData,
     ProcessReturns,
     ManageQuotes,
-    AccessDiagnostics
+    AccessDiagnostics,
+    ViewCosts
 }

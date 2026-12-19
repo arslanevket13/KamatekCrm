@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
+using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
+using KamatekCrm.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace KamatekCrm.Services
@@ -17,14 +20,19 @@ namespace KamatekCrm.Services
     {
         private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
         private readonly IAuthService _authService;
+        private readonly ICustomerDocumentService? _customerDocumentService;
         private readonly string _archivePath;
 
-        public AttachmentService(IAuthService authService, IDbContextFactory<AppDbContext> dbContextFactory)
+        public AttachmentService(
+            IAuthService authService,
+            IDbContextFactory<AppDbContext> dbContextFactory,
+            ICustomerDocumentService? customerDocumentService = null)
         {
             _authService = authService;
             _dbContextFactory = dbContextFactory ?? throw new ArgumentNullException(nameof(dbContextFactory));
+            _customerDocumentService = customerDocumentService;
             
-            // Arşiv klasörü: %AppData%/KamatekArchive
+            // Arşiv klasörü (yalnızca müşteri dışı eski varlıklar için yedek): %AppData%/KamatekArchive
             var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
             _archivePath = Path.Combine(appData, "KamatekArchive");
             
@@ -36,7 +44,7 @@ namespace KamatekCrm.Services
         }
 
         /// <summary>
-        /// Dosya yükle ve kaydet
+        /// Dosya yükle ve kaydet (Müşteri kapsamlı varlıkları Unified Smart DMS'e delege eder).
         /// </summary>
         public Attachment UploadFile(AttachmentEntityType entityType, int entityId, string sourceFilePath, string? description = null)
         {
@@ -47,6 +55,29 @@ namespace KamatekCrm.Services
             {
                 // Dosya güvenlik ve boyut doğrulaması (Magic Bytes + Max 25MB)
                 FileSecurityValidator.ValidateAttachment(sourceFilePath);
+
+                if (_customerDocumentService is not null && TryResolveCustomerContext(entityType, entityId, out var customerId, out var category))
+                {
+                    var uploadRequest = new CustomerDocumentUploadRequest
+                    {
+                        CustomerId = customerId,
+                        Category = category,
+                        Title = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                        SourceModule = "AttachmentBridge",
+                        SourceEntityType = entityType.ToString(),
+                        SourceEntityId = entityId,
+                        CapturedByOverride = _authService.CurrentUser?.AdSoyad ?? "Sistem"
+                    };
+
+                    var result = Task.Run(() => _customerDocumentService.UploadFromFileAsync(uploadRequest, sourceFilePath))
+                        .GetAwaiter()
+                        .GetResult();
+
+                    if (!result.IsSuccess || result.Value is null)
+                        throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error) ? "Belge Unified DMS'e kaydedilemedi." : result.Error);
+
+                    return MapDocumentToAttachment(result.Value.Document, entityType, entityId);
+                }
 
                 var fileInfo = new FileInfo(sourceFilePath);
                 var originalFileName = Path.GetFileName(fileInfo.Name);
@@ -85,7 +116,7 @@ namespace KamatekCrm.Services
         }
 
         /// <summary>
-        /// Stream'den dosya yükle (drag & drop için)
+        /// Stream'den dosya yükle (drag &amp; drop için — Müşteri kapsamlı varlıkları Unified Smart DMS'e delege eder).
         /// </summary>
         public Attachment UploadFromStream(AttachmentEntityType entityType, int entityId, Stream stream, string fileName, string? description = null)
         {
@@ -96,6 +127,33 @@ namespace KamatekCrm.Services
 
                 // Dosya güvenlik ve boyut doğrulaması (Magic Bytes + Max 25MB)
                 FileSecurityValidator.ValidateAttachmentStream(stream, extension);
+
+                if (_customerDocumentService is not null && TryResolveCustomerContext(entityType, entityId, out var customerId, out var category))
+                {
+                    using var buffer = new MemoryStream();
+                    stream.CopyTo(buffer);
+                    var bytes = buffer.ToArray();
+
+                    var uploadRequest = new CustomerDocumentUploadRequest
+                    {
+                        CustomerId = customerId,
+                        Category = category,
+                        Title = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+                        SourceModule = "AttachmentBridge",
+                        SourceEntityType = entityType.ToString(),
+                        SourceEntityId = entityId,
+                        CapturedByOverride = _authService.CurrentUser?.AdSoyad ?? "Sistem"
+                    };
+
+                    var result = Task.Run(() => _customerDocumentService.UploadBytesAsync(uploadRequest, bytes, cleanFileName))
+                        .GetAwaiter()
+                        .GetResult();
+
+                    if (!result.IsSuccess || result.Value is null)
+                        throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error) ? "Belge Unified DMS'e kaydedilemedi." : result.Error);
+
+                    return MapDocumentToAttachment(result.Value.Document, entityType, entityId);
+                }
 
                 var guidFileName = FileSecurityValidator.GenerateSecureFileName(cleanFileName);
                 var destinationPath = Path.Combine(_archivePath, guidFileName);
@@ -186,15 +244,100 @@ namespace KamatekCrm.Services
         /// </summary>
         public void OpenFile(Attachment attachment)
         {
-            if (!File.Exists(attachment.FilePath))
+            var resolvedPath = EvidenceStorageHelper.ResolveFullPath(attachment.FilePath);
+            if (string.IsNullOrWhiteSpace(resolvedPath) || !File.Exists(resolvedPath))
                 throw new FileNotFoundException("Dosya bulunamadı.", attachment.FilePath);
 
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
-                FileName = attachment.FilePath,
+                FileName = resolvedPath,
                 UseShellExecute = true
             });
         }
+
+        private bool TryResolveCustomerContext(
+            AttachmentEntityType entityType,
+            int entityId,
+            out int customerId,
+            out CustomerDocumentCategory category)
+        {
+            customerId = 0;
+            category = CustomerDocumentCategory.Other;
+
+            if (entityId <= 0)
+                return false;
+
+            switch (entityType)
+            {
+                case AttachmentEntityType.Customer:
+                    customerId = entityId;
+                    category = CustomerDocumentCategory.Other;
+                    return true;
+
+                case AttachmentEntityType.ServiceJob:
+                {
+                    using var context = _dbContextFactory.CreateDbContext();
+                    var resolved = context.ServiceJobs
+                        .AsNoTracking()
+                        .Where(j => j.Id == entityId)
+                        .Select(j => (int?)j.CustomerId)
+                        .FirstOrDefault();
+                    if (!resolved.HasValue || resolved.Value <= 0)
+                        return false;
+                    customerId = resolved.Value;
+                    category = CustomerDocumentCategory.ServiceDelivery;
+                    return true;
+                }
+
+                case AttachmentEntityType.Quote:
+                {
+                    using var context = _dbContextFactory.CreateDbContext();
+                    var resolved = context.Quotes
+                        .AsNoTracking()
+                        .Where(q => q.Id == entityId)
+                        .Select(q => q.CustomerId)
+                        .FirstOrDefault();
+                    if (!resolved.HasValue || resolved.Value <= 0)
+                        return false;
+                    customerId = resolved.Value;
+                    category = CustomerDocumentCategory.QuoteContract;
+                    return true;
+                }
+
+                case AttachmentEntityType.Invoice:
+                {
+                    using var context = _dbContextFactory.CreateDbContext();
+                    var resolved = context.SalesOrders
+                        .AsNoTracking()
+                        .Where(s => s.Id == entityId)
+                        .Select(s => s.CustomerId)
+                        .FirstOrDefault();
+                    if (!resolved.HasValue || resolved.Value <= 0)
+                        return false;
+                    customerId = resolved.Value;
+                    category = CustomerDocumentCategory.InvoiceReceipt;
+                    return true;
+                }
+
+                default:
+                    return false;
+            }
+        }
+
+        private Attachment MapDocumentToAttachment(CustomerDocumentDto doc, AttachmentEntityType entityType, int entityId) => new()
+        {
+            Id = doc.Id <= int.MaxValue ? (int)doc.Id : 0,
+            EntityType = entityType,
+            EntityId = entityId,
+            FileName = doc.OriginalFileName,
+            FilePath = _customerDocumentService?.ResolveFullPath(doc.RelativePath) ?? doc.RelativePath,
+            Path = doc.RelativePath,
+            FileSize = doc.ByteSize,
+            ContentType = doc.MimeType,
+            UploadDate = doc.CapturedAtUtc,
+            UploadedBy = doc.CapturedBy,
+            Description = doc.Title
+        };
 
         private static string GetContentType(string extension)
         {

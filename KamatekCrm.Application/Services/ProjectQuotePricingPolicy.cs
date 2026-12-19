@@ -11,8 +11,68 @@ namespace KamatekCrm.ApplicationCore.Services;
 /// </summary>
 public static class ProjectQuotePricingPolicy
 {
+    public const decimal LowMarginThresholdPercent = 15m;
     private const int MaximumNodeCount = 10_000;
     private const int MaximumItemCount = 50_000;
+
+    public static string NormalizeCurrency(string? currencyCode)
+    {
+        var code = (currencyCode ?? "TRY").Trim().ToUpperInvariant();
+        return code is "USD" or "EUR" ? code : "TRY";
+    }
+
+    public static string CurrencySymbol(string? currencyCode) => NormalizeCurrency(currencyCode) switch
+    {
+        "USD" => "$",
+        "EUR" => "€",
+        _ => "₺"
+    };
+
+    public static Result<ProjectQuotePricingResult> CalculateWithCurrency(
+        string? scopeJson,
+        decimal discountPercent,
+        decimal vatRate,
+        string? currencyCode,
+        decimal exchangeRate)
+    {
+        var normalizedCurrency = NormalizeCurrency(currencyCode);
+        var effectiveRate = normalizedCurrency == "TRY" ? 1m : exchangeRate;
+        if (effectiveRate <= 0m)
+            return Result.Failure<ProjectQuotePricingResult>("Döviz kuru 0'dan büyük olmalıdır.");
+
+        var baseResult = Calculate(scopeJson, discountPercent, vatRate);
+        if (baseResult.IsFailure || baseResult.Value is null)
+            return baseResult;
+
+        return Result.Success(baseResult.Value with
+        {
+            CurrencyCode = normalizedCurrency,
+            ExchangeRate = effectiveRate
+        });
+    }
+
+    public static Result<ProjectQuotePricingResult> CalculateWithCurrency(
+        IEnumerable<ScopeNode> roots,
+        decimal discountPercent,
+        decimal vatRate,
+        string? currencyCode,
+        decimal exchangeRate)
+    {
+        var normalizedCurrency = NormalizeCurrency(currencyCode);
+        var effectiveRate = normalizedCurrency == "TRY" ? 1m : exchangeRate;
+        if (effectiveRate <= 0m)
+            return Result.Failure<ProjectQuotePricingResult>("Döviz kuru 0'dan büyük olmalıdır.");
+
+        var baseResult = Calculate(roots, discountPercent, vatRate);
+        if (baseResult.IsFailure || baseResult.Value is null)
+            return baseResult;
+
+        return Result.Success(baseResult.Value with
+        {
+            CurrencyCode = normalizedCurrency,
+            ExchangeRate = effectiveRate
+        });
+    }
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

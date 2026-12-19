@@ -31,5 +31,7 @@ namespace KamatekCrm.ApplicationCore.DTOs.Customers
         public CustomerSegment Segment { get; set; } = CustomerSegment.None;
         public DateTime? BirthDate { get; set; }
         public string? Tags { get; set; }
+        public uint ExpectedRowVersion { get; set; }
+        public string? PerformedBy { get; set; }
     }
 }

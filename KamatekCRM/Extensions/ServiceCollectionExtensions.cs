@@ -47,6 +47,7 @@ namespace KamatekCrm.Extensions
             services.AddSingleton<IQuotationLauncher, QuotationLauncher>();
             services.AddSingleton<EventAggregator>();
             services.AddSingleton<KamatekCrm.ApplicationCore.Interfaces.IInteractionEventNotifier, InteractionEventNotifier>();
+            services.AddSingleton<KamatekCrm.ApplicationCore.Interfaces.IWorkstationDataChangeNotifier, WorkstationDataChangeNotifier>();
             services.AddTransient<InvoiceScannerService>();
             services.AddTransient<NotificationService>();
             services.AddTransient<PdfInvoiceParserService>();
@@ -60,6 +61,9 @@ namespace KamatekCrm.Extensions
             services.AddTransient<KamatekCrm.Shared.Services.IDiscoveryPdfService>(sp => sp.GetRequiredService<PdfService>());
             services.AddTransient<KamatekCrm.Shared.Services.IQuotationPdfService>(sp => sp.GetRequiredService<PdfService>());
             services.AddTransient<KamatekCrm.Shared.Services.IInstallationPdfService>(sp => sp.GetRequiredService<PdfService>());
+            services.AddTransient<KamatekCrm.ApplicationCore.Interfaces.IFinancePdfService>(sp => sp.GetRequiredService<PdfService>());
+            services.AddTransient<KamatekCrm.ApplicationCore.Interfaces.IIamAuditPdfService>(sp => sp.GetRequiredService<PdfService>());
+            services.AddTransient<KamatekCrm.ApplicationCore.Interfaces.IInteractionSummaryPdfService>(sp => sp.GetRequiredService<PdfService>());
 
             services.AddTransient<ReportService>();
             services.AddTransient<SmsService>();
@@ -74,6 +78,7 @@ namespace KamatekCrm.Extensions
             // Domain Services
             services.AddTransient<IInventoryDomainService, InventoryDomainService>();
             services.AddSingleton<IProductImageService, ProductImageService>();
+            services.AddSingleton<KamatekCrm.ApplicationCore.Interfaces.ILogoMediaService, LogoMediaService>();
 
             // Diagnostics (Geliştirici Merkezi altyapısı)
             // ConfigureLogging() App.OnStartup başında çalıştığı için örnekler hazırdır.
@@ -86,9 +91,12 @@ namespace KamatekCrm.Extensions
 
             services.AddSingleton<Diagnostics.Authorization.DiagnosticAccessGuard>();
             services.AddSingleton<DiagnosticDataService>();
+            services.AddSingleton<KamatekCrm.Shared.Diagnostics.LiveDiagnosticsHub>(_ => KamatekCrm.Shared.Diagnostics.LiveDiagnosticsHub.Instance);
 
             // Background & System Services
-            services.AddSingleton<IManagedPostgresService, ManagedPostgresService>();
+            services.AddSingleton<ISystemPostgresDetector, SystemPostgresDetector>();
+            services.AddTransient<IPostgresProvisioningService, PostgresProvisioningService>();
+            services.AddTransient<IPostgresAutoInstallerService, PostgresAutoInstallerService>();
             services.AddSingleton<IRecoveryKeyService, RecoveryKeyService>();
             services.AddTransient<ISlaService, SlaService>();
             services.AddTransient<IBackupService, BackupService>();

@@ -632,16 +632,59 @@
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
 
                             <StackPanel Grid.Row="0">
-                                <TextBlock Text="💾 Veritabanı &amp; Yedekleme Yönetimi" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,4"/>
+                                <TextBlock Text="Veritabanı &amp; Yedekleme Yönetimi" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,4"/>
                                 <TextBlock Text="SHA-256 manifestiyle doğrulanan yedek oluşturun; geri yüklemeden önce otomatik kurtarma noktası alınır." FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,20"/>
                             </StackPanel>
 
+                            <!-- Aktif Veritabanı Sunucusu Durumu Kartı -->
+                            <Border Grid.Row="1" Padding="16" CornerRadius="5" Margin="0,0,0,16"
+                                    Background="{DynamicResource SurfacePageBrush}"
+                                    BorderBrush="{DynamicResource SubtleBorderBrush}"
+                                    BorderThickness="1">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                            <ui:SymbolIcon Symbol="Database24" FontSize="16"
+                                                           Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
+                                            <TextBlock Text="Aktif Veritabanı Sunucusu" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding DatabaseModeStatusText}" FontSize="15" FontWeight="Bold"
+                                                   Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                        <TextBlock Text="{Binding DatabaseServiceStatusText}" FontSize="11.5"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2,0,6"/>
+                                        <TextBlock Text="{Binding PgDumpStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ui:Button Icon="{ui:SymbolIcon ArrowSync24}"
+                                                   Command="{Binding RefreshDatabaseStatusCommand}"
+                                                   Appearance="Secondary" Height="36" Width="36" Padding="0" Margin="0,0,8,0"
+                                                   ToolTip="Veritabanı ve pg_dump durumunu yenile"
+                                                   AutomationProperties.Name="Veritabanı Durumunu Yenile"
+                                                   Cursor="Hand"/>
+                                        <ui:Button Content="Veritabanı Sunucusunu Yeniden Yapılandır"
+                                                   Icon="{ui:SymbolIcon Settings24}"
+                                                   Command="{Binding ReconfigureDatabaseServerCommand}"
+                                                   Appearance="Secondary" Height="36" Padding="14,0"
+                                                   AutomationProperties.Name="Veritabanı Sunucusunu Yeniden Yapılandır"
+                                                   Cursor="Hand"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <!-- Backup Folder Setting -->
-                            <Border Grid.Row="1" Padding="16" CornerRadius="10" Margin="0,0,0,16" Background="{DynamicResource SurfacePageBrush}">
+                            <Border Grid.Row="2" Padding="16" CornerRadius="10" Margin="0,0,0,16" Background="{DynamicResource SurfacePageBrush}">
                                 <StackPanel>
                                     <TextBlock Text="Yedekleme Klasör Konumu" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource TextHeadingBrush}"/>
                                     <Grid Margin="0,8,0,0">
@@ -655,7 +698,7 @@
                                 </StackPanel>
                             </Border>
 
-                            <Border Grid.Row="2" Padding="16" CornerRadius="10" Margin="0,0,0,20" Background="{DynamicResource SurfacePageBrush}">
+                            <Border Grid.Row="3" Padding="16" CornerRadius="10" Margin="0,0,0,20" Background="{DynamicResource SurfacePageBrush}">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*"/>
@@ -683,7 +726,7 @@
                                 </Grid>
                             </Border>
 
-                            <Border Grid.Row="3" Padding="16" CornerRadius="10" Margin="0,0,0,20" Background="{DynamicResource SurfacePageBrush}">
+                            <Border Grid.Row="4" Padding="16" CornerRadius="10" Margin="0,0,0,20" Background="{DynamicResource SurfacePageBrush}">
                                 <Grid>
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="Auto"/>

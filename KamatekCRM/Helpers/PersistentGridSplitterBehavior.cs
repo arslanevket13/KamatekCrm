@@ -80,6 +80,14 @@ namespace KamatekCrm.Helpers
                 for (var i = 0; i < columns.Count; i++)
                 {
                     var column = columns[i];
+
+                    // Sağdaki son detay sütunu pencere yeniden boyutlandırmada esnek kalır (1*)
+                    if (i == columns.Count - 1)
+                    {
+                        column.Width = new GridLength(1, GridUnitType.Star);
+                        continue;
+                    }
+
                     var width = saved[i];
 
                     if (column.MinWidth > 0 && width < column.MinWidth) width = column.MinWidth;

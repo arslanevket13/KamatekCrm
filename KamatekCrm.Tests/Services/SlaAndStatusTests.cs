@@ -39,8 +39,8 @@ namespace KamatekCrm.Tests.Services
             var dbFactoryMock = new Mock<IDbContextFactory<AppDbContext>>();
             var slaService = new SlaService(dbFactoryMock.Object);
 
-            // Cumartesi 16:00 UTC başlangıç. Mesai 18:00'de bitiyor (kalan mesai 2 saat).
-            // SLA süresi 4 saat (Cumartesi 2 saat kullanılır, Pazar atlanır, Pazartesi sabah 09:00'da kalan 2 saat başlar -> Pazartesi 11:00 biter).
+            // 24 Ekim 2026 Cumartesi 16:00 UTC = 19:00 yerel; mesai 18:00'de bitmiş durumda.
+            // 4 saatlik SLA: Pazar atlanır, Pazartesi 09:00 yerel'den 4 saat -> 13:00 yerel = 10:00 UTC.
             var saturdayAfternoon = new DateTime(2026, 10, 24, 16, 0, 0, DateTimeKind.Utc); // 24 Ekim 2026 Cumartesi
             var slaDuration = TimeSpan.FromHours(4);
 
@@ -49,8 +49,36 @@ namespace KamatekCrm.Tests.Services
 
             // Assert
             deadline.DayOfWeek.Should().Be(DayOfWeek.Monday);
-            deadline.Hour.Should().Be(11);
+            deadline.Hour.Should().Be(10);
             deadline.Minute.Should().Be(0);
+        }
+
+        [Fact]
+        public void SlaService_CalculateWorkingHoursDeadline_ShouldSkipReligiousHolidays_AndRespectHalfDayArefe()
+        {
+            var dbFactoryMock = new Mock<IDbContextFactory<AppDbContext>>();
+            var slaService = new SlaService(dbFactoryMock.Object);
+
+            // 8 Mart 2027 Pazartesi Ramazan Bayramı arefesi: mesai 13:00'te biter.
+            // 06:00 UTC = 09:00 yerel; 2 saatlik SLA -> 11:00 yerel = 08:00 UTC (aynı gün).
+            var arefeStartUtc = new DateTime(2027, 3, 8, 6, 0, 0, DateTimeKind.Utc);
+            var arefeDeadline = slaService.CalculateWorkingHoursDeadline(arefeStartUtc, TimeSpan.FromHours(2));
+            arefeDeadline.Date.Should().Be(new DateTime(2027, 3, 8));
+            arefeDeadline.Hour.Should().Be(8);
+            arefeDeadline.Minute.Should().Be(0);
+
+            // 4 saatlik SLA tamamen arefe sabahı (09:00-13:00) doldurulur -> 13:00 yerel = 10:00 UTC.
+            var halfDayFull = slaService.CalculateWorkingHoursDeadline(arefeStartUtc, TimeSpan.FromHours(4));
+            halfDayFull.Should().Be(new DateTime(2027, 3, 8, 10, 0, 0, DateTimeKind.Utc));
+
+            // 09:00 UTC = 12:00 yerel (arefe son 1 saat); kalan 1 saat 9-11 Mart bayramı atlanıp
+            // 12 Mart Cuma 09:00 yerel'den devam eder -> 10:00 yerel = 07:00 UTC.
+            var afterHalfDayStart = new DateTime(2027, 3, 8, 9, 0, 0, DateTimeKind.Utc);
+            var holidayDeadline = slaService.CalculateWorkingHoursDeadline(afterHalfDayStart, TimeSpan.FromHours(2));
+            holidayDeadline.DayOfWeek.Should().Be(DayOfWeek.Friday);
+            holidayDeadline.Date.Should().Be(new DateTime(2027, 3, 12));
+            holidayDeadline.Hour.Should().Be(7);
+            holidayDeadline.Minute.Should().Be(0);
         }
 
         [Theory]

@@ -51,6 +51,11 @@ namespace KamatekCrm.ApplicationCore.DTOs.CustomerInteractions
         public InteractionDirection Direction { get; set; } = InteractionDirection.InboundRequest;
         public BallInCourtStatus BallInCourt { get; set; } = BallInCourtStatus.Us;
         public DateTime? SnoozedUntilUtc { get; set; }
+        public DateTime? SlaDueAtUtc { get; set; }
+        public DateTime? SlaWarnedAtUtc { get; set; }
+        public DateTime? SlaEscalatedAtUtc { get; set; }
+        /// <summary>Takip tarihi varsa o, yoksa SLA hedefi; geri sayım ve gecikme için tek etkin tarih.</summary>
+        public DateTime? EffectiveDueUtc => FollowUpDate ?? SlaDueAtUtc;
         public string? LinkedEntityType { get; set; }
         public int? LinkedEntityId { get; set; }
         public string EntriesJson { get; set; } = "[]";
@@ -63,10 +68,10 @@ namespace KamatekCrm.ApplicationCore.DTOs.CustomerInteractions
         {
             get
             {
-                if (!FollowUpDate.HasValue || FollowUpDate.Value >= DateTime.UtcNow ||
+                if (!EffectiveDueUtc.HasValue || EffectiveDueUtc.Value >= DateTime.UtcNow ||
                     Status == InteractionStatus.Completed || Status == InteractionStatus.Cancelled)
                     return 0;
-                return (int)Math.Max(1, (DateTime.UtcNow - FollowUpDate.Value).TotalDays);
+                return (int)Math.Max(1, (DateTime.UtcNow - EffectiveDueUtc.Value).TotalDays);
             }
         }
 
@@ -104,12 +109,12 @@ namespace KamatekCrm.ApplicationCore.DTOs.CustomerInteractions
             {
                 if (Status == InteractionStatus.Completed || Status == InteractionStatus.Cancelled)
                     return string.Empty;
-                if (!FollowUpDate.HasValue)
+                if (!EffectiveDueUtc.HasValue)
                     return string.Empty;
 
-                var targetUtc = FollowUpDate.Value.Kind == DateTimeKind.Utc
-                    ? FollowUpDate.Value
-                    : FollowUpDate.Value.ToUniversalTime();
+                var targetUtc = EffectiveDueUtc.Value.Kind == DateTimeKind.Utc
+                    ? EffectiveDueUtc.Value
+                    : EffectiveDueUtc.Value.ToUniversalTime();
                 var delta = targetUtc - DateTime.UtcNow;
                 if (delta.TotalMinutes < 0)
                     return "Gecikti";

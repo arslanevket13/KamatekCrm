@@ -48,8 +48,41 @@ namespace KamatekCrm.Shared.Models
         public string? PaymentTerms { get; set; }
         public string? RevisionsJson { get; set; }
 
+        // PQ2/PQ3: Döviz, kur tarihi, onay kanalı ve dönüşüm izi
+        public string CurrencyCode { get; set; } = "TRY";
+        public decimal ExchangeRate { get; set; } = 1m;
+        public DateTime? ExchangeRateDateUtc { get; set; }
+        public string? ApprovalChannel { get; set; }
+        public int? ConvertedJobId { get; set; }
+        public DateTime? ConvertedAtUtc { get; set; }
+        public decimal DepositAmount { get; set; }
+
+        // K1A: Keşif Talebi -> Proje & Fiyat Teklifi Köprüsü (ConvertedJobId'den kesin ayrı!)
+        public int? DiscoveryJobId { get; set; }
+        public StructureType? StructureType { get; set; }
+        public string? DiscoverySummary { get; set; }
+        public int? EstimatedBlockCount { get; set; }
+        public int? EstimatedFloorCount { get; set; }
+        public int? EstimatedUnitCount { get; set; }
+        public DateTime? UpdatedAtUtc { get; set; }
+
         [ForeignKey(nameof(CustomerId))]
         public virtual Customer? Customer { get; set; }
+    }
+
+    public class QuotePackageTemplate
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
+        public string Category { get; set; } = "Genel";
+        public string? Description { get; set; }
+        public string ScopeNodesJson { get; set; } = "[]";
+        public decimal DefaultDiscountPercent { get; set; }
+        public decimal DefaultKdvRate { get; set; } = 20m;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
+        public string CreatedBy { get; set; } = "Sistem";
+        public DateTime UpdatedAtUtc { get; set; } = DateTime.UtcNow;
+        public bool IsDeleted { get; set; }
     }
 
     /// <summary>

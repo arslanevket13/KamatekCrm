@@ -233,7 +233,10 @@ namespace KamatekCrm.Services
             {
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
-            catch (OperationCanceledException catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "NetworkDiscoveryService.cs"); }
+            catch (OperationCanceledException)
+            {
+                // Beklenen UDP keşif zaman aşımı; stack trace basılmaz.
+            }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Alt ağ taraması sırasında beklenmeyen durum.");
@@ -251,6 +254,12 @@ namespace KamatekCrm.Services
             if (string.IsNullOrEmpty(subnetPrefix))
                 return string.Empty;
 
+            int targetPort = KamatekCrm.Settings.AppSettings.SystemPostgresPort > 0
+                ? KamatekCrm.Settings.AppSettings.SystemPostgresPort
+                : 5432;
+            int probedCount = 0;
+            int expectedFailureCount = 0;
+
             using var semaphore = new SemaphoreSlim(32, 32);
             using var searchCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             string? foundIp = null;
@@ -263,23 +272,43 @@ namespace KamatekCrm.Services
                 {
                     if (searchCts.IsCancellationRequested || foundIp != null) return;
 
-                    await semaphore.WaitAsync(searchCts.Token).ConfigureAwait(false);
+                    try
+                    {
+                        await semaphore.WaitAsync(searchCts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        return;
+                    }
+
                     try
                     {
                         if (searchCts.IsCancellationRequested || foundIp != null) return;
+                        Interlocked.Increment(ref probedCount);
 
                         using var ipCts = new CancellationTokenSource(300); // 300ms kısa bağlantı zaman aşımı
                         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(searchCts.Token, ipCts.Token);
                         using var client = new TcpClient();
 
-                        await client.ConnectAsync(targetIp, 5432, linkedCts.Token).ConfigureAwait(false);
+                        await client.ConnectAsync(targetIp, targetPort, linkedCts.Token).ConfigureAwait(false);
                         if (client.Connected)
                         {
                             foundIp = targetIp;
                             searchCts.Cancel(); // Bulundu, diğer bekleyen istekleri iptal et
                         }
                     }
-                    catch (Exception catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "NetworkDiscoveryService.cs"); }
+                    catch (OperationCanceledException)
+                    {
+                        Interlocked.Increment(ref expectedFailureCount);
+                    }
+                    catch (SocketException)
+                    {
+                        Interlocked.Increment(ref expectedFailureCount);
+                    }
+                    catch (Exception catchEx)
+                    {
+                        _logger.LogDebug("Subnet taraması beklenmeyen hata ({Ip}:{Port}): {Message}", targetIp, targetPort, catchEx.Message);
+                    }
                     finally
                     {
                         semaphore.Release();
@@ -291,7 +320,18 @@ namespace KamatekCrm.Services
             {
                 await Task.WhenAll(tasks).ConfigureAwait(false);
             }
-            catch (Exception catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "NetworkDiscoveryService.cs"); }
+            catch (OperationCanceledException)
+            {
+                // Beklenen erken iptal (sunucu bulundu veya servis durduruluyor)
+            }
+
+            _logger.LogDebug(
+                "LAN PostgreSQL subnet taraması tamamlandı: Önek={Subnet}, Port={Port}, Taranan={Probed}, Yanıtsız={Failed}, Bulunan={FoundIp}",
+                subnetPrefix,
+                targetPort,
+                probedCount,
+                expectedFailureCount,
+                foundIp ?? "yok");
 
             return foundIp ?? string.Empty;
         }
@@ -348,7 +388,10 @@ namespace KamatekCrm.Services
                     return result.RemoteEndPoint.Address.ToString();
                 }
             }
-            catch (OperationCanceledException catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "NetworkDiscoveryService.cs"); }
+            catch (OperationCanceledException)
+            {
+                // Beklenen UDP keşif zaman aşımı; stack trace basılmaz.
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "UDP Keşif sırasında hata.");

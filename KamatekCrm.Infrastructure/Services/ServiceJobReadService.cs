@@ -35,9 +35,11 @@ public sealed class ServiceJobReadService : IServiceJobReadService
         var authorization = AuthorizeRead();
         if (authorization.IsFailure) return Result.Failure<ServiceJobWorkspaceDto>(authorization.Error);
 
+        var allowCost = _authorization.IsAuthorized(ApplicationPermission.ViewCosts);
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var customerRows = await context.Customers.AsNoTracking()
             .OrderBy(item => item.FullName)
+            .Take(100)
             .Select(item => new
             {
                 item.Id, item.FullName, item.City, item.District, item.Neighborhood,
@@ -51,7 +53,9 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             .ToList();
         var products = await context.Products.AsNoTracking()
             .OrderBy(item => item.ProductName)
-            .Select(item => new ServiceJobProductLookupDto(item.Id, item.ProductName, item.SalePrice, item.PurchasePrice))
+            .Take(200)
+            .Select(item => new ServiceJobProductLookupDto(
+                item.Id, item.ProductName, item.SalePrice, allowCost ? item.PurchasePrice : 0m))
             .ToListAsync(cancellationToken);
         var technicians = await context.Users.AsNoTracking()
             .Where(item => item.IsActive && (item.Role == "Personel" || item.Role == "Admin" || item.IsTechnician))
@@ -64,6 +68,85 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             .ToListAsync(cancellationToken);
 
         return Result.Success(new ServiceJobWorkspaceDto(customers, products, technicians));
+    }
+
+    public async Task<Result<IReadOnlyList<ServiceJobCustomerLookupDto>>> SearchCustomersLookupAsync(
+        string? query,
+        int take = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = AuthorizeRead();
+        if (authorization.IsFailure) return Result.Failure<IReadOnlyList<ServiceJobCustomerLookupDto>>(authorization.Error);
+
+        var clampedTake = Math.Clamp(take, 1, 100);
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var q = context.Customers.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var pattern = $"%{query.Trim()}%";
+            q = q.Where(c =>
+                EF.Functions.ILike(c.FullName, pattern) ||
+                (c.PhoneNumber != null && EF.Functions.ILike(c.PhoneNumber, pattern)) ||
+                (c.CustomerCode != null && EF.Functions.ILike(c.CustomerCode, pattern)) ||
+                (c.City != null && EF.Functions.ILike(c.City, pattern)) ||
+                (c.District != null && EF.Functions.ILike(c.District, pattern)));
+        }
+
+        var rows = await q
+            .OrderBy(c => c.FullName)
+            .Take(clampedTake)
+            .Select(item => new
+            {
+                item.Id, item.FullName, item.City, item.District, item.Neighborhood,
+                item.Street, item.BuildingNo, item.ApartmentNo
+            })
+            .ToListAsync(cancellationToken);
+
+        var list = rows.Select(item => new ServiceJobCustomerLookupDto(
+            item.Id,
+            item.FullName,
+            BuildAddress(item.Neighborhood, item.Street, item.BuildingNo, item.ApartmentNo, item.District, item.City)))
+            .ToList();
+
+        return Result.Success<IReadOnlyList<ServiceJobCustomerLookupDto>>(list);
+    }
+
+    public async Task<Result<IReadOnlyList<ServiceJobProductLookupDto>>> SearchProductsLookupAsync(
+        string? query,
+        int take = 50,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = AuthorizeRead();
+        if (authorization.IsFailure) return Result.Failure<IReadOnlyList<ServiceJobProductLookupDto>>(authorization.Error);
+
+        var allowCost = _authorization.IsAuthorized(ApplicationPermission.ViewCosts);
+        var clampedTake = Math.Clamp(take, 1, 100);
+        var trimmed = query?.Trim();
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var q = context.Products.AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(trimmed))
+        {
+            var pattern = $"%{trimmed}%";
+            q = q.Where(p =>
+                p.Barcode == trimmed ||
+                EF.Functions.ILike(p.ProductName, pattern) ||
+                EF.Functions.ILike(p.SKU, pattern) ||
+                EF.Functions.ILike(p.Barcode, pattern));
+            q = q.OrderByDescending(p => p.Barcode == trimmed).ThenBy(p => p.ProductName);
+        }
+        else
+        {
+            q = q.OrderBy(p => p.ProductName);
+        }
+
+        var list = await q
+            .Take(clampedTake)
+            .Select(item => new ServiceJobProductLookupDto(
+                item.Id, item.ProductName, item.SalePrice, allowCost ? item.PurchasePrice : 0m))
+            .ToListAsync(cancellationToken);
+
+        return Result.Success<IReadOnlyList<ServiceJobProductLookupDto>>(list);
     }
 
     public async Task<Result<IReadOnlyList<ServiceJobRowDto>>> SearchAsync(
@@ -110,6 +193,7 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             {
                 Id = item.Id,
                 CustomerId = item.CustomerId,
+                ServiceProjectId = item.ServiceProjectId,
                 CustomerAssetId = item.CustomerAssetId,
                 CustomerFullName = item.Customer.FullName,
                 CustomerPhone = item.Customer.PhoneNumber,
@@ -119,6 +203,12 @@ public sealed class ServiceJobReadService : IServiceJobReadService
                 WorkOrderType = item.WorkOrderType,
                 JobCategory = item.JobCategory,
                 CategoriesJson = item.CategoriesJson,
+                RepairDeviceCategoryId = item.RepairDeviceCategoryId,
+                RepairDeviceTypeId = item.RepairDeviceTypeId,
+                CustomCategoryName = item.CustomCategoryName,
+                CustomDeviceTypeName = item.CustomDeviceTypeName,
+                DynamicSpecsJson = item.DynamicSpecsJson,
+                ReceivedAccessoriesJson = item.ReceivedAccessoriesJson,
                 CreatedDate = item.CreatedDate,
                 CompletedDate = item.CompletedDate,
                 ScheduledDate = item.ScheduledDate,
@@ -192,6 +282,7 @@ public sealed class ServiceJobReadService : IServiceJobReadService
         var authorization = AuthorizeRead();
         if (authorization.IsFailure) return Result.Failure<IReadOnlyList<ServiceJobMaterialDto>>(authorization.Error);
 
+        var allowCost = _authorization.IsAuthorized(ApplicationPermission.ViewCosts);
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var rows = await context.ServiceJobItems.AsNoTracking()
             .Where(item => item.ServiceJobId == jobId && item.ProductId.HasValue)
@@ -202,7 +293,7 @@ public sealed class ServiceJobReadService : IServiceJobReadService
                 item.Product != null ? item.Product.ProductName : $"Ürün #{item.ProductId}",
                 item.QuantityUsed,
                 item.UnitPrice,
-                item.UnitCost))
+                allowCost ? item.UnitCost : 0m))
             .ToListAsync(cancellationToken);
         return Result.Success<IReadOnlyList<ServiceJobMaterialDto>>(rows);
     }
@@ -250,6 +341,8 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             cancellationToken);
         var completionRows = await context.ServiceJobs.AsNoTracking()
             .Where(item => item.CompletedDate.HasValue)
+            .OrderByDescending(item => item.CompletedDate)
+            .Take(1000)
             .Select(item => new { item.CreatedDate, item.CompletedDate })
             .ToListAsync(cancellationToken);
         double averageHours = completionRows.Count == 0
@@ -483,10 +576,20 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             || !string.IsNullOrWhiteSpace(effectiveTechnician)
             || effectiveMaterialCount > 0;
 
+        int? effectiveAssignedUserId = job.AssignedUserId ?? job.AssignedTechnicianId;
+        if (!effectiveAssignedUserId.HasValue && !string.IsNullOrWhiteSpace(job.AssignedTechnician))
+        {
+            var techNameNorm = job.AssignedTechnician.Trim();
+            effectiveAssignedUserId = await context.Users.AsNoTracking()
+                .Where(u => (u.Ad + " " + u.Soyad).Trim() == techNameNorm || u.Username == techNameNorm)
+                .Select(u => (int?)u.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         var input = new WorkOrderWorkspaceInput(
             job.Id,
             job.Status,
-            job.AssignedUserId,
+            effectiveAssignedUserId,
             job.AssignedTechnician,
             job.SlaDeadline,
             hasDiscoveryData,
@@ -563,9 +666,9 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             job.Description,
             job.WorkOrderType,
             job.Priority,
-            job.AssignedUserId,
-            job.AssignedUserName,
-            job.AssignedTechnicianId,
+            effectiveAssignedUserId,
+            string.IsNullOrWhiteSpace(job.AssignedUserName) ? job.AssignedTechnician : job.AssignedUserName,
+            job.AssignedTechnicianId ?? effectiveAssignedUserId,
             job.AssignedTechnician,
             stage,
             WorkOrderStageLabels.Map(stage),
@@ -807,6 +910,7 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             {
                 Id = item.Id,
                 CustomerId = item.CustomerId,
+                ServiceProjectId = item.ServiceProjectId,
                 CustomerAssetId = item.CustomerAssetId,
                 CustomerFullName = item.Customer != null ? item.Customer.FullName : string.Empty,
                 CustomerPhone = item.Customer != null ? item.Customer.PhoneNumber : string.Empty,
@@ -816,6 +920,12 @@ public sealed class ServiceJobReadService : IServiceJobReadService
                 WorkOrderType = item.WorkOrderType,
                 JobCategory = item.JobCategory,
                 CategoriesJson = item.CategoriesJson,
+                RepairDeviceCategoryId = item.RepairDeviceCategoryId,
+                RepairDeviceTypeId = item.RepairDeviceTypeId,
+                CustomCategoryName = item.CustomCategoryName,
+                CustomDeviceTypeName = item.CustomDeviceTypeName,
+                DynamicSpecsJson = item.DynamicSpecsJson,
+                ReceivedAccessoriesJson = item.ReceivedAccessoriesJson,
                 CreatedDate = item.CreatedDate,
                 CompletedDate = item.CompletedDate,
                 ScheduledDate = item.ScheduledDate,
@@ -856,6 +966,7 @@ public sealed class ServiceJobReadService : IServiceJobReadService
             {
                 Id = item.Id,
                 CustomerId = item.CustomerId,
+                ServiceProjectId = item.ServiceProjectId,
                 CustomerAssetId = item.CustomerAssetId,
                 CustomerFullName = item.Customer.FullName,
                 CustomerPhone = item.Customer.PhoneNumber,
@@ -865,6 +976,12 @@ public sealed class ServiceJobReadService : IServiceJobReadService
                 WorkOrderType = item.WorkOrderType,
                 JobCategory = item.JobCategory,
                 CategoriesJson = item.CategoriesJson,
+                RepairDeviceCategoryId = item.RepairDeviceCategoryId,
+                RepairDeviceTypeId = item.RepairDeviceTypeId,
+                CustomCategoryName = item.CustomCategoryName,
+                CustomDeviceTypeName = item.CustomDeviceTypeName,
+                DynamicSpecsJson = item.DynamicSpecsJson,
+                ReceivedAccessoriesJson = item.ReceivedAccessoriesJson,
                 CreatedDate = item.CreatedDate,
                 CompletedDate = item.CompletedDate,
                 ScheduledDate = item.ScheduledDate,

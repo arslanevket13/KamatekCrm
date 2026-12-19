@@ -19,8 +19,14 @@
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
     </UserControl.Resources>
 
+    <UserControl.InputBindings>
+        <KeyBinding Modifiers="Control" Key="N" Command="{Binding OpenAddCustomerWindowCommand}"/>
+        <KeyBinding Modifiers="Control" Key="R" Command="{Binding RefreshCustomersCommand}"/>
+    </UserControl.InputBindings>
+
     <Grid Style="{StaticResource PageRoot}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -42,12 +48,19 @@
                 </StackPanel>
             </StackPanel>
 
-            <ui:Button Grid.Column="1" 
-                       Content="Yeni Müşteri Ekle" 
-                       Icon="{ui:SymbolIcon PersonAdd24}"
-                       Command="{Binding OpenAddCustomerWindowCommand}" 
-                       Appearance="Primary"
-                       Height="40" Padding="16,0" Cursor="Hand" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <ui:Button Content="Dosya Ara"
+                           Icon="{ui:SymbolIcon DocumentSearch24}"
+                           Command="{Binding ToggleGlobalFileFinderCommand}"
+                           AutomationProperties.Name="Tüm müşterilerde akıllı dosya ara"
+                           Appearance="Secondary"
+                           Height="40" Padding="14,0" Margin="0,0,10,0" Cursor="Hand" VerticalAlignment="Center"/>
+                <ui:Button Content="Yeni Müşteri Ekle" 
+                           Icon="{ui:SymbolIcon PersonAdd24}"
+                           Command="{Binding OpenAddCustomerWindowCommand}" 
+                           Appearance="Primary"
+                           Height="40" Padding="16,0" Cursor="Hand" VerticalAlignment="Center"/>
+            </StackPanel>
         </Grid>
 
         <!-- ═══════════════ ROW 1: KPI CARDS ═══════════════ -->
@@ -83,7 +96,8 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Search Input -->
-                <ui:TextBox Grid.Column="0"
+                <ui:TextBox x:Name="CustomerSearchBox"
+                            Grid.Column="0"
                             PlaceholderText="Müşteri adı, telefon veya şehir ara..."
                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
                             Icon="{ui:SymbolIcon Search24}"
@@ -167,8 +181,148 @@
             </Grid>
         </Border>
 
-        <!-- ═══════════════ ROW 3: SMART LIST + INSPECTOR DRAWER (AUTO-EXPAND, ESC, EXPAND TO TAB) ═══════════════ -->
-        <Grid Grid.Row="3">
+        <!-- ═══════════════ ROW 3: CROSS-CUSTOMER SMART FILE FINDER (INLINE DRAWER, 0 MODAL) ═══════════════ -->
+        <Border Grid.Row="3"
+                Visibility="{Binding IsGlobalFileFinderOpen, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource ThemePrimary}"
+                BorderThickness="1"
+                CornerRadius="5"
+                Padding="12"
+                Margin="0,0,0,12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                        <ui:SymbolIcon Symbol="DocumentSearch24" FontSize="18" Foreground="{DynamicResource ThemePrimary}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="Akıllı Dosya Ara" FontSize="13.5" FontWeight="SemiBold" Foreground="{DynamicResource DsTextPrimaryBrush}" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <ui:TextBox Grid.Column="1"
+                                Text="{Binding GlobalFileSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                PlaceholderText="Telefon (0532), müşteri adı, etiket (#garanti, NVR) veya dosya adı ara..."
+                                Icon="{ui:SymbolIcon Search24}"
+                                Height="34"
+                                AutomationProperties.Name="Tüm müşterilerde dosya ara"/>
+
+                    <Border Grid.Column="2"
+                            Background="{DynamicResource StatusInfoBg}"
+                            CornerRadius="5"
+                            Padding="8,4"
+                            Margin="10,0,8,0"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding GlobalFileTotalCount}"
+                                       FontSize="12"
+                                       FontWeight="SemiBold"
+                                       Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource StatusInfoFg}"/>
+                            <TextBlock Text=" sonuç"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource StatusInfoFg}"/>
+                        </StackPanel>
+                    </Border>
+
+                    <ui:Button Grid.Column="3"
+                               Icon="{ui:SymbolIcon Dismiss24}"
+                               Command="{Binding CloseGlobalFileFinderCommand}"
+                               AutomationProperties.Name="Dosya arama panelini kapat"
+                               Appearance="Secondary"
+                               Height="32" Width="34"/>
+                </Grid>
+
+                <DataGrid Grid.Row="1"
+                          ItemsSource="{Binding GlobalFileResults}"
+                          SelectedItem="{Binding SelectedGlobalFile}"
+                          AutoGenerateColumns="False"
+                          IsReadOnly="True"
+                          SelectionMode="Single"
+                          MaxHeight="220"
+                          RowHeight="40"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          GridLinesVisibility="Horizontal"
+                          HeadersVisibility="Column"
+                          EnableRowVirtualization="True"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling"
+                          ScrollViewer.CanContentScroll="True"
+                          AutomationProperties.Name="Global belge arama sonuçları">
+                    <DataGrid.InputBindings>
+                        <MouseBinding Gesture="LeftDoubleClick"
+                                      Command="{Binding OpenGlobalFileDocumentCommand}"
+                                      CommandParameter="{Binding SelectedGlobalFile}"/>
+                    </DataGrid.InputBindings>
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Belge" Width="*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center" Margin="4,2">
+                                        <TextBlock Text="{Binding Title}" FontSize="12" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding OriginalFileName}" FontSize="11" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                            <TextBlock Text="{Binding Tags}" FontSize="10.5" Margin="8,0,0,0" Foreground="{DynamicResource StatusInfoFg}" Visibility="{Binding HasTags, Converter={StaticResource BoolToVis}}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Müşteri" Width="210">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding CustomerName}" FontSize="12" FontWeight="Medium" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding CustomerPhone}" FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Kategori" Binding="{Binding CategoryDisplayName}" Width="145"/>
+                        <DataGridTemplateColumn Header="Tarih" Width="115">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding CapturedAtText}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="İşlem" Width="175">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="Aç"
+                                                Command="{Binding DataContext.OpenGlobalFileDocumentCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                AutomationProperties.Name="Dosyayı aç"
+                                                Style="{StaticResource DsButtonSecondary}"
+                                                Height="26" Padding="8,0" FontSize="11" Margin="0,0,6,0"/>
+                                        <Button Content="Belgeler Sekmesi"
+                                                Command="{Binding DataContext.JumpToCustomerDocumentsCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                AutomationProperties.Name="Müşterinin Belgeler sekmesine git"
+                                                Style="{StaticResource DsButtonPrimary}"
+                                                Height="26" Padding="8,0" FontSize="11"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Border>
+
+        <!-- ═══════════════ ROW 4: SMART LIST + INSPECTOR DRAWER (AUTO-EXPAND, ESC, EXPAND TO TAB) ═══════════════ -->
+        <Grid Grid.Row="4">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
@@ -298,7 +452,15 @@
                             <DataGridTextColumn Header="Telefon" Binding="{Binding PhoneNumber, Converter={StaticResource SensitiveData}, ConverterParameter=Phone}" Width="120"/>
                             <DataGridTextColumn Header="E-posta" Binding="{Binding Email, Converter={StaticResource SensitiveData}, ConverterParameter=Email, TargetNullValue='-'}" Width="160"/>
                             <DataGridTextColumn Header="Şehir" Binding="{Binding City, TargetNullValue='-'}" Width="110"/>
-                            <DataGridTextColumn Header="Toplam Harcama" Binding="{Binding TotalSpent, StringFormat='{}{0:C2}'}" Width="120"/>
+                            <DataGridTextColumn Header="Toplam Harcama" Binding="{Binding TotalSpent, StringFormat='{}{0:C2}'}" Width="125">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
                         </DataGrid.Columns>
                     </DataGrid>
 
@@ -312,14 +474,15 @@
                     <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSubtleBrush}" Padding="12,10" Background="{DynamicResource SurfacePageBrush}">
                         <Grid>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding TotalCount, StringFormat='Toplam {0} Müşteri'}" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{Binding TotalCount, StringFormat='Bulunan: {0} Müşteri'}" Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                             </StackPanel>
 
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                        Visibility="{Binding ShowPager, Converter={StaticResource BoolToVis}}">
                                 <ui:Button Content="&lt;" Command="{Binding PreviousPageCommand}" Appearance="Secondary" Height="32" Width="36" Margin="0,0,8,0"/>
-                                <TextBlock Text="{Binding CurrentPage}" VerticalAlignment="Center" FontWeight="Bold" FontSize="12"/>
+                                <TextBlock Text="{Binding CurrentPage}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" FontWeight="Bold" FontSize="12"/>
                                 <TextBlock Text="/" VerticalAlignment="Center" Margin="6,0,6,0" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                                <TextBlock Text="{Binding TotalPages}" VerticalAlignment="Center" FontWeight="Bold" FontSize="12"/>
+                                <TextBlock Text="{Binding TotalPages}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center" FontWeight="Bold" FontSize="12"/>
                                 <ui:Button Content="&gt;" Command="{Binding NextPageCommand}" Appearance="Secondary" Height="32" Width="36" Margin="8,0,0,0"/>
                             </StackPanel>
                         </Grid>

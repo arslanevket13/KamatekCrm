@@ -26,7 +26,7 @@ namespace KamatekCrm.ViewModels
     /// <summary>
     /// Müşteri detay sayfası ViewModel - 360 Derece Görünüm
     /// </summary>
-    public partial class CustomerDetailViewModel : ViewModelBase
+    public partial class CustomerDetailViewModel : ViewModelBase, IDisposable
     {
         private Customer? _customer;
 
@@ -90,8 +90,27 @@ namespace KamatekCrm.ViewModels
         private readonly IServiceJobReadService? _serviceJobReadService;
         private readonly IServiceJobCommandService? _serviceJobCommandService;
         private readonly IWorkOrderIntelligenceService? _intelligenceService;
+        private readonly ICustomerAppService? _customerAppService;
+        private readonly ICustomerDocumentService? _customerDocumentService;
+        private readonly ICustomerNoteService? _customerNoteService;
+        private readonly ICustomerLedgerService? _customerLedgerService;
 
         private int _customerId;
+        private int _selectedTabIndex;
+        private uint _loadedRowVersion;
+        private int _loadGeneration;
+        private volatile bool _suppressSelfRefresh;
+        private bool _isDisposed;
+
+        public CustomerDocumentsViewModel? DocumentsTab { get; }
+        public CustomerNotesViewModel? NotesTab { get; }
+        public CustomerFinanceDrawerViewModel? FinanceDrawer { get; }
+
+        public int SelectedTabIndex
+        {
+            get => _selectedTabIndex;
+            set => SetProperty(ref _selectedTabIndex, value);
+        }
 
         public CustomerDetailViewModel(
             NavigationService navigationService, 
@@ -104,7 +123,11 @@ namespace KamatekCrm.ViewModels
             IDialogService? dialogService = null,
             IServiceJobReadService? serviceJobReadService = null,
             IServiceJobCommandService? serviceJobCommandService = null,
-            IWorkOrderIntelligenceService? intelligenceService = null)
+            IWorkOrderIntelligenceService? intelligenceService = null,
+            ICustomerAppService? customerAppService = null,
+            ICustomerDocumentService? customerDocumentService = null,
+            ICustomerNoteService? customerNoteService = null,
+            ICustomerLedgerService? customerLedgerService = null)
         {
             _navigationService = navigationService;
             _toastService = toastService;
@@ -117,6 +140,42 @@ namespace KamatekCrm.ViewModels
             _serviceJobReadService = serviceJobReadService;
             _serviceJobCommandService = serviceJobCommandService;
             _intelligenceService = intelligenceService;
+            _customerAppService = customerAppService;
+            _customerDocumentService = customerDocumentService;
+            _customerNoteService = customerNoteService;
+            _customerLedgerService = customerLedgerService;
+
+            if (_customerDocumentService is not null)
+            {
+                DocumentsTab = new CustomerDocumentsViewModel(_customerDocumentService, _toastService, _dialogService);
+            }
+
+            if (_customerNoteService is not null)
+            {
+                NotesTab = new CustomerNotesViewModel(
+                    _customerNoteService,
+                    _customerDocumentService,
+                    _toastService,
+                    _dialogService,
+                    onJumpToNotesTab: () => SelectedTabIndex = 6,
+                    onNotesMutated: () => LoadCustomerDataAsync().SafeFireAndForget("CustomerDetailViewModel.NotesMutated"));
+            }
+
+            if (_customerLedgerService is not null)
+            {
+                FinanceDrawer = new CustomerFinanceDrawerViewModel(
+                    _customerLedgerService,
+                    _customerDocumentService,
+                    _pdfService,
+                    _toastService,
+                    _dialogService,
+                    onLedgerMutatedAsync: async () =>
+                    {
+                        await LoadCustomerDataAsync();
+                        await RefreshLedgerSummaryAsync();
+                    },
+                    snapshotProvider: () => (_customer, Transactions?.ToList() ?? new List<Transaction>(), TotalBalance));
+            }
             
             Cities = new ObservableCollection<City>(AddressService.GetCities());
             Districts = new ObservableCollection<District>();
@@ -133,26 +192,70 @@ namespace KamatekCrm.ViewModels
             EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
         }
 
+        private bool HasUnsavedFormChanges()
+        {
+            if (_customer == null) return false;
+            return !string.Equals(FullName ?? string.Empty, _customer.FullName ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_phoneNumber ?? string.Empty, _customer.PhoneNumber ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_email ?? string.Empty, _customer.Email ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_city ?? string.Empty, _customer.City ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_district ?? string.Empty, _customer.District ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_neighborhood ?? string.Empty, _customer.Neighborhood ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_street ?? string.Empty, _customer.Street ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_buildingNo ?? string.Empty, _customer.BuildingNo ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_apartmentNo ?? string.Empty, _customer.ApartmentNo ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(CustomerNotes ?? string.Empty, _customer.Notes ?? string.Empty, StringComparison.Ordinal) ||
+                   CustomerType != _customer.Type ||
+                   !string.Equals(_tcKimlikNo ?? string.Empty, _customer.TcKimlikNo ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(CompanyName ?? string.Empty, _customer.CompanyName ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(_taxNumber ?? string.Empty, _customer.TaxNumber ?? string.Empty, StringComparison.Ordinal) ||
+                   !string.Equals(TaxOffice ?? string.Empty, _customer.TaxOffice ?? string.Empty, StringComparison.Ordinal);
+        }
+
         private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
         {
-            if (_customerId > 0 && evt.Scope is "ServiceJob" or "CustomerLedger")
+            if (_isDisposed || _suppressSelfRefresh || _customerId <= 0) return;
+            if (evt.Scope is not ("ServiceJob" or "CustomerLedger" or "Customer" or "Quote" or "Handover")) return;
+            if (evt.Scope == "Customer" && evt.EntityId.HasValue && evt.EntityId.Value != _customerId) return;
+
+            Application.Current?.Dispatcher.InvokeAsync(async () =>
+            {
+                if (_isDisposed || _suppressSelfRefresh) return;
+                if (HasUnsavedFormChanges())
+                {
+                    _toastService.ShowWarning("Güncelleme Bildirimi", "Bu müşteri başka bir sekmede güncellendi. Kaydedilmemiş düzenlemeleriniz korundu.");
+                    return;
+                }
+                await LoadCustomerDataAsync();
+            });
+        }
+
+        private void OnInteractionChanged(CustomerInteractionChangedEvent evt)
+        {
+            if (_isDisposed || _suppressSelfRefresh) return;
+            if (_customerId > 0 && evt.CustomerId == _customerId)
             {
                 Application.Current?.Dispatcher.InvokeAsync(async () =>
                 {
+                    if (_isDisposed || _suppressSelfRefresh) return;
+                    if (HasUnsavedFormChanges())
+                    {
+                        _toastService.ShowWarning("Güncelleme Bildirimi", "Müşteri etkileşimleri güncellendi. Kaydedilmemiş düzenlemeleriniz korundu.");
+                        return;
+                    }
                     await LoadCustomerDataAsync();
                 });
             }
         }
 
-        private void OnInteractionChanged(CustomerInteractionChangedEvent evt)
+        public void Dispose()
         {
-            if (_customerId > 0 && evt.CustomerId == _customerId)
-            {
-                Application.Current?.Dispatcher.InvokeAsync(async () =>
-                {
-                    await LoadCustomerDataAsync();
-                });
-            }
+            if (_isDisposed) return;
+            _isDisposed = true;
+            EventAggregator.Instance.Unsubscribe<CustomerInteractionChangedEvent>(OnInteractionChanged);
+            EventAggregator.Instance.Unsubscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
+            DocumentsTab?.Dispose();
+            NotesTab?.Dispose();
         }
 
         public void Initialize(int customerId)
@@ -160,10 +263,23 @@ namespace KamatekCrm.ViewModels
             InitializeAsync(customerId).SafeFireAndForget("CustomerDetailViewModel.InitializeAsync");
         }
 
-        public async Task InitializeAsync(int customerId)
+        public Task InitializeAsync(int customerId) =>
+            InitializeAsync(customerId, initialTabIndex: 0, focusDocumentId: null);
+
+        public async Task InitializeAsync(int customerId, int initialTabIndex, long? focusDocumentId = null)
         {
             _customerId = customerId;
+            SelectedTabIndex = Math.Clamp(initialTabIndex, 0, 6);
             await LoadCustomerDataAsync();
+            if (DocumentsTab is not null)
+            {
+                await DocumentsTab.InitializeAsync(customerId, focusDocumentId);
+            }
+            if (NotesTab is not null)
+            {
+                await NotesTab.InitializeAsync(customerId, ServiceJobs);
+            }
+            await RefreshLedgerSummaryAsync();
         }
 
 
@@ -597,6 +713,9 @@ namespace KamatekCrm.ViewModels
 
         public async Task LoadCustomerDataAsync()
         {
+            var generation = System.Threading.Interlocked.Increment(ref _loadGeneration);
+            var targetCustomerId = _customerId;
+
             try
             {
                 _loadingService.Show("Müşteri profili yükleniyor...");
@@ -606,8 +725,11 @@ namespace KamatekCrm.ViewModels
                 List<CustomerActivity> manualActivities = new();
                 List<CustomerInteraction> interactions = new();
                 List<Quote> quotes = new();
+                uint loadedRowVersion = 0u;
 
                 var context = await _dbContextFactory.CreateDbContextAsync().ConfigureAwait(false);
+                if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
+
                 await using (context.ConfigureAwait(false))
                 {
                     // EF Core AsSplitQuery ile ilişkili verileri thread-safe asenkron yükle
@@ -616,15 +738,29 @@ namespace KamatekCrm.ViewModels
                         .Include(c => c.Transactions)
                             .ThenInclude(t => t.ServiceJob)
                         .AsSplitQuery()
-                        .FirstOrDefaultAsync(c => c.Id == _customerId).ConfigureAwait(false);
+                        .FirstOrDefaultAsync(c => c.Id == targetCustomerId).ConfigureAwait(false);
+
+                    if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
 
                     if (customer == null)
                     {
                         await Application.Current.Dispatcher.InvokeAsync(() =>
                         {
+                            if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
                             _toastService.ShowError("Hata", "Müşteri bulunamadı!");
                         });
                         return;
+                    }
+
+                    // PostgreSQL xmin token'ını doğrudan EF LINQ sorgusu içinde oku (detached entity'den değil)
+                    if (context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true)
+                    {
+                        loadedRowVersion = await context.Customers
+                            .AsNoTracking()
+                            .Where(c => c.Id == targetCustomerId)
+                            .Select(c => EF.Property<uint>(c, "xmin"))
+                            .FirstOrDefaultAsync().ConfigureAwait(false);
+                        if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
                     }
 
                     if (CanViewContactData || CanViewIdentityData)
@@ -632,38 +768,71 @@ namespace KamatekCrm.ViewModels
                         var auditResult = await _auditTrail.WriteAsync(
                             AuditActionType.View,
                             "CustomerPersonalData",
-                            _customerId.ToString(),
+                            targetCustomerId.ToString(),
                             "Müşteri kişisel veri detayları görüntülendi.").ConfigureAwait(false);
+                        if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
                         if (auditResult.IsFailure)
                             System.Diagnostics.Debug.WriteLine(auditResult.Error);
                     }
 
                     salesOrders = await context.SalesOrders.AsNoTracking()
-                        .Where(s => s.CustomerId == _customerId)
+                        .Where(s => s.CustomerId == targetCustomerId)
                         .ToListAsync().ConfigureAwait(false);
+                    if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
 
                     manualActivities = await context.CustomerActivities.AsNoTracking()
-                        .Where(a => a.CustomerId == _customerId)
+                        .Where(a => a.CustomerId == targetCustomerId && a.Type != ActivityType.NoteAdded)
                         .OrderByDescending(a => a.CreatedDate)
                         .Take(50)
                         .ToListAsync().ConfigureAwait(false);
+                    if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
+
+                    var canViewPrivateNotes =
+                        string.Equals(App.CurrentUser?.Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(App.CurrentUser?.Role, "Manager", StringComparison.OrdinalIgnoreCase);
+
+                    var noteTimelineRows = await context.CustomerNotes.AsNoTracking()
+                        .Where(n => n.CustomerId == targetCustomerId && (canViewPrivateNotes || !n.IsPrivate))
+                        .OrderByDescending(n => n.CreatedAtUtc)
+                        .Take(50)
+                        .ToListAsync().ConfigureAwait(false);
+                    if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
+
+                    foreach (var n in noteTimelineRows)
+                    {
+                        var catLabel = CustomerNoteCategoryHelper.GetDisplayName(n.Category);
+                        var titlePrefix = string.IsNullOrWhiteSpace(n.Title) ? string.Empty : $"{n.Title}: ";
+                        manualActivities.Add(new CustomerActivity
+                        {
+                            CustomerId = targetCustomerId,
+                            Type = ActivityType.NoteAdded,
+                            Description = $"[{catLabel}] {titlePrefix}{n.Content}",
+                            CreatedDate = n.CreatedAtUtc,
+                            CreatedBy = string.IsNullOrWhiteSpace(n.CreatedBy) ? "Not" : n.CreatedBy,
+                            RelatedType = "CustomerNote"
+                        });
+                    }
 
                     interactions = await context.CustomerInteractions.AsNoTracking()
-                        .Where(i => i.CustomerId == _customerId)
+                        .Where(i => i.CustomerId == targetCustomerId)
                         .OrderByDescending(i => i.InteractionDate)
                         .Take(50)
                         .ToListAsync().ConfigureAwait(false);
+                    if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
 
                     quotes = await context.Quotes.AsNoTracking()
-                        .Where(q => q.CustomerId == _customerId)
+                        .Where(q => q.CustomerId == targetCustomerId)
                         .OrderByDescending(q => q.Date)
                         .Take(50)
                         .ToListAsync().ConfigureAwait(false);
+                    if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
                 }
 
                 // UI koleksiyonlarını Dispatcher üzerinde sorunsuz doldur
                 await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
+                    if (generation != System.Threading.Volatile.Read(ref _loadGeneration)) return;
+                    _loadedRowVersion = loadedRowVersion;
                     _customer = customer;
 
                     // Editable alanları doldur
@@ -819,10 +988,13 @@ namespace KamatekCrm.ViewModels
             }
             finally
             {
-                await Application.Current.Dispatcher.InvokeAsync(() =>
+                if (generation == System.Threading.Volatile.Read(ref _loadGeneration))
                 {
-                    _loadingService.Hide();
-                });
+                    await Application.Current.Dispatcher.InvokeAsync(() =>
+                    {
+                        _loadingService.Hide();
+                    });
+                }
             }
         }
 
@@ -839,30 +1011,38 @@ namespace KamatekCrm.ViewModels
             decimal calculatedSpent = salesTotal + jobsTotal;
             if (calculatedSpent > 0) TotalSpent = calculatedSpent;
 
-            // Reconcile Ledger: TotalDebt, TotalCredit, NetBalance
-            TotalDebt = Transactions.Where(t => t.Type == TransactionType.Debt || t.Type == TransactionType.Refund).Sum(t => t.Amount);
-            TotalCredit = Transactions.Where(t => t.Type == TransactionType.Payment || t.Type == TransactionType.CreditNote).Sum(t => t.Amount);
-            NetBalance = TotalDebt - TotalCredit;
+            // Reconcile Ledger: TotalDebt, TotalCredit, NetBalance (ters kayıtlar hariç)
+            var activeTransactions = Transactions.Where(t => !t.IsReversed).ToList();
+            TotalDebt = activeTransactions.Where(t => t.Type == TransactionType.Debt || t.Type == TransactionType.Refund).Sum(t => t.Amount);
+            TotalCredit = activeTransactions.Where(t => t.Type == TransactionType.Payment || t.Type == TransactionType.CreditNote).Sum(t => t.Amount + t.DiscountAmount);
+            NetBalance = FinancialCalculator.RoundMoney(TotalDebt - TotalCredit);
             TotalBalance = NetBalance;
 
             var nowUtc = DateTime.UtcNow;
-            decimal upcoming = 0m, overdue1To30 = 0m, overdue30Plus = 0m;
-            foreach (var t in Transactions.Where(x => x.Type == TransactionType.Debt))
+            decimal notDue = 0m, ov0To30 = 0m, ov31To60 = 0m, ov61To90 = 0m, ov90Plus = 0m;
+            foreach (var t in activeTransactions.Where(x => x.Type == TransactionType.Debt && x.RemainingAmount > 0m))
             {
-                decimal openAmt = t.RemainingAmount > 0m ? t.RemainingAmount : t.Amount;
-                if (openAmt <= 0m) continue;
-                var due = t.DueDateUtc ?? t.Date.AddDays(15);
-                var overdueDays = (nowUtc - due).TotalDays;
-                if (overdueDays > 30) overdue30Plus += openAmt;
-                else if (overdueDays > 0) overdue1To30 += openAmt;
-                else if ((due - nowUtc).TotalDays <= 7) upcoming += openAmt;
+                decimal openAmt = t.RemainingAmount;
+                var due = t.DueDateUtc ?? t.Date;
+                var overdueDays = (int)Math.Floor((nowUtc - due).TotalDays);
+                if (overdueDays <= 0) notDue += openAmt;
+                else if (overdueDays <= 30) ov0To30 += openAmt;
+                else if (overdueDays <= 60) ov31To60 += openAmt;
+                else if (overdueDays <= 90) ov61To90 += openAmt;
+                else ov90Plus += openAmt;
             }
 
-            UpcomingDueAmount = FinancialCalculator.RoundMoney(upcoming);
-            Overdue1To30Amount = FinancialCalculator.RoundMoney(overdue1To30);
-            Overdue30PlusAmount = FinancialCalculator.RoundMoney(overdue30Plus);
+            NotDueYetAmount = FinancialCalculator.RoundMoney(notDue);
+            Overdue0To30Amount = FinancialCalculator.RoundMoney(ov0To30);
+            Overdue31To60Amount = FinancialCalculator.RoundMoney(ov31To60);
+            Overdue61To90Amount = FinancialCalculator.RoundMoney(ov61To90);
+            Overdue90PlusAmount = FinancialCalculator.RoundMoney(ov90Plus);
 
-            var lastPayment = Transactions
+            UpcomingDueAmount = NotDueYetAmount;
+            Overdue1To30Amount = Overdue0To30Amount;
+            Overdue30PlusAmount = FinancialCalculator.RoundMoney(Overdue31To60Amount + Overdue61To90Amount + Overdue90PlusAmount);
+
+            var lastPayment = activeTransactions
                 .Where(t => t.Type == TransactionType.Payment)
                 .OrderByDescending(t => t.Date)
                 .FirstOrDefault();
@@ -870,6 +1050,261 @@ namespace KamatekCrm.ViewModels
                 ? lastPayment.Date.ToLocalTime().ToString("dd.MM.yyyy")
                 : "Henüz yok";
         }
+
+        public async Task RefreshLedgerSummaryAsync()
+        {
+            if (_customerLedgerService is null || _customerId <= 0) return;
+
+            var res = await _customerLedgerService.GetCustomerLedgerSummaryAsync(_customerId).ConfigureAwait(false);
+            if (res.IsFailure || res.Value is null) return;
+
+            var summary = res.Value;
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                NotDueYetAmount = summary.NotDueYetAmount;
+                Overdue0To30Amount = summary.Overdue0To30Amount;
+                Overdue31To60Amount = summary.Overdue31To60Amount;
+                Overdue61To90Amount = summary.Overdue61To90Amount;
+                Overdue90PlusAmount = summary.Overdue90PlusAmount;
+                PortfolioInstrumentTotal = summary.PortfolioInstrumentTotal;
+                TotalRiskExposure = summary.TotalRiskExposure;
+                AdvanceCreditBalance = summary.AdvanceCreditBalance;
+
+                UpcomingDueAmount = summary.NotDueYetAmount;
+                Overdue1To30Amount = summary.Overdue0To30Amount;
+                Overdue30PlusAmount = FinancialCalculator.RoundMoney(
+                    summary.Overdue31To60Amount + summary.Overdue61To90Amount + summary.Overdue90PlusAmount);
+
+                LastPaymentDateDisplay = summary.LastPaymentDateUtc.HasValue
+                    ? summary.LastPaymentDateUtc.Value.ToLocalTime().ToString("dd.MM.yyyy")
+                    : "Henüz yok";
+
+                _latestOpenDebts = summary.OpenDebts;
+                ActiveInstruments.Clear();
+                foreach (var inst in summary.ActiveInstruments) ActiveInstruments.Add(inst);
+                OnPropertyChanged(nameof(ActiveInstrumentsCount));
+                OnPropertyChanged(nameof(HasNoActiveInstruments));
+            });
+        }
+
+        private IReadOnlyList<OpenDebtSummaryDto> _latestOpenDebts = Array.Empty<OpenDebtSummaryDto>();
+        public ObservableCollection<CustomerInstrumentDto> ActiveInstruments { get; } = new();
+        public int ActiveInstrumentsCount => ActiveInstruments.Count;
+        public bool HasNoActiveInstruments => ActiveInstruments.Count == 0;
+
+        public bool CanReverseLedgerTransactions =>
+            string.Equals(App.CurrentUser?.Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(App.CurrentUser?.Role, "Manager", StringComparison.OrdinalIgnoreCase);
+
+        private bool _isInstrumentsViewActive;
+        public bool IsInstrumentsViewActive
+        {
+            get => _isInstrumentsViewActive;
+            set
+            {
+                if (SetProperty(ref _isInstrumentsViewActive, value))
+                    OnPropertyChanged(nameof(IsLedgerViewActive));
+            }
+        }
+        public bool IsLedgerViewActive => !IsInstrumentsViewActive;
+
+        [RelayCommand]
+        private void ShowLedgerSubTab() => IsInstrumentsViewActive = false;
+
+        [RelayCommand]
+        private void ShowInstrumentsSubTab() => IsInstrumentsViewActive = true;
+
+        // Satır İçi Storno (Ters Kayıt) Popover (0 Modal)
+        [ObservableProperty] private bool _isStornoPopoverOpen;
+        [ObservableProperty] private Transaction? _stornoTargetTransaction;
+        [ObservableProperty] private string _stornoReason = string.Empty;
+
+        [RelayCommand]
+        private void OpenStornoPopover(Transaction? tx)
+        {
+            if (tx is null || tx.IsReversed) return;
+            if (!CanReverseLedgerTransactions)
+            {
+                _toastService.ShowWarning("Yetki", "Ters kayıt (storno) işlemi yalnızca Yönetici yetkisiyle yapılabilir.");
+                return;
+            }
+            StornoTargetTransaction = tx;
+            StornoReason = string.Empty;
+            IsStornoPopoverOpen = true;
+        }
+
+        [RelayCommand]
+        private void CancelStornoPopover()
+        {
+            IsStornoPopoverOpen = false;
+            StornoTargetTransaction = null;
+            StornoReason = string.Empty;
+        }
+
+        [RelayCommand]
+        private async Task ConfirmStornoAsync()
+        {
+            if (_customerLedgerService is null || StornoTargetTransaction is null) return;
+            if (string.IsNullOrWhiteSpace(StornoReason) || StornoReason.Trim().Length < 5)
+            {
+                _toastService.ShowWarning("Uyarı", "Ters kayıt gerekçesi en az 5 karakter olmalıdır.");
+                return;
+            }
+
+            var res = await _customerLedgerService.ReverseTransactionAsync(
+                StornoTargetTransaction.Id,
+                StornoReason.Trim(),
+                App.CurrentUser?.Username ?? "Sistem");
+
+            if (res.IsFailure)
+            {
+                _toastService.ShowError("Hata", res.Error);
+                return;
+            }
+
+            IsStornoPopoverOpen = false;
+            StornoTargetTransaction = null;
+            StornoReason = string.Empty;
+            await LoadCustomerDataAsync();
+            await RefreshLedgerSummaryAsync();
+            _toastService.ShowSuccess("Ters kayıt (storno) işlendi; cari bakiye ve mahsuplar güncellendi.");
+        }
+
+        // Çek / Senet Durum Geçişleri
+        [RelayCommand]
+        private async Task DepositInstrumentAsync(CustomerInstrumentDto? inst) =>
+            await TransitionInstrumentCoreAsync(inst, PaymentInstrumentStatus.Deposited, "Bankaya tahsile verildi");
+
+        [RelayCommand]
+        private async Task ClearInstrumentAsync(CustomerInstrumentDto? inst) =>
+            await TransitionInstrumentCoreAsync(inst, PaymentInstrumentStatus.Cleared, "Tahsil edildi ve kasaya aktarıldı");
+
+        [RelayCommand]
+        private async Task BounceInstrumentAsync(CustomerInstrumentDto? inst)
+        {
+            if (inst is null) return;
+            if (_dialogService is not null)
+            {
+                var ok = await _dialogService.ShowConfirmationAsync(
+                    $"{inst.InstrumentTypeDisplay} #{inst.DocumentNumber} ({inst.Amount:N2} ₺) karşılıksız olarak işaretlenecek ve müşteri borcu geri yüklenecek. Devam edilsin mi?",
+                    "Karşılıksız Evrak Onayı");
+                if (!ok) return;
+            }
+            await TransitionInstrumentCoreAsync(inst, PaymentInstrumentStatus.Bounced, "Karşılıksız çıktı");
+        }
+
+        private async Task TransitionInstrumentCoreAsync(CustomerInstrumentDto? inst, string newStatus, string note)
+        {
+            if (inst is null || _customerLedgerService is null) return;
+            var res = await _customerLedgerService.TransitionInstrumentStatusAsync(
+                inst.Id,
+                newStatus,
+                note,
+                App.CurrentUser?.Username ?? "Sistem");
+            if (res.IsFailure)
+            {
+                _toastService.ShowError("Hata", res.Error);
+                return;
+            }
+
+            await LoadCustomerDataAsync();
+            await RefreshLedgerSummaryAsync();
+            _toastService.ShowSuccess($"{inst.InstrumentTypeDisplay} #{inst.DocumentNumber}: {PaymentInstrumentStatus.GetDisplayName(newStatus)}");
+        }
+
+        // Dekont DMS 1-Tık Aç
+        [RelayCommand]
+        private async Task OpenTransactionReceiptAsync(Transaction? tx)
+        {
+            if (tx?.ReceiptDocumentId is null || _customerDocumentService is null)
+            {
+                _toastService.ShowInfo("Bu harekete bağlı dekont bulunmuyor.");
+                return;
+            }
+
+            var docRes = await _customerDocumentService.GetByIdAsync(tx.ReceiptDocumentId.Value);
+            if (docRes.IsFailure || docRes.Value is null)
+            {
+                _toastService.ShowWarning("Uyarı", "Dekont kaydı DMS'te bulunamadı.");
+                return;
+            }
+
+            var fullPath = _customerDocumentService.ResolveFullPath(docRes.Value.RelativePath);
+            if (string.IsNullOrWhiteSpace(fullPath) || !System.IO.File.Exists(fullPath))
+            {
+                _toastService.ShowWarning("Uyarı", "Dekont dosyası diskte bulunamadı.");
+                return;
+            }
+
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fullPath) { UseShellExecute = true });
+        }
+
+        // 1-Tık Ödeme Sözü Al (CustomerNotes -> Dashboard & Ajanda)
+        [ObservableProperty] private bool _isPromiseToPayOpen;
+        [ObservableProperty] private DateTime _promiseDate = DateTime.Today.AddDays(3);
+        [ObservableProperty] private decimal _promiseAmount;
+        [ObservableProperty] private string _promiseNote = string.Empty;
+
+        [RelayCommand]
+        private void TogglePromiseToPay()
+        {
+            if (!IsPromiseToPayOpen)
+            {
+                PromiseDate = DateTime.Today.AddDays(3);
+                PromiseAmount = TotalBalance > 0m ? TotalBalance : 0m;
+                PromiseNote = string.Empty;
+            }
+            IsPromiseToPayOpen = !IsPromiseToPayOpen;
+        }
+
+        [RelayCommand]
+        private async Task SavePromiseToPayAsync()
+        {
+            if (_customerNoteService is null || _customerId <= 0)
+            {
+                _toastService.ShowError("Hata", "Müşteri not servisi başlatılamadı.");
+                return;
+            }
+
+            var promisedUtc = DateTime.SpecifyKind(PromiseDate.Date.AddHours(10), DateTimeKind.Local).ToUniversalTime();
+            var amountText = PromiseAmount > 0m ? $"{PromiseAmount:N2} ₺" : "Belirtilmedi";
+            var content = string.IsNullOrWhiteSpace(PromiseNote)
+                ? $"Müşteri {PromiseDate:dd.MM.yyyy} tarihinde {amountText} tutarında ödeme sözü verdi."
+                : $"Ödeme sözü ({PromiseDate:dd.MM.yyyy} · {amountText}): {PromiseNote.Trim()}";
+
+            var res = await _customerNoteService.CreateNoteAsync(new CustomerNoteCreateRequest
+            {
+                CustomerId = _customerId,
+                Category = CustomerNoteCategory.Finance,
+                Title = $"Ödeme Sözü ({amountText})",
+                Content = content,
+                Tags = "#odeme-sozu",
+                IsPinned = false,
+                FollowUpAtUtc = promisedUtc,
+                CreatedBy = App.CurrentUser?.Username ?? "Sistem"
+            });
+
+            if (res.IsFailure)
+            {
+                _toastService.ShowError("Hata", res.Error);
+                return;
+            }
+
+            IsPromiseToPayOpen = false;
+            PromiseNote = string.Empty;
+            if (NotesTab is not null)
+                await NotesTab.ReloadNotesAsync();
+            _toastService.ShowSuccess("Ödeme sözü kaydedildi ve Yönetici Ajandası / Dashboard hatırlatmalarına eklendi.");
+        }
+
+        [ObservableProperty] private decimal _notDueYetAmount;
+        [ObservableProperty] private decimal _overdue0To30Amount;
+        [ObservableProperty] private decimal _overdue31To60Amount;
+        [ObservableProperty] private decimal _overdue61To90Amount;
+        [ObservableProperty] private decimal _overdue90PlusAmount;
+        [ObservableProperty] private decimal _portfolioInstrumentTotal;
+        [ObservableProperty] private decimal _totalRiskExposure;
+        [ObservableProperty] private decimal _advanceCreditBalance;
 
         [ObservableProperty]
         private decimal _upcomingDueAmount;
@@ -950,64 +1385,24 @@ namespace KamatekCrm.ViewModels
         }
 
         [RelayCommand]
-        private async Task RecordPartialPaymentAsync(Transaction? debtTx)
+        private Task RecordPartialPaymentAsync(Transaction? debtTx)
         {
-            if (debtTx is null || debtTx.Type != TransactionType.Debt || _dialogService is null) return;
-            decimal suggested = debtTx.RemainingAmount > 0m ? debtTx.RemainingAmount : debtTx.Amount;
-            var input = await _dialogService.ShowInputAsync(
-                $"'{debtTx.Description}' kaydı için tahsil edilecek tutarı girin (Kalan: {suggested:N2} ₺):",
-                "Kısmi / Tam Tahsilat",
-                suggested.ToString("N2"));
-            if (string.IsNullOrWhiteSpace(input)) return;
+            if (debtTx is null || debtTx.Type != TransactionType.Debt || debtTx.IsReversed)
+                return Task.CompletedTask;
 
-            if (!decimal.TryParse(input.Replace("₺", "").Trim(), out var amount) || amount <= 0)
+            if (FinanceDrawer is not null)
             {
-                _toastService.ShowWarning("Geçerli bir pozitif tutar giriniz.");
-                return;
+                var criticalRisk = FinancialCalculator.RoundMoney(Overdue61To90Amount + Overdue90PlusAmount);
+                FinanceDrawer.OpenForCollection(
+                    _customerId,
+                    FullName,
+                    _customer?.PhoneNumber ?? PhoneNumber,
+                    TotalBalance,
+                    criticalRisk,
+                    _latestOpenDebts,
+                    preselectedDebtId: debtTx.Id);
             }
-
-            amount = FinancialCalculator.RoundMoney(amount);
-            try
-            {
-                await using var context = await _dbContextFactory.CreateDbContextAsync();
-                await context.ExecuteInTransactionAsync(async _ =>
-                {
-                    var trackedDebt = await context.Transactions.FirstOrDefaultAsync(t => t.Id == debtTx.Id);
-                    if (trackedDebt is not null)
-                    {
-                        decimal currentRemaining = trackedDebt.RemainingAmount > 0m ? trackedDebt.RemainingAmount : trackedDebt.Amount;
-                        trackedDebt.RemainingAmount = FinancialCalculator.RoundMoney(Math.Max(0m, currentRemaining - amount));
-                    }
-
-                    var payment = new Transaction
-                    {
-                        CustomerId = _customerId,
-                        ServiceJobId = debtTx.ServiceJobId,
-                        QuoteId = debtTx.QuoteId,
-                        InvoiceNo = debtTx.InvoiceNo,
-                        Amount = amount,
-                        RemainingAmount = 0m,
-                        Date = DateTime.UtcNow,
-                        PaymentMethod = PaymentMethod.Cash,
-                        Type = TransactionType.Payment,
-                        Description = debtTx.ServiceJobId.HasValue
-                            ? $"İş Emri #{debtTx.ServiceJobId} Kısmi Tahsilat"
-                            : $"Kısmi Tahsilat — {debtTx.Description}",
-                        RecordedByUser = App.CurrentUser?.Username ?? "Sistem"
-                    };
-                    context.Transactions.Add(payment);
-                    await context.SaveChangesAsync();
-                    return true;
-                });
-
-                _toastService.ShowSuccess($"{amount:N2} ₺ tahsilat kaydedildi.");
-                await LoadCustomerDataAsync();
-            }
-            catch (Exception ex)
-            {
-                Serilog.Log.Error(ex, "Kısmi tahsilat kaydedilemedi. DebtId={DebtId}", debtTx.Id);
-                _toastService.ShowError($"Tahsilat kaydedilemedi: {ex.GetBaseException().Message}");
-            }
+            return Task.CompletedTask;
         }
 
         [RelayCommand]
@@ -1214,10 +1609,32 @@ namespace KamatekCrm.ViewModels
         }
 
         [RelayCommand]
-        private async Task AddPayment() => await AddTransactionAsync(TransactionType.Payment);
+        private void AddPayment()
+        {
+            if (FinanceDrawer is null) return;
+            var criticalRisk = FinancialCalculator.RoundMoney(Overdue61To90Amount + Overdue90PlusAmount);
+            FinanceDrawer.OpenForCollection(
+                _customerId,
+                FullName,
+                _customer?.PhoneNumber ?? PhoneNumber,
+                TotalBalance,
+                criticalRisk,
+                _latestOpenDebts);
+        }
 
         [RelayCommand]
-        private async Task AddDebt() => await AddTransactionAsync(TransactionType.Debt);
+        private void AddDebt()
+        {
+            if (FinanceDrawer is null) return;
+            var criticalRisk = FinancialCalculator.RoundMoney(Overdue61To90Amount + Overdue90PlusAmount);
+            FinanceDrawer.OpenForDebt(
+                _customerId,
+                FullName,
+                _customer?.PhoneNumber ?? PhoneNumber,
+                TotalBalance,
+                criticalRisk,
+                ServiceJobs);
+        }
 
         private async Task AddTransactionAsync(TransactionType type)
         {
@@ -1279,31 +1696,69 @@ namespace KamatekCrm.ViewModels
                 }
             }
 
+            if (_customerLedgerService is null)
+            {
+                _toastService.ShowError("Hata", "Cari hesap servisi başlatılamadı.");
+                return;
+            }
+
             try
             {
-                var context = await _dbContextFactory.CreateDbContextAsync().ConfigureAwait(false);
-                var transaction = new Transaction
-                {
-                    CustomerId = _customerId,
-                    Type = type,
-                    Amount = FinancialCalculator.RoundMoney(amount),
-                    Date = DateTime.UtcNow,
-                    Description = description
-                };
+                var roundedAmount = FinancialCalculator.RoundMoney(amount);
+                var actor = App.CurrentUser?.Username ?? "Sistem";
 
-                await using (context.ConfigureAwait(false))
+                if (type == TransactionType.Payment)
                 {
-                    context.Transactions.Add(transaction);
-                    await context.SaveChangesAsync().ConfigureAwait(false);
+                    var payRes = await _customerLedgerService.RecordCollectionAsync(new RecordCollectionRequest
+                    {
+                        CustomerId = _customerId,
+                        Lines = new[]
+                        {
+                            new CollectionLineInput
+                            {
+                                PaymentMethodCode = "Cash",
+                                Amount = roundedAmount
+                            }
+                        },
+                        AllocationMode = LedgerAllocationMode.AutoFifo,
+                        Description = description,
+                        PerformedBy = actor
+                    }).ConfigureAwait(false);
+
+                    if (payRes.IsFailure)
+                    {
+                        await Application.Current.Dispatcher.InvokeAsync(() =>
+                            _toastService.ShowError("Hata", payRes.Error));
+                        return;
+                    }
+                }
+                else
+                {
+                    var debtRes = await _customerLedgerService.AddDebtOrInstallmentPlanAsync(new CreateDebtRequest
+                    {
+                        CustomerId = _customerId,
+                        TotalAmount = roundedAmount,
+                        DueDateUtc = DateTime.UtcNow.AddDays(15),
+                        Description = description,
+                        InstallmentCount = 1,
+                        PerformedBy = actor
+                    }).ConfigureAwait(false);
+
+                    if (debtRes.IsFailure)
+                    {
+                        await Application.Current.Dispatcher.InvokeAsync(() =>
+                            _toastService.ShowError("Hata", debtRes.Error));
+                        return;
+                    }
                 }
 
+                await LoadCustomerDataAsync();
+                await RefreshLedgerSummaryAsync();
                 await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
-                    Transactions.Insert(0, transaction);
-                    CalculateTotals();
                     _toastService.ShowSuccess(
                         title,
-                        $"{transaction.Amount:N2} ₺ tutarında {(type == TransactionType.Payment ? "tahsilat" : "borç")} kaydedildi.");
+                        $"{roundedAmount:N2} ₺ tutarında {(type == TransactionType.Payment ? "tahsilat" : "borç")} kaydedildi.");
                 });
             }
             catch (Exception ex)
@@ -1329,8 +1784,6 @@ namespace KamatekCrm.ViewModels
 
             try
             {
-                await using var context = await _dbContextFactory.CreateDbContextAsync();
-
                 string? cleanTc = CustomerType == CustomerType.Individual && !string.IsNullOrWhiteSpace(_tcKimlikNo) ? _tcKimlikNo.Trim() : null;
                 string? cleanTax = CustomerType == CustomerType.Corporate && !string.IsNullOrWhiteSpace(_taxNumber) ? _taxNumber.Trim() : null;
 
@@ -1353,62 +1806,83 @@ namespace KamatekCrm.ViewModels
 
                 string normPhone = CustomerValidationHelper.NormalizePhoneNumber(_phoneNumber);
 
-                // Mükerrer Kontrolü (Formatlı ve normalize edilmiş telefonlar dahil)
-                string phoneLast10 = normPhone.Length >= 10 ? normPhone.Substring(normPhone.Length - 10) : normPhone;
-                var duplicate = await context.Customers.AsNoTracking()
-                    .FirstOrDefaultAsync(c => c.Id != _customerId && !c.IsDeleted && (
-                        (!string.IsNullOrEmpty(normPhone) && (
-                            c.PhoneNumber == normPhone ||
-                            (phoneLast10.Length >= 10 && c.PhoneNumber != null &&
-                             c.PhoneNumber.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "").Replace("+", "").EndsWith(phoneLast10)))) ||
-                        (!string.IsNullOrEmpty(cleanTc) && c.TcKimlikNo == cleanTc) ||
-                        (!string.IsNullOrEmpty(cleanTax) && c.TaxNumber == cleanTax)
-                    ));
-
-                if (duplicate != null)
+                if (_customerAppService == null)
                 {
-                    _toastService.ShowError("Mükerrer Kayıt", $"Bu telefon veya kimlik numarası başka bir müşteride ({duplicate.FullName} - {duplicate.CustomerCode}) kayıtlıdır!");
+                    _toastService.ShowError("Hata", "Müşteri servisi başlatılamadı.");
                     return;
                 }
-                var existingCustomer = await context.Customers.FindAsync(_customerId);
 
-                if (existingCustomer != null)
+                var dto = new KamatekCrm.ApplicationCore.DTOs.Customers.CustomerCreateUpdateDto
                 {
-                    existingCustomer.FullName = FullName;
-                    existingCustomer.PhoneNumber = normPhone;
-                    _phoneNumber = normPhone;
-                    existingCustomer.Email = _email;
-                    existingCustomer.City = _city;
-                    existingCustomer.District = _district;
-                    existingCustomer.Neighborhood = _neighborhood;
-                    existingCustomer.Street = _street;
-                    existingCustomer.BuildingNo = _buildingNo;
-                    existingCustomer.ApartmentNo = _apartmentNo;
-                    existingCustomer.Notes = CustomerNotes;
-                    existingCustomer.Type = CustomerType;
-                    existingCustomer.TcKimlikNo = cleanTc;
-                    existingCustomer.CompanyName = CompanyName;
-                    existingCustomer.TaxNumber = cleanTax;
-                    existingCustomer.TaxOffice = TaxOffice;
+                    Id = _customerId,
+                    CustomerCode = _customer?.CustomerCode ?? string.Empty,
+                    FullName = FullName,
+                    PhoneNumber = normPhone,
+                    Email = _email,
+                    City = _city,
+                    District = _district,
+                    Neighborhood = _neighborhood,
+                    Street = _street,
+                    BuildingNo = _buildingNo,
+                    ApartmentNo = _apartmentNo,
+                    Notes = CustomerNotes,
+                    Type = CustomerType,
+                    TcKimlikNo = cleanTc,
+                    CompanyName = CompanyName,
+                    TaxNumber = cleanTax,
+                    TaxOffice = TaxOffice,
+                    Segment = Segment,
+                    Tags = Tags,
+                    BirthDate = _customer?.BirthDate,
+                    Latitude = _customer?.Latitude,
+                    Longitude = _customer?.Longitude,
+                    ExpectedRowVersion = _loadedRowVersion,
+                    PerformedBy = App.CurrentUser?.Username ?? "Sistem"
+                };
 
-                    await context.SaveChangesAsync();
-
-                    if (_customer != null)
-                    {
-                        _customer.FullName = FullName;
-                        _customer.PhoneNumber = _phoneNumber;
-                        _customer.Email = _email;
-                        _customer.City = _city;
-                        _customer.District = _district;
-                        _customer.Neighborhood = _neighborhood;
-                        _customer.Street = _street;
-                        _customer.BuildingNo = _buildingNo;
-                        _customer.ApartmentNo = _apartmentNo;
-                        _customer.Notes = CustomerNotes;
-                    }
-
-                    _toastService.ShowSuccess("Müşteri bilgileri başarıyla güncellendi!");
+                var updateResult = await _customerAppService.UpdateAsync(dto);
+                if (updateResult.IsFailure)
+                {
+                    _toastService.ShowError("Kaydetme Engellendi", updateResult.Error);
+                    return;
                 }
+
+                // İkinci ardışık kayıtta sahte eşzamanlılık hatasını önlemek için güncel xmin'i sakla
+                _loadedRowVersion = updateResult.Value;
+                _phoneNumber = normPhone;
+
+                if (_customer != null)
+                {
+                    _customer.FullName = FullName;
+                    _customer.PhoneNumber = _phoneNumber;
+                    _customer.Email = _email;
+                    _customer.City = _city;
+                    _customer.District = _district;
+                    _customer.Neighborhood = _neighborhood;
+                    _customer.Street = _street;
+                    _customer.BuildingNo = _buildingNo;
+                    _customer.ApartmentNo = _apartmentNo;
+                    _customer.Notes = CustomerNotes;
+                    _customer.Type = CustomerType;
+                    _customer.TcKimlikNo = cleanTc;
+                    _customer.CompanyName = CompanyName;
+                    _customer.TaxNumber = cleanTax;
+                    _customer.TaxOffice = TaxOffice;
+                    _customer.Segment = Segment;
+                    _customer.Tags = Tags;
+                }
+
+                _suppressSelfRefresh = true;
+                try
+                {
+                    EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Customer", _customerId));
+                }
+                finally
+                {
+                    _suppressSelfRefresh = false;
+                }
+
+                _toastService.ShowSuccess("Müşteri bilgileri başarıyla güncellendi!");
             }
             catch (Exception ex)
             {
@@ -1464,34 +1938,45 @@ namespace KamatekCrm.ViewModels
                 return;
             }
 
+            if (_customerNoteService is null)
+            {
+                _toastService.ShowError("Hata", "Müşteri not servisi başlatılamadı.");
+                return;
+            }
+
             try
             {
-                var context = await _dbContextFactory.CreateDbContextAsync().ConfigureAwait(false);
-                var activity = new CustomerActivity
+                var actor = App.CurrentUser?.Username ?? "Kullanıcı";
+                var result = await _customerNoteService.CreateNoteAsync(new CustomerNoteCreateRequest
+                {
+                    CustomerId = _customerId,
+                    Category = CustomerNoteCategory.General,
+                    Content = note,
+                    CreatedBy = actor
+                }).ConfigureAwait(false);
+
+                if (result.IsFailure || result.Value is null)
+                {
+                    await Application.Current.Dispatcher.InvokeAsync(() =>
+                    {
+                        _toastService.ShowError("Hata", result.Error);
+                    });
+                    return;
+                }
+
+                var created = result.Value;
+                var activityPreview = new CustomerActivity
                 {
                     CustomerId = _customerId,
                     Type = ActivityType.NoteAdded,
-                    Description = note,
-                    CreatedDate = DateTime.UtcNow,
-                    CreatedBy = App.CurrentUser?.Username ?? "Kullanıcı"
+                    Description = created.Content,
+                    CreatedDate = created.CreatedAtUtc,
+                    CreatedBy = created.CreatedBy
                 };
-
-                await using (context.ConfigureAwait(false))
-                {
-                    context.CustomerActivities.Add(activity);
-
-                    var customerInDb = await context.Customers.FindAsync(_customerId).ConfigureAwait(false);
-                    if (customerInDb != null)
-                    {
-                        customerInDb.LastInteractionDate = DateTime.UtcNow;
-                    }
-
-                    await context.SaveChangesAsync().ConfigureAwait(false);
-                }
 
                 await Application.Current.Dispatcher.InvokeAsync(() =>
                 {
-                    Activities.Insert(0, activity);
+                    Activities.Insert(0, activityPreview);
                     NewTimelineNote = string.Empty;
                     _toastService.ShowSuccess("Not başarıyla eklendi!");
                 });
@@ -1601,27 +2086,48 @@ namespace KamatekCrm.ViewModels
             try
             {
                 var cleanName = string.Join("_", _customer.FullName.Split(System.IO.Path.GetInvalidFileNameChars()));
-                var saveDialog = new Microsoft.Win32.SaveFileDialog
-                {
-                    Title = "Cari Hesap Ekstresini Kaydet",
-                    Filter = "PDF Dosyası (*.pdf)|*.pdf",
-                    FileName = $"CariEkstre_{cleanName}_{DateTime.Now:yyyyMMdd}.pdf"
-                };
+                var defaultFileName = $"CariEkstre_{cleanName}_{DateTime.Now:yyyyMMdd}.pdf";
+                string? targetPath = _dialogService is not null
+                    ? await _dialogService.ShowSaveFileDialogAsync(
+                        "Cari Hesap Ekstresini Kaydet",
+                        "PDF Dosyası (*.pdf)|*.pdf",
+                        defaultFileName)
+                    : System.IO.Path.Combine(System.IO.Path.GetTempPath(), defaultFileName);
 
-                if (saveDialog.ShowDialog() == true)
+                if (!string.IsNullOrWhiteSpace(targetPath))
                 {
                     await Task.Run(() =>
                     {
-                        _pdfService.GenerateCustomerStatement(_customer, Transactions.ToList(), TotalBalance, saveDialog.FileName);
+                        _pdfService.GenerateCustomerStatement(_customer, Transactions.ToList(), TotalBalance, targetPath);
                     });
 
-                    _toastService.ShowSuccess("Cari ekstre PDF olarak oluşturuldu.");
+                    var archived = false;
+                    if (_customerDocumentService is not null && _customer.Id > 0)
+                    {
+                        var archiveResult = await _customerDocumentService.UploadFromFileAsync(
+                            new CustomerDocumentUploadRequest
+                            {
+                                CustomerId = _customer.Id,
+                                Category = CustomerDocumentCategory.InvoiceReceipt,
+                                Title = $"Cari Hesap Ekstresi ({DateTime.Now:dd.MM.yyyy})",
+                                Tags = "#ekstre,#cari",
+                                SourceModule = "CustomerDetail",
+                                SourceEntityType = "Customer",
+                                SourceEntityId = _customer.Id
+                            },
+                            targetPath);
+                        archived = archiveResult.IsSuccess;
+                    }
+
+                    _toastService.ShowSuccess(archived
+                        ? "PDF oluşturuldu ve müşteri belgelerine arşivlendi"
+                        : "Cari ekstre PDF olarak oluşturuldu.");
 
                     try
                     {
                         new System.Diagnostics.Process
                         {
-                            StartInfo = new System.Diagnostics.ProcessStartInfo(saveDialog.FileName) { UseShellExecute = true }
+                            StartInfo = new System.Diagnostics.ProcessStartInfo(targetPath) { UseShellExecute = true }
                         }.Start();
                     }
                     catch (Exception catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "CustomerDetailViewModel.cs"); }

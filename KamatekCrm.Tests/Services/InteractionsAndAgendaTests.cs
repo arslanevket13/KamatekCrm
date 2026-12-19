@@ -432,5 +432,270 @@ namespace KamatekCrm.Tests.Services
             publishedEvent.InteractionId.Should().BeGreaterThan(0);
             publishedEvent.InteractionNumber.Should().StartWith("TALEP-");
         }
+
+        // @anchor: test-interaction-status-lifecycle
+        [Fact]
+        public async Task Reschedule_RecordsPreviousStatus_And_RejectsClosedInteraction()
+        {
+            var dbName = Guid.NewGuid().ToString();
+            var (context, _, _, commandService) = CreateServices(dbName);
+            var nowUtc = DateTime.UtcNow;
+
+            var interaction = new CustomerInteraction
+            {
+                InteractionNumber = "TALEP-RESCHED-001",
+                CallerName = "Deneme Kullanıcı",
+                CallerPhone = "05551112233",
+                NormalizedPhone = "+905551112233",
+                Subject = "Takip",
+                Summary = "Takip edilecek.",
+                RequestType = InteractionRequestType.CallBack,
+                Priority = InteractionPriority.Normal,
+                Status = InteractionStatus.InProgress,
+                IsActive = true,
+                InteractionDate = nowUtc
+            };
+            var closed = new CustomerInteraction
+            {
+                InteractionNumber = "TALEP-RESCHED-002",
+                CallerName = "Kapalı Kullanıcı",
+                CallerPhone = "05551112244",
+                NormalizedPhone = "+905551112244",
+                Subject = "Tamamlanmış",
+                Summary = "Tamamlanmış kayıt.",
+                RequestType = InteractionRequestType.CallBack,
+                Priority = InteractionPriority.Normal,
+                Status = InteractionStatus.Completed,
+                CompletedDate = nowUtc.AddHours(-1),
+                IsActive = true,
+                InteractionDate = nowUtc.AddDays(-1)
+            };
+            context.CustomerInteractions.AddRange(interaction, closed);
+            await context.SaveChangesAsync();
+
+            var target = nowUtc.AddDays(1);
+            var res = await commandService.RescheduleAsync(interaction.Id, target, "Müşteri istedi");
+            res.IsSuccess.Should().BeTrue();
+
+            var rejected = await commandService.RescheduleAsync(closed.Id, target, "Olmamalı");
+            rejected.IsSuccess.Should().BeFalse("Kapanmış talep yeniden planlanamamalıdır.");
+
+            await using var verify = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(dbName).Options);
+            var history = await verify.CustomerInteractionHistories
+                .Where(h => h.CustomerInteractionId == interaction.Id)
+                .OrderByDescending(h => h.Id)
+                .FirstAsync();
+            history.PreviousStatus.Should().Be(InteractionStatus.InProgress,
+                "Geçmişe mutasyondan ÖNCEKİ durum yazılmalıdır.");
+            history.NewStatus.Should().Be(InteractionStatus.Scheduled);
+
+            var closedEntity = await verify.CustomerInteractions.FindAsync(closed.Id);
+            closedEntity!.Status.Should().Be(InteractionStatus.Completed);
+        }
+
+        // @anchor: test-interaction-close-reopen-cleanup
+        [Fact]
+        public async Task UpdateStatus_ClosingClearsFollowUp_And_ReopenClearsCompletedDate()
+        {
+            var dbName = Guid.NewGuid().ToString();
+            var (context, _, _, commandService) = CreateServices(dbName);
+            var nowUtc = DateTime.UtcNow;
+
+            var interaction = new CustomerInteraction
+            {
+                InteractionNumber = "TALEP-CLOSE-001",
+                CallerName = "Durum Kullanıcı",
+                CallerPhone = "05552223344",
+                NormalizedPhone = "+905552223344",
+                Subject = "Durum",
+                Summary = "Durum testi.",
+                RequestType = InteractionRequestType.CallBack,
+                Priority = InteractionPriority.Normal,
+                Status = InteractionStatus.Scheduled,
+                RequiresFollowUp = true,
+                FollowUpDate = nowUtc.AddDays(1),
+                SnoozedUntilUtc = nowUtc.AddHours(3),
+                IsActive = true,
+                InteractionDate = nowUtc
+            };
+            context.CustomerInteractions.Add(interaction);
+            await context.SaveChangesAsync();
+
+            var closeRes = await commandService.UpdateStatusAsync(new UpdateCustomerInteractionStatusDto
+            {
+                InteractionId = interaction.Id,
+                NewStatus = InteractionStatus.Completed,
+                ResolutionNotes = "Çözüldü."
+            });
+            closeRes.IsSuccess.Should().BeTrue();
+
+            await using (var verify = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(dbName).Options))
+            {
+                var closed = await verify.CustomerInteractions.FindAsync(interaction.Id);
+                closed!.RequiresFollowUp.Should().BeFalse();
+                closed.SnoozedUntilUtc.Should().BeNull();
+                closed.CompletedDate.Should().NotBeNull();
+            }
+
+            var reopenRes = await commandService.UpdateStatusAsync(new UpdateCustomerInteractionStatusDto
+            {
+                InteractionId = interaction.Id,
+                NewStatus = InteractionStatus.InProgress,
+                Reason = "Yeniden açıldı."
+            });
+            reopenRes.IsSuccess.Should().BeTrue();
+
+            await using (var verify = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(dbName).Options))
+            {
+                var reopened = await verify.CustomerInteractions.FindAsync(interaction.Id);
+                reopened!.CompletedDate.Should().BeNull("Yeniden açılan kayıtta CompletedDate temizlenmelidir.");
+                reopened.Status.Should().Be(InteractionStatus.InProgress);
+            }
+        }
+
+        // @anchor: test-caller-lookup-exact-phone
+        [Fact]
+        public async Task LookupCallerContext_MatchesExactPhone_NotSevenDigitSuffix()
+        {
+            var dbName = Guid.NewGuid().ToString();
+            var (context, _, readService, _) = CreateServices(dbName);
+
+            context.Customers.AddRange(
+                new Customer
+                {
+                    CustomerCode = "C-IST",
+                    FullName = "İstanbul Kayıt",
+                    PhoneNumber = "02121234567",
+                    PhoneDigits = "02121234567"
+                },
+                new Customer
+                {
+                    CustomerCode = "C-CEP",
+                    FullName = "Cep Kayıt",
+                    PhoneNumber = "05321234567",
+                    PhoneDigits = "05321234567"
+                });
+            await context.SaveChangesAsync();
+
+            var result = await readService.LookupCallerContextAsync("05321234567");
+
+            result.IsSuccess.Should().BeTrue();
+            result.Value!.FullName.Should().Be("Cep Kayıt",
+                "Son 7 hane çakışması farklı alan kodlu müşteriye bağlanmamalıdır.");
+        }
+
+        // @anchor: test-conversion-duplicate-lock
+        [Fact]
+        public async Task RegisterConversionLink_BlocksDifferentTarget_And_IsIdempotent()
+        {
+            var dbName = Guid.NewGuid().ToString();
+            var (context, _, _, commandService) = CreateServices(dbName);
+            var nowUtc = DateTime.UtcNow;
+
+            var interaction = new CustomerInteraction
+            {
+                InteractionNumber = "TALEP-CONV-001",
+                CallerName = "Dönüşüm Kullanıcı",
+                CallerPhone = "05553334455",
+                NormalizedPhone = "+905553334455",
+                Subject = "Dönüşüm",
+                Summary = "Dönüşüm testi.",
+                RequestType = InteractionRequestType.PriceQuote,
+                Priority = InteractionPriority.Normal,
+                Status = InteractionStatus.InProgress,
+                IsActive = true,
+                InteractionDate = nowUtc
+            };
+            context.CustomerInteractions.Add(interaction);
+            await context.SaveChangesAsync();
+
+            var first = await commandService.RegisterConversionLinkAsync(interaction.Id, "Quote", 10, "TKF-10", "admin");
+            first.IsSuccess.Should().BeTrue();
+
+            var sameAgain = await commandService.RegisterConversionLinkAsync(interaction.Id, "Quote", 10, "TKF-10", "admin");
+            sameAgain.IsSuccess.Should().BeTrue("Aynı hedefe tekrar bağlama idempotent olmalıdır.");
+
+            var second = await commandService.RegisterConversionLinkAsync(interaction.Id, "ServiceJob", 20, "ISE-20", "admin");
+            second.IsSuccess.Should().BeFalse("Farklı türe ikinci dönüşüm engellenmelidir.");
+
+            await using var verify = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(dbName).Options);
+            var stored = await verify.CustomerInteractions.FindAsync(interaction.Id);
+            stored!.ConvertedEntityId.Should().Be(10);
+            stored.RelatedEntityId.Should().Be(10);
+            stored.LinkedEntityId.Should().Be(10);
+        }
+
+        // @anchor: test-interaction-create-idempotency
+        [Fact]
+        public async Task Create_WithSameIdempotencyKey_ReturnsSameRecord_And_DoesNotDuplicate()
+        {
+            var dbName = Guid.NewGuid().ToString();
+            var (_, _, _, commandService) = CreateServices(dbName);
+            var key = Guid.NewGuid();
+
+            CreateCustomerInteractionDto BuildDto() => new()
+            {
+                IdempotencyKey = key,
+                CallerName = "Idempotent Kullanıcı",
+                CallerPhone = "05554445566",
+                Subject = "Tekrar Testi",
+                Summary = "Aynı anahtarla iki kez gönderilecek.",
+                RequestType = InteractionRequestType.PriceQuote,
+                Priority = InteractionPriority.Normal,
+                RequiresFollowUp = true,
+                FollowUpDate = DateTime.UtcNow.AddHours(5)
+            };
+
+            var first = await commandService.CreateAsync(BuildDto());
+            var second = await commandService.CreateAsync(BuildDto());
+
+            first.IsSuccess.Should().BeTrue();
+            second.IsSuccess.Should().BeTrue();
+            second.Value!.Id.Should().Be(first.Value!.Id, "Aynı IdempotencyKey yeni kayıt üretmemelidir.");
+
+            await using var verify = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+                .UseInMemoryDatabase(dbName).Options);
+            (await verify.CustomerInteractions.CountAsync()).Should().Be(1);
+            (await verify.CustomerInteractions.SingleAsync()).IdempotencyKey.Should().Be(key);
+        }
+
+        // @anchor: test-interaction-sla-dto-fallback
+        [Fact]
+        public async Task GetById_ExposesSlaDue_And_CountdownFallsBackToSlaWhenFollowUpMissing()
+        {
+            var dbName = Guid.NewGuid().ToString();
+            var (context, _, readService, _) = CreateServices(dbName);
+            var nowUtc = DateTime.UtcNow;
+
+            var interaction = new CustomerInteraction
+            {
+                InteractionNumber = "TALEP-SLA-001",
+                CallerName = "SLA Kullanıcı",
+                CallerPhone = "05555556677",
+                NormalizedPhone = "+905555556677",
+                Subject = "SLA",
+                Summary = "SLA testi.",
+                RequestType = InteractionRequestType.TechnicalSupport,
+                Priority = InteractionPriority.Critical,
+                Status = InteractionStatus.New,
+                SlaDueAtUtc = nowUtc.AddMinutes(30),
+                IsActive = true,
+                InteractionDate = nowUtc
+            };
+            context.CustomerInteractions.Add(interaction);
+            await context.SaveChangesAsync();
+
+            var res = await readService.GetByIdAsync(interaction.Id);
+
+            res.IsSuccess.Should().BeTrue();
+            res.Value!.SlaDueAtUtc.Should().NotBeNull();
+            res.Value.EffectiveDueUtc.Should().Be(interaction.SlaDueAtUtc);
+            res.Value.SlaCountdownLabel.Should().NotBeEmpty("FollowUpDate yokken SLA hedefi geri sayım üretmelidir.");
+            res.Value.SlaCountdownLabel.Should().Contain("kaldı");
+        }
     }
 }

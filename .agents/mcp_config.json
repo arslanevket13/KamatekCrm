@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "kamatek-local-worker": {
+      "command": "C:\\Users\\Admin\\AppData\\Local\\Programs\\Python\\Python312\\python.exe",
+      "args": [
+        "D:\\Antigravity\\KamatekCrm\\scripts\\local_worker_mcp.py"
+      ],
+      "env": {
+        "KAMATEK_ROOT": "D:\\Antigravity\\KamatekCrm",
+        "KAMATEK_WORKER_URL": "http://127.0.0.1:9931/v1/chat/completions",
+        "PYTHONIOENCODING": "utf-8",
+        "PYTHONUNBUFFERED": "1"
+      }
+    }
+  }
+}

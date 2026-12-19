@@ -1,0 +1,18 @@
+{
+  "mcpServers": {
+    "hindsight": {
+      "type": "http",
+      "url": "http://localhost:8888/mcp/kamatek-crm/",
+      "headers": {
+        "X-Bank-Id": "kamatek-crm"
+      }
+    },
+    "hindsight-archive": {
+      "type": "http",
+      "url": "http://localhost:8888/mcp/coding-agent::KamatekCrm/",
+      "headers": {
+        "X-Bank-Id": "coding-agent::KamatekCrm"
+      }
+    }
+  }
+}

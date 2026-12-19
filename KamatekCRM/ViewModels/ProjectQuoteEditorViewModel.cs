@@ -10,6 +10,7 @@ using GongSolutions.Wpf.DragDrop;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ProjectQuotes;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.ApplicationCore.Services;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
@@ -32,6 +33,18 @@ namespace KamatekCrm.ViewModels
         private readonly PdfService _pdfService;
         private readonly EmailService _emailService;
         private readonly IDraftStorageService _draftStorageService;
+        private readonly ICustomerDocumentService? _customerDocumentService;
+        private readonly IApplicationAuthorizationService? _authorizationService;
+        private readonly IWorkspaceTabLauncher? _tabLauncher;
+        private CancellationTokenSource? _productSearchCts;
+        private bool _suppressDirty = true;
+
+        private bool _isDirty;
+        public bool IsDirty
+        {
+            get => _isDirty;
+            private set => SetProperty(ref _isDirty, value);
+        }
         private readonly Task _workspaceLoadTask;
         private Guid _saveOperationId = Guid.NewGuid();
         private ProjectQuotePricingResult _pricing = EmptyPricing();
@@ -259,7 +272,7 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _productSearchText, value))
                 {
-                    FilterProducts();
+                    DebounceProductSearchAsync(value).SafeFireAndForget("ProjectQuoteEditorViewModel.DebounceProductSearch");
                 }
             }
         }
@@ -322,7 +335,7 @@ namespace KamatekCrm.ViewModels
         public string GrandTotalDisplay => $"₺{GrandTotal:N2}";
         public string TotalProfitDisplay => $"₺{TotalProfit:N2}";
         public string OverallMarginDisplay => $"%{OverallMargin:N1}";
-        public string ProfitColor => TotalProfit >= 0 ? "#4CAF50" : "#F44336";
+        public bool IsProfitPositive => TotalProfit >= 0;
 
         public string QuoteStatusDisplay => QuoteListViewModel.GetStatusText(CurrentProject.QuoteStatus);
         public string RevisionDisplay => $"R{CurrentProject.RevisionNumber}";
@@ -338,7 +351,10 @@ namespace KamatekCrm.ViewModels
             IToastService toastService,
             PdfService pdfService,
             EmailService emailService,
-            IDraftStorageService? draftStorageService = null)
+            IDraftStorageService? draftStorageService = null,
+            ICustomerDocumentService? customerDocumentService = null,
+            IApplicationAuthorizationService? authorizationService = null,
+            IWorkspaceTabLauncher? tabLauncher = null)
         {
             _readService = readService;
             _commandService = commandService;
@@ -347,6 +363,9 @@ namespace KamatekCrm.ViewModels
             _pdfService = pdfService;
             _emailService = emailService;
             _draftStorageService = draftStorageService ?? new DraftStorageService();
+            _customerDocumentService = customerDocumentService;
+            _authorizationService = authorizationService;
+            _tabLauncher = tabLauncher;
 
             _workspaceLoadTask = RefreshAsync();
         }
@@ -396,6 +415,9 @@ namespace KamatekCrm.ViewModels
                     ProductCatalog.Add(p);
                     FilteredProducts.Add(p);
                 }
+
+                IsDirty = false;
+                _suppressDirty = false;
             }
             catch (Exception ex)
             {
@@ -405,9 +427,11 @@ namespace KamatekCrm.ViewModels
 
         private async Task LoadProjectAsync(int projectId)
         {
+            _suppressDirty = true;
             try
             {
                 await _workspaceLoadTask;
+                _suppressDirty = true;
                 var result = await _readService.GetAsync(projectId);
                 if (result.IsFailure || result.Value is null)
                 {
@@ -419,6 +443,7 @@ namespace KamatekCrm.ViewModels
                 var project = ToProject(detail);
                 var nodes = ProjectScopeService.Deserialize(detail.ProjectScopeJson);
                 CurrentProject = project;
+                ApplyDiscoveryContext(detail);
                 ProjectName = project.Title;
                 var assignedCustomer = Customers.FirstOrDefault(c => c.Id == project.CustomerId);
                 if (assignedCustomer is null && project.CustomerId > 0)
@@ -438,6 +463,15 @@ namespace KamatekCrm.ViewModels
 
                 _discountPercent = project.DiscountPercent;
                 _kdvRate = project.KdvRate;
+                _currencyCode = ProjectQuotePricingPolicy.NormalizeCurrency(project.CurrencyCode);
+                _exchangeRate = project.ExchangeRate > 0m ? project.ExchangeRate : 1m;
+                _exchangeRateDateUtc = project.ExchangeRateDateUtc;
+                OnPropertyChanged(nameof(CurrencyCode));
+                OnPropertyChanged(nameof(ExchangeRate));
+                OnPropertyChanged(nameof(ExchangeRateDateUtc));
+                OnPropertyChanged(nameof(IsForeignCurrency));
+                OnPropertyChanged(nameof(CurrencySymbol));
+                OnPropertyChanged(nameof(GrandTotalTryEquivalentDisplay));
 
                 var draftKey = GetDraftKey();
                 if (_draftStorageService.HasDraft(draftKey))
@@ -473,12 +507,60 @@ namespace KamatekCrm.ViewModels
                 _redoStack.Clear();
                 SaveSnapshot();
                 _saveOperationId = Guid.NewGuid();
+                IsDirty = false;
+                _suppressDirty = false;
 
                 NotifyFinancialsChanged();
             }
             catch (Exception ex)
             {
                 _toastService.ShowError($"Proje teklifi yüklenemedi: {ex.Message}");
+            }
+        }
+
+        private async Task DebounceProductSearchAsync(string query)
+        {
+            _productSearchCts?.Cancel();
+            _productSearchCts?.Dispose();
+            _productSearchCts = new CancellationTokenSource();
+            var ct = _productSearchCts.Token;
+
+            try
+            {
+                await Task.Delay(250, ct);
+                if (ct.IsCancellationRequested) return;
+
+                if (string.IsNullOrWhiteSpace(query))
+                {
+                    FilterProducts();
+                    return;
+                }
+
+                var result = await _readService.SearchProductsAsync(query, null, CanViewCost, take: 50, cancellationToken: ct);
+                if (ct.IsCancellationRequested || result.IsFailure || result.Value is null) return;
+
+                FilteredProducts.Clear();
+                foreach (var dto in result.Value)
+                {
+                    bool matchesCategory = SelectedCategory == "Tümü" ||
+                        dto.Category.ToString().Equals(SelectedCategory, StringComparison.OrdinalIgnoreCase);
+                    if (!matchesCategory) continue;
+
+                    FilteredProducts.Add(new Product
+                    {
+                        Id = dto.Id,
+                        ProductName = dto.ProductName,
+                        SKU = dto.Sku ?? string.Empty,
+                        ProductCategoryType = dto.Category,
+                        PurchasePrice = dto.PurchasePrice,
+                        SalePrice = dto.SalePrice,
+                        ImagePath = dto.ImagePath
+                    });
+                }
+            }
+            catch (OperationCanceledException cancelEx)
+            {
+                Log.Debug(cancelEx, "Proje teklifi ürün arama debounce iptal edildi.");
             }
         }
 
@@ -1264,12 +1346,16 @@ namespace KamatekCrm.ViewModels
             OnPropertyChanged(nameof(TotalProfitDisplay));
             OnPropertyChanged(nameof(OverallMarginDisplay));
             NotifyPhase18BProperties();
-            OnPropertyChanged(nameof(ProfitColor));
+            OnPropertyChanged(nameof(IsProfitPositive));
             OnPropertyChanged(nameof(SelectedNodeSubTotal));
             OnPropertyChanged(nameof(QuoteStatusDisplay));
             OnPropertyChanged(nameof(RevisionDisplay));
             OnPropertyChanged(nameof(CanUndo));
             OnPropertyChanged(nameof(CanRedo));
+            if (!_suppressDirty)
+            {
+                IsDirty = true;
+            }
         }
 
         private static ProjectQuotePricingResult EmptyPricing() =>
@@ -1310,7 +1396,10 @@ namespace KamatekCrm.ViewModels
                     ProjectName,
                     ProjectScopeService.Serialize(RootNodes.ToList()),
                     DiscountPercent,
-                    KdvRate));
+                    KdvRate,
+                    CurrencyCode,
+                    ExchangeRate,
+                    ExchangeRateDateUtc));
                 if (result.IsFailure || result.Value is null)
                 {
                     await _dialogService.ShowErrorAsync(result.Error, "Kayıt Başarısız");
@@ -1333,7 +1422,10 @@ namespace KamatekCrm.ViewModels
                 CurrentProject.TotalProfit = saved.Pricing.TotalProfit;
                 _pricing = saved.Pricing;
                 _saveOperationId = Guid.NewGuid();
+                _suppressDirty = true;
                 NotifyFinancialsChanged();
+                IsDirty = false;
+                _suppressDirty = false;
 
                 var message = saved.WasAlreadyApplied
                     ? $"Teklif daha önce kaydedilmişti: {saved.QuoteNumber} / R{saved.RevisionNumber}"
@@ -1374,7 +1466,7 @@ namespace KamatekCrm.ViewModels
             if (!string.IsNullOrWhiteSpace(filePath)) await GeneratePdfAsync(filePath, true);
         }
 
-        private async Task<bool> GeneratePdfAsync(string filePath, bool openAfter)
+        private async Task<bool> GeneratePdfAsync(string filePath, bool openAfter, bool hideLineUnitPrices = false)
         {
             try
             {
@@ -1382,10 +1474,32 @@ namespace KamatekCrm.ViewModels
                 var snapshotNodes = ProjectScopeService.Deserialize(exportProject.ProjectScopeJson);
 
                 _toastService.ShowInfo("PDF oluşturuluyor, lütfen bekleyin...");
-                await Task.Run(() => _pdfService.GenerateProjectQuote(exportProject, snapshotNodes, filePath));
+                await Task.Run(() => _pdfService.GenerateProjectQuote(exportProject, snapshotNodes, filePath, hideLineUnitPrices));
+
+                var archived = false;
+                if (_customerDocumentService is not null && exportProject.CustomerId is int customerId && customerId > 0)
+                {
+                    var archiveRes = await _customerDocumentService.UploadFromFileAsync(
+                        new CustomerDocumentUploadRequest
+                        {
+                            CustomerId = customerId,
+                            Category = CustomerDocumentCategory.QuoteContract,
+                            Title = string.IsNullOrWhiteSpace(exportProject.Title)
+                                ? $"Proje Teklifi ({DateTime.UtcNow:dd.MM.yyyy})"
+                                : $"Proje Teklifi — {exportProject.Title}",
+                            Tags = "#teklif,#proje",
+                            SourceModule = "ProjectQuote",
+                            SourceEntityType = "ServiceProject",
+                            SourceEntityId = exportProject.Id > 0 ? exportProject.Id : null
+                        },
+                        filePath);
+                    archived = archiveRes.IsSuccess;
+                }
 
                 if (openAfter)
                 {
+                    if (archived)
+                        _toastService.ShowSuccess("PDF oluşturuldu ve müşteri belgelerine arşivlendi");
                     var shouldOpen = await _dialogService.ShowConfirmationAsync(
                         "PDF oluşturuldu. Şimdi açmak ister misiniz?",
                         "Teklif PDF'i Hazır");
@@ -1396,7 +1510,9 @@ namespace KamatekCrm.ViewModels
                 }
                 else
                 {
-                    _toastService.ShowSuccess("Teklif PDF'i oluşturuldu.");
+                    _toastService.ShowSuccess(archived
+                        ? "PDF oluşturuldu ve müşteri belgelerine arşivlendi"
+                        : "Teklif PDF'i oluşturuldu.");
                 }
                 return true;
             }
@@ -1451,6 +1567,9 @@ namespace KamatekCrm.ViewModels
             Customer = SelectedCustomer,
             ProjectCode = CurrentProject.ProjectCode,
             ProjectScopeJson = ProjectScopeService.Serialize(RootNodes.ToList()),
+            CurrencyCode = CurrencyCode,
+            ExchangeRate = ExchangeRate,
+            ExchangeRateDateUtc = ExchangeRateDateUtc,
             TotalBudget = SubTotalAfterDiscount,
             TotalCost = TotalCost,
             TotalProfit = TotalProfit,
@@ -1509,6 +1628,12 @@ namespace KamatekCrm.ViewModels
             CustomerId = source.CustomerId,
             ProjectCode = source.ProjectCode,
             ProjectScopeJson = source.ProjectScopeJson,
+            CurrencyCode = source.CurrencyCode,
+            ExchangeRate = source.ExchangeRate,
+            ExchangeRateDateUtc = source.ExchangeRateDateUtc,
+            ConvertedJobId = source.ConvertedJobId,
+            ConvertedAtUtc = source.ConvertedAtUtc,
+            DepositAmount = source.DepositAmount,
             TotalBudget = source.TotalBudget,
             TotalCost = source.TotalCost,
             TotalProfit = source.TotalProfit,
@@ -1604,9 +1729,20 @@ namespace KamatekCrm.ViewModels
 
         #endregion
 
-        [RelayCommand]
-        private void Cancel(object? parameter)
+        public async Task<bool> ConfirmCloseAsync()
         {
+            if (!IsDirty) return true;
+            return await _dialogService.ShowConfirmationAsync(
+                "Kaydedilmemiş teklif değişiklikleri var. Kaydetmeden kapatmak istiyor musunuz?",
+                "Kaydedilmemiş Değişiklikler");
+        }
+
+        [RelayCommand]
+        private async Task Cancel(object? parameter)
+        {
+            if (!await ConfirmCloseAsync()) return;
+            IsDirty = false;
+
             if (RequestCloseTab is not null)
             {
                 RequestCloseTab.Invoke();
@@ -1628,6 +1764,8 @@ namespace KamatekCrm.ViewModels
             Interlocked.Increment(ref _autoSaveVersion);
             _customerSearchCts?.Cancel();
             _customerSearchCts?.Dispose();
+            _productSearchCts?.Cancel();
+            _productSearchCts?.Dispose();
         }
 
         #endregion

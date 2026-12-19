@@ -3,10 +3,12 @@ using System;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Input;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 using KamatekCrm.ApplicationCore.Interfaces;
@@ -15,6 +17,7 @@ using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Services;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
+using KamatekCrm.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -23,8 +26,141 @@ namespace KamatekCrm.ViewModels
     /// <summary>
     /// Cihaz Kabul & Tamir Listesi ViewModel — DI + Async + Toast
     /// </summary>
-    public partial class RepairListViewModel : ViewModelBase
+    public partial class RepairListViewModel : ViewModelBase, IDisposable
     {
+        private bool _isSubscribed;
+        private CancellationTokenSource? _searchCts;
+        private CancellationTokenSource? _productSearchCts;
+        private CancellationTokenSource? _selectionCts;
+        private int _selectionVersion;
+
+        public const int PageSize = 50;
+        private int _currentPage = 1;
+        public int CurrentPage
+        {
+            get => _currentPage;
+            set
+            {
+                if (SetProperty(ref _currentPage, Math.Max(1, value)))
+                {
+                    RefreshAsync().SafeFireAndForget("RepairListViewModel.PageChanged");
+                }
+            }
+        }
+
+        private int _totalDbCount;
+        public int TotalDbCount { get => _totalDbCount; private set => SetProperty(ref _totalDbCount, value); }
+
+        private int _filteredCount;
+        public int FilteredCount
+        {
+            get => _filteredCount;
+            private set
+            {
+                if (SetProperty(ref _filteredCount, value))
+                {
+                    OnPropertyChanged(nameof(TotalCount));
+                    OnPropertyChanged(nameof(TotalPages));
+                    OnPropertyChanged(nameof(HasNoRepairJobs));
+                    OnPropertyChanged(nameof(HasPreviousPage));
+                    OnPropertyChanged(nameof(HasNextPage));
+                    OnPropertyChanged(nameof(PageRangeDisplay));
+                    PreviousPageCommand.NotifyCanExecuteChanged();
+                    NextPageCommand.NotifyCanExecuteChanged();
+                }
+            }
+        }
+
+        public int TotalPages => Math.Max(1, (int)Math.Ceiling(FilteredCount / (double)PageSize));
+        public bool HasNoRepairJobs => !IsBusy && FilteredCount == 0;
+        public bool HasPreviousPage => CurrentPage > 1;
+        public bool HasNextPage => CurrentPage < TotalPages;
+        public string PageRangeDisplay
+        {
+            get
+            {
+                if (FilteredCount == 0) return $"0 / {TotalDbCount}";
+                int start = (CurrentPage - 1) * PageSize + 1;
+                int end = Math.Min(CurrentPage * PageSize, FilteredCount);
+                return $"{start}–{end} / {FilteredCount} (Toplam: {TotalDbCount})";
+            }
+        }
+
+        public ObservableCollection<string> SortOptions { get; } = new()
+        {
+            "En Yeni",
+            "En Eski",
+            "Duruma Göre",
+            "Tutara Göre"
+        };
+
+        private string _selectedSortOption = "En Yeni";
+        public string SelectedSortOption
+        {
+            get => _selectedSortOption;
+            set
+            {
+                if (SetProperty(ref _selectedSortOption, value))
+                {
+                    _currentPage = 1;
+                    OnPropertyChanged(nameof(CurrentPage));
+                    RefreshAsync().SafeFireAndForget("RepairListViewModel.SortChanged");
+                }
+            }
+        }
+
+        private string _productSearchText = string.Empty;
+        public string ProductSearchText
+        {
+            get => _productSearchText;
+            set
+            {
+                if (SetProperty(ref _productSearchText, value))
+                {
+                    DebounceProductSearchAsync(value).SafeFireAndForget("RepairListViewModel.DebounceProductSearch");
+                }
+            }
+        }
+
+        public bool HasActiveFilters =>
+            !string.IsNullOrWhiteSpace(SearchText) ||
+            !string.IsNullOrWhiteSpace(ShelfFilterText) ||
+            SelectedStatus.HasValue ||
+            StartDate.HasValue ||
+            EndDate.HasValue ||
+            IsTriageModeActive ||
+            IsTodayFollowUpFilterActive ||
+            (!string.IsNullOrWhiteSpace(SelectedTechnicianFilter) && SelectedTechnicianFilter != "Tüm Teknisyenler");
+
+        public bool IsDirty => !string.IsNullOrWhiteSpace(NewNoteText) || HasUnsavedJobEdits;
+
+        public async Task<bool> ConfirmCloseAsync()
+        {
+            if (!IsDirty) return true;
+            var dialogService = _serviceProvider.GetService(typeof(IDialogService)) as IDialogService;
+            if (dialogService == null) return true;
+
+            return await dialogService.ShowConfirmationAsync(
+                "Kaydedilmemiş tamir düzenlemeleriniz veya teknik notunuz var. Sekmeyi kapatmak istiyor musunuz?",
+                "Kaydedilmemiş Değişiklikler");
+        }
+
+        public string PartValidationError
+        {
+            get
+            {
+                if (QuantityToAdd <= 0) return "Miktar en az 1 olmalıdır.";
+                if (UnitPriceToAdd < 0m) return "Birim fiyat 0'dan küçük olamaz.";
+                return string.Empty;
+            }
+        }
+
+        public bool HasPartValidationError => !string.IsNullOrEmpty(PartValidationError);
+
+        private int _pendingCount;
+        private int _inProgressCount;
+        private int _readyForPickupCount;
+        private int _deliveredCount;
         private readonly IServiceProvider _serviceProvider;
         private readonly IToastService _toastService;
         private readonly IServiceJobCommandService _serviceJobCommandService;
@@ -46,7 +182,12 @@ namespace KamatekCrm.ViewModels
             set
             {
                 if (SetProperty(ref _searchText, value))
-                    FilteredRepairJobs?.Refresh();
+                {
+                    OnPropertyChanged(nameof(HasActiveFilters));
+                    _currentPage = 1;
+                    OnPropertyChanged(nameof(CurrentPage));
+                    DebounceSearchAsync().SafeFireAndForget("RepairListViewModel.DebounceSearch");
+                }
             }
         }
 
@@ -56,7 +197,13 @@ namespace KamatekCrm.ViewModels
             set
             {
                 if (SetProperty(ref _selectedStatus, value))
-                    FilteredRepairJobs?.Refresh();
+                {
+                    SyncStatusOptionSelection();
+                    OnPropertyChanged(nameof(HasActiveFilters));
+                    _currentPage = 1;
+                    OnPropertyChanged(nameof(CurrentPage));
+                    RefreshAsync().SafeFireAndForget("RepairListViewModel.StatusFilterChanged");
+                }
             }
         }
 
@@ -66,7 +213,12 @@ namespace KamatekCrm.ViewModels
             set
             {
                 if (SetProperty(ref _startDate, value))
-                    FilteredRepairJobs?.Refresh();
+                {
+                    OnPropertyChanged(nameof(HasActiveFilters));
+                    _currentPage = 1;
+                    OnPropertyChanged(nameof(CurrentPage));
+                    RefreshAsync().SafeFireAndForget("RepairListViewModel.StartDateChanged");
+                }
             }
         }
 
@@ -76,20 +228,146 @@ namespace KamatekCrm.ViewModels
             set
             {
                 if (SetProperty(ref _endDate, value))
-                    FilteredRepairJobs?.Refresh();
+                {
+                    OnPropertyChanged(nameof(HasActiveFilters));
+                    _currentPage = 1;
+                    OnPropertyChanged(nameof(CurrentPage));
+                    RefreshAsync().SafeFireAndForget("RepairListViewModel.EndDateChanged");
+                }
             }
         }
 
-        public int TotalCount => FilteredRepairJobs?.Cast<object>().Count() ?? 0;
-        public int PendingCount => AllRepairJobs.Count(j => j.RepairStatus == RepairStatus.Registered || j.RepairStatus == RepairStatus.WaitingForParts);
-        public int InProgressCount => AllRepairJobs.Count(j => j.RepairStatus == RepairStatus.Diagnosing || j.RepairStatus == RepairStatus.InRepair || j.RepairStatus == RepairStatus.Testing || j.RepairStatus == RepairStatus.SentToFactory || j.RepairStatus == RepairStatus.ReturnedFromFactory);
-        public int DeliveredCount => AllRepairJobs.Count(j => j.RepairStatus == RepairStatus.Delivered || j.RepairStatus == RepairStatus.ReadyForPickup);
+        public int TotalCount => FilteredCount;
+        public int PendingCount { get => _pendingCount; private set => SetProperty(ref _pendingCount, value); }
+        public int InProgressCount { get => _inProgressCount; private set => SetProperty(ref _inProgressCount, value); }
+        public int ReadyForPickupCount { get => _readyForPickupCount; private set => SetProperty(ref _readyForPickupCount, value); }
+        public int DeliveredCount { get => _deliveredCount; private set => SetProperty(ref _deliveredCount, value); }
 
         private bool _isBusy;
         public bool IsBusy
         {
             get => _isBusy;
-            set => SetProperty(ref _isBusy, value);
+            set
+            {
+                if (SetProperty(ref _isBusy, value))
+                {
+                    NotifyActionCommandsChanged();
+                }
+            }
+        }
+
+        public bool CanModifyParts =>
+            !IsBusy &&
+            SelectedJob != null &&
+            SelectedJob.Status != JobStatus.Completed &&
+            !SelectedJob.IsStockDeducted;
+
+        public bool CanAddPart =>
+            CanModifyParts &&
+            SelectedProductToAdd != null &&
+            !HasPartValidationError;
+
+        // Inline zero-modal teslimat çubuğu durumu
+        private bool _isDeliveryBarOpen;
+        public bool IsDeliveryBarOpen
+        {
+            get => _isDeliveryBarOpen;
+            set => SetProperty(ref _isDeliveryBarOpen, value);
+        }
+
+        private decimal _deliveryPaidAmount;
+        public decimal DeliveryPaidAmount
+        {
+            get => _deliveryPaidAmount;
+            set => SetProperty(ref _deliveryPaidAmount, Math.Max(0m, value));
+        }
+
+        public ObservableCollection<string> DeliveryPaymentMethods { get; } = new()
+        {
+            "Nakit",
+            "Kredi Kartı",
+            "Havale / EFT",
+            "Açık Hesap"
+        };
+
+        private string _deliveryPaymentMethod = "Nakit";
+        public string DeliveryPaymentMethod
+        {
+            get => _deliveryPaymentMethod;
+            set => SetProperty(ref _deliveryPaymentMethod, value);
+        }
+
+        private string _deliveryReceiverName = string.Empty;
+        public string DeliveryReceiverName
+        {
+            get => _deliveryReceiverName;
+            set
+            {
+                if (SetProperty(ref _deliveryReceiverName, value))
+                    NotifyDeliveryChecklistChanged();
+            }
+        }
+
+        private bool _isWarrantyFreeDelivery;
+        public bool IsWarrantyFreeDelivery
+        {
+            get => _isWarrantyFreeDelivery;
+            set
+            {
+                if (SetProperty(ref _isWarrantyFreeDelivery, value))
+                    NotifyDeliveryChecklistChanged();
+            }
+        }
+
+        private bool _isAdvancedFiltersOpen;
+        public bool IsAdvancedFiltersOpen
+        {
+            get => _isAdvancedFiltersOpen;
+            set => SetProperty(ref _isAdvancedFiltersOpen, value);
+        }
+
+        [RelayCommand]
+        private void ToggleAdvancedFilters() => IsAdvancedFiltersOpen = !IsAdvancedFiltersOpen;
+
+        private bool _isCustomerProfileExpanded;
+        public bool IsCustomerProfileExpanded
+        {
+            get => _isCustomerProfileExpanded;
+            set => SetProperty(ref _isCustomerProfileExpanded, value);
+        }
+
+        [RelayCommand]
+        private void ToggleCustomerProfile() => IsCustomerProfileExpanded = !IsCustomerProfileExpanded;
+
+        private void NotifyActionCommandsChanged()
+        {
+            OnPropertyChanged(nameof(CanModifyParts));
+            OnPropertyChanged(nameof(CanShowPartReturnAction));
+            OnPropertyChanged(nameof(HasNoRepairJobs));
+            RefreshCommand.NotifyCanExecuteChanged();
+            AddItemToJobCommand.NotifyCanExecuteChanged();
+            RemoveItemFromJobCommand.NotifyCanExecuteChanged();
+            UpdateStatusCommand.NotifyCanExecuteChanged();
+            AddNoteCommand.NotifyCanExecuteChanged();
+            OpenDeliveryBarCommand.NotifyCanExecuteChanged();
+            ConfirmDeliveryCommand.NotifyCanExecuteChanged();
+            SaveBenchCheckpointCommand.NotifyCanExecuteChanged();
+            SaveRepairMetadataCommand.NotifyCanExecuteChanged();
+            ExecutePrimaryNextActionCommand.NotifyCanExecuteChanged();
+            SaveFollowUpCommand.NotifyCanExecuteChanged();
+            ToggleCustomerApprovedCommand.NotifyCanExecuteChanged();
+            AddPhotoCommand.NotifyCanExecuteChanged();
+            DeleteEvidenceCommand.NotifyCanExecuteChanged();
+            ForceStartRepairCommand.NotifyCanExecuteChanged();
+            SwitchToWaitingForPartsCommand.NotifyCanExecuteChanged();
+            ToggleEditJobDetailsCommand.NotifyCanExecuteChanged();
+            SaveJobDetailsCommand.NotifyCanExecuteChanged();
+            SaveDiagnosisQuoteCommand.NotifyCanExecuteChanged();
+            SaveCustomerQuoteApprovalCommand.NotifyCanExecuteChanged();
+            ForceStartUnapprovedRepairCommand.NotifyCanExecuteChanged();
+            ToggleBenchWorkSessionCommand.NotifyCanExecuteChanged();
+            StartBurnInTestCommand.NotifyCanExecuteChanged();
+            ConfirmPartReturnCommand.NotifyCanExecuteChanged();
         }
 
         // Commands
@@ -117,10 +395,20 @@ namespace KamatekCrm.ViewModels
             get => _selectedJob;
             set
             {
+                var previousJobId = _selectedJob?.Id;
                 if (SetProperty(ref _selectedJob, value))
                 {
                     OnPropertyChanged(nameof(IsJobSelected));
-                    NewNoteText = string.Empty;
+                    if (previousJobId != value?.Id)
+                    {
+                        if (previousJobId.HasValue && IsDirty)
+                        {
+                            _toastService.ShowWarning(HasUnsavedJobEdits
+                                ? "Kaydedilmemiş tamir düzenlemeleri temizlendi."
+                                : "Kaydedilmemiş teknik not temizlendi.");
+                        }
+                        NewNoteText = string.Empty;
+                    }
 
                     // Müşteri bilgi property'lerini güncelle
                     OnPropertyChanged(nameof(SelectedCustomerFullName));
@@ -140,6 +428,11 @@ namespace KamatekCrm.ViewModels
                     OnPropertyChanged(nameof(SelectedCustomerTcKimlikNo));
                     OnPropertyChanged(nameof(HasCustomerCompany));
                     OnPropertyChanged(nameof(HasCustomerNotes));
+                    OnPropertyChanged(nameof(GrandTotal));
+                    IsDeliveryBarOpen = false;
+                    HydrateB1FieldsFromJob(value);
+                    HydrateB2FieldsFromJob(value);
+                    NotifyActionCommandsChanged();
                 }
             }
         }
@@ -171,23 +464,68 @@ namespace KamatekCrm.ViewModels
 
         // Yeni Not
         private string _newNoteText = string.Empty;
-        public string NewNoteText { get => _newNoteText; set => SetProperty(ref _newNoteText, value); }
+        public string NewNoteText
+        {
+            get => _newNoteText;
+            set
+            {
+                if (SetProperty(ref _newNoteText, value))
+                {
+                    OnPropertyChanged(nameof(IsDirty));
+                }
+            }
+        }
 
         // Parça Ekleme
         private Product? _selectedProductToAdd;
         public Product? SelectedProductToAdd
         {
             get => _selectedProductToAdd;
-            set { if (SetProperty(ref _selectedProductToAdd, value) && value != null) UnitPriceToAdd = value.SalePrice; }
+            set
+            {
+                if (SetProperty(ref _selectedProductToAdd, value))
+                {
+                    if (value != null)
+                        UnitPriceToAdd = value.SalePrice;
+                    AddItemToJobCommand.NotifyCanExecuteChanged();
+                }
+            }
         }
         private int _quantityToAdd = 1;
-        public int QuantityToAdd { get => _quantityToAdd; set => SetProperty(ref _quantityToAdd, value); }
+        public int QuantityToAdd
+        {
+            get => _quantityToAdd;
+            set
+            {
+                if (SetProperty(ref _quantityToAdd, value))
+                {
+                    OnPropertyChanged(nameof(PartValidationError));
+                    OnPropertyChanged(nameof(HasPartValidationError));
+                    AddItemToJobCommand.NotifyCanExecuteChanged();
+                }
+            }
+        }
+
         private decimal _unitPriceToAdd;
-        public decimal UnitPriceToAdd { get => _unitPriceToAdd; set => SetProperty(ref _unitPriceToAdd, value); }
+        public decimal UnitPriceToAdd
+        {
+            get => _unitPriceToAdd;
+            set
+            {
+                if (SetProperty(ref _unitPriceToAdd, value))
+                {
+                    OnPropertyChanged(nameof(PartValidationError));
+                    OnPropertyChanged(nameof(HasPartValidationError));
+                    AddItemToJobCommand.NotifyCanExecuteChanged();
+                }
+            }
+        }
 
         // Maliyet
         public decimal MaterialTotal => CurrentJobItems.Sum(x => x.UnitPrice * x.QuantityUsed);
-        public decimal GrandTotal => (SelectedJob == null) ? 0 : MaterialTotal + SelectedJob.LaborCost - SelectedJob.DiscountAmount;
+        public decimal GrandTotal => SelectedJob == null
+            ? 0m
+            : FinancialCalculator.RoundMoney(Math.Max(0m, MaterialTotal + SelectedJob.LaborCost + SelectedJob.TaxAmount - SelectedJob.DiscountAmount));
 
         // ===== WORKFLOW COMMANDS =====
 
@@ -224,31 +562,138 @@ namespace KamatekCrm.ViewModels
                 OnPropertyChanged(nameof(DeliveredCount));
             };
 
+            // Canlı sekme senkronizasyonu (EventAggregator)
+            if (!_isSubscribed)
+            {
+                EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
+                _isSubscribed = true;
+            }
+
             // Load Initial Data
             InitializeAsync().SafeFireAndForget("RepairListViewModel.InitializeAsync");
         }
 
+        private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
+        {
+            if (evt.Scope is not ("ServiceJob" or "Stock" or "CustomerLedger")) return;
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null) return;
+            _ = dispatcher.InvokeAsync(async () =>
+            {
+                try
+                {
+                    if (IsBusy) return;
+                    await RefreshAsync();
+                    if (SelectedJob != null)
+                    {
+                        await LoadFullJobAsync(SelectedJob.Id);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Debug(ex, "RepairListViewModel canlı senkron yenilemesi atlandı.");
+                }
+            });
+        }
+
+        public void Dispose()
+        {
+            if (_isSubscribed)
+            {
+                EventAggregator.Instance.Unsubscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
+                _isSubscribed = false;
+            }
+            _searchCts?.Cancel();
+            _searchCts?.Dispose();
+            _productSearchCts?.Cancel();
+            _productSearchCts?.Dispose();
+            _shelfSearchCts?.Cancel();
+            _shelfSearchCts?.Dispose();
+            _selectionCts?.Cancel();
+            _selectionCts?.Dispose();
+        }
+
+        private async Task DebounceSearchAsync()
+        {
+            _searchCts?.Cancel();
+            _searchCts?.Dispose();
+            _searchCts = new CancellationTokenSource();
+            var ct = _searchCts.Token;
+            try
+            {
+                await Task.Delay(250, ct);
+                await RefreshAsync();
+            }
+            catch (OperationCanceledException ex)
+            {
+                Serilog.Log.Verbose(ex, "Tamir araması iptal edildi.");
+            }
+        }
+
+        private async Task DebounceProductSearchAsync(string query)
+        {
+            _productSearchCts?.Cancel();
+            _productSearchCts?.Dispose();
+            _productSearchCts = new CancellationTokenSource();
+            var ct = _productSearchCts.Token;
+            try
+            {
+                await Task.Delay(250, ct);
+                await LoadProductsAsync(query, ct);
+            }
+            catch (OperationCanceledException ex)
+            {
+                Serilog.Log.Verbose(ex, "Parça ürün araması iptal edildi.");
+            }
+        }
+
+        private void SyncStatusOptionSelection()
+        {
+            foreach (var opt in StatusOptions)
+            {
+                opt.IsSelected = opt.Status == SelectedStatus;
+            }
+        }
+
         private async Task InitializeAsync()
         {
-            await LoadProductsAsync();
+            await LoadProductsAsync(null, CancellationToken.None);
+            await LoadTechnicianFilterOptionsAsync();
             await RefreshAsync();
         }
 
         // ===== DATA LOADING (Async + Scoped DbContext) =====
 
-        private async Task LoadProductsAsync()
+        private async Task LoadProductsAsync(string? query = null, CancellationToken ct = default)
         {
             try
             {
                 using var scope = _serviceProvider.CreateScope();
                 var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                var products = await ctx.Products.AsNoTracking().OrderBy(p => p.ProductName).ToListAsync();
+                var q = ctx.Products.AsNoTracking();
+                if (!string.IsNullOrWhiteSpace(query))
+                {
+                    var pattern = $"%{query.Trim()}%";
+                    q = q.Where(p =>
+                        EF.Functions.ILike(p.ProductName, pattern) ||
+                        (p.SKU != null && EF.Functions.ILike(p.SKU, pattern)));
+                }
 
+                var products = await q
+                    .OrderBy(p => p.ProductName)
+                    .Take(30)
+                    .ToListAsync(ct);
+
+                if (ct.IsCancellationRequested) return;
                 Application.Current.Dispatcher.Invoke(() =>
                 {
                     Products.Clear();
                     foreach (var p in products) Products.Add(p);
                 });
+            }
+            catch (OperationCanceledException ex)
+            {
+                Serilog.Log.Verbose(ex, "Ürün yükleme iptal edildi.");
             }
             catch (Exception ex)
             {
@@ -258,6 +703,12 @@ namespace KamatekCrm.ViewModels
 
         private async Task LoadFullJobAsync(int id)
         {
+            _selectionCts?.Cancel();
+            _selectionCts?.Dispose();
+            _selectionCts = new CancellationTokenSource();
+            var ct = _selectionCts.Token;
+            var version = Interlocked.Increment(ref _selectionVersion);
+
             try
             {
                 using var scope = _serviceProvider.CreateScope();
@@ -265,15 +716,30 @@ namespace KamatekCrm.ViewModels
 
                 var job = await ctx.ServiceJobs.AsNoTracking()
                     .Include(j => j.Customer)
-                        .ThenInclude(c => c.ServiceJobs)  // Müşterinin diğer tamir kayıtları
-                    .FirstOrDefaultAsync(j => j.Id == id);
+                    .FirstOrDefaultAsync(j => j.Id == id, ct);
+
+                if (ct.IsCancellationRequested || version != _selectionVersion) return;
+
                 if (job != null)
                 {
                     SelectedJob = job;
                     await LoadHistoryAsync(id);
+                    if (ct.IsCancellationRequested || version != _selectionVersion) return;
                     await LoadJobItemsAsync(id);
-                    LoadPhotoGallery();
+                    if (ct.IsCancellationRequested || version != _selectionVersion) return;
+                    await LoadEvidenceVaultAsync(id, ct);
+                    if (ct.IsCancellationRequested || version != _selectionVersion) return;
+                    await LoadRepeatShieldAndWorkshopMemoryAsync(job, ct);
+                    if (ct.IsCancellationRequested || version != _selectionVersion) return;
+                    await LoadPartReadinessAsync(id, ct);
+                    if (ct.IsCancellationRequested || version != _selectionVersion) return;
+                    await LoadCustomerDmsSummaryAsync(job.CustomerId, ct);
+                    NotifyDeliveryChecklistChanged();
                 }
+            }
+            catch (OperationCanceledException ex)
+            {
+                Serilog.Log.Verbose(ex, "İş detayı yükleme iptal edildi.");
             }
             catch (Exception ex)
             {
@@ -291,6 +757,18 @@ namespace KamatekCrm.ViewModels
                     .Where(h => h.ServiceJobId == jobId)
                     .OrderByDescending(h => h.Date)
                     .ToListAsync();
+
+                foreach (var h in history)
+                {
+                    if (h.Date.Kind == DateTimeKind.Utc)
+                    {
+                        h.Date = h.Date.ToLocalTime();
+                    }
+                    else if (h.Date.Kind == DateTimeKind.Unspecified)
+                    {
+                        h.Date = DateTime.SpecifyKind(h.Date, DateTimeKind.Utc).ToLocalTime();
+                    }
+                }
 
                 Application.Current.Dispatcher.Invoke(() =>
                 {
@@ -353,10 +831,13 @@ namespace KamatekCrm.ViewModels
 
         // ===== WORKFLOW ACTIONS (Async) =====
 
-        [RelayCommand]
+        private bool CanRunStatusAction() => !IsBusy && SelectedJob != null;
+
+        [RelayCommand(CanExecute = nameof(CanRunStatusAction))]
         private async Task UpdateStatusAsync(RepairStatus? newStatus)
         {
-            if (SelectedJob == null || newStatus == null) return;
+            if (IsBusy || SelectedJob == null || newStatus == null) return;
+            IsOtherStatusMenuOpen = false;
 
             if (!RepairStatusHelper.CanTransition(SelectedJob.RepairStatus, newStatus.Value, out var transitionError))
             {
@@ -366,111 +847,142 @@ namespace KamatekCrm.ViewModels
 
             if (newStatus == RepairStatus.Delivered)
             {
-                var completion = await _serviceJobCommandService.CompleteAsync(
-                    SelectedJob.Id,
-                    SelectedJob.LaborCost,
-                    SelectedJob.DiscountAmount,
-                    NewNoteText,
-                    App.CurrentUser?.Username ?? "Sistem");
-                if (completion.IsFailure)
-                {
-                    _toastService.ShowError(completion.Error);
-                    return;
-                }
-
-                SelectedJob.Status = JobStatus.Completed;
-                SelectedJob.RepairStatus = RepairStatus.Delivered;
-                NewNoteText = string.Empty;
-                await LoadHistoryAsync(SelectedJob.Id);
-                await RefreshAsync();
-                _toastService.ShowSuccess("İş emri tamamlandı ve ayrılan stoklar düşüldü.");
+                OpenDeliveryBar();
                 return;
             }
 
+            if (newStatus == RepairStatus.InRepair && !SelectedJob.IsCustomerApproved)
+            {
+                IsUnapprovedRepairWarningOpen = true;
+                return;
+            }
+
+            if (newStatus == RepairStatus.InRepair && HasMissingParts)
+            {
+                IsPartReadinessWarningOpen = true;
+                return;
+            }
+
+            await ExecuteStatusChangeCoreAsync(newStatus.Value);
+        }
+
+        private async Task ExecuteStatusChangeCoreAsync(RepairStatus newStatus, string? overrideNote = null)
+        {
+            if (IsBusy || SelectedJob == null) return;
+
+            IsBusy = true;
             try
             {
-                using var scope = _serviceProvider.CreateScope();
-                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var jobId = SelectedJob.Id;
+                var actor = App.CurrentUser?.Username ?? "Sistem";
+                var combinedNote = string.IsNullOrWhiteSpace(overrideNote)
+                    ? NewNoteText
+                    : (string.IsNullOrWhiteSpace(NewNoteText) ? overrideNote : $"{overrideNote} | {NewNoteText}");
+                var result = await _serviceJobCommandService.ChangeRepairStatusAsync(
+                    jobId,
+                    newStatus,
+                    actor,
+                    combinedNote);
 
-                var job = await ctx.ServiceJobs.FindAsync(SelectedJob.Id);
-                if (job == null) return;
-
-                var oldStatus = job.RepairStatus;
-                job.RepairStatus = newStatus.Value;
-                job.ModifiedDate = DateTime.UtcNow;
-
-                // Map to ServiceJob.Status
-                if (newStatus == RepairStatus.Unrepairable) job.Status = JobStatus.Cancelled;
-                else job.Status = JobStatus.InProgress;
-
-                ctx.ServiceJobs.Update(job);
-
-                // History
-                var history = new ServiceJobHistory
+                if (result.IsFailure || result.Value is null)
                 {
-                    ServiceJobId = job.Id,
-                    Date = DateTime.UtcNow,
-                    StatusChange = newStatus.Value,
-                    TechnicianNote = !string.IsNullOrWhiteSpace(NewNoteText)
-                        ? NewNoteText
-                        : $"Durum değişikliği: {oldStatus} → {newStatus}",
-                    UserId = App.CurrentUser?.Username ?? "System"
-                };
-                ctx.ServiceJobHistories.Add(history);
-
-                // ═══════ Müşteri Profil Senkronizasyonu ═══════
-                var customer = await ctx.Customers.FindAsync(job.CustomerId);
-                if (customer != null)
-                {
-                    customer.LastInteractionDate = DateTime.UtcNow;
+                    _toastService.ShowError(result.Error);
+                    return;
                 }
 
-                // ═══════ Müşteri Aktivite Kaydı ═══════
-                ctx.CustomerActivities.Add(new CustomerActivity
+                SelectedJob.RepairStatus = newStatus;
+                SelectedJob.Status = result.Value.CurrentStatus;
+                if (result.Value.CurrentStatus == JobStatus.Cancelled)
                 {
-                    CustomerId = job.CustomerId,
-                    Type = newStatus == RepairStatus.Delivered ? ActivityType.ServiceJobCompleted : ActivityType.ServiceJobCreated,
-                    Description = $"Tamir durumu güncellendi: {oldStatus} → {newStatus} (#{job.Id})",
-                    RelatedId = job.Id,
-                    RelatedType = "ServiceJob",
-                    CreatedBy = App.CurrentUser?.Username ?? "System"
-                });
-
-                await ctx.SaveChangesAsync();
-
-                // Refresh
-                SelectedJob.RepairStatus = newStatus.Value;
-                SelectedJob.Status = job.Status;
+                    SelectedJob.IsStockReserved = false;
+                }
                 NewNoteText = string.Empty;
-                await LoadHistoryAsync(job.Id);
+                NotifyBenchAndBurnInChanged();
 
-                var listItem = AllRepairJobs.FirstOrDefault(x => x.Id == job.Id);
+                // Parça Bekliyor'a geçildiğinde otomatik +2 gün takip önerisi
+                if (newStatus == RepairStatus.WaitingForParts && !SelectedJob.NextFollowUpUtc.HasValue)
+                {
+                    var autoFollowUpUtc = DateTime.UtcNow.AddDays(2);
+                    await _serviceJobCommandService.UpdateFollowUpAndApprovalAsync(
+                        jobId,
+                        autoFollowUpUtc,
+                        "Parça tedarik takibi (otomatik +2 gün)",
+                        null,
+                        null,
+                        actor);
+                    SelectedJob.NextFollowUpUtc = autoFollowUpUtc;
+                    SelectedJob.FollowUpNote = "Parça tedarik takibi (otomatik +2 gün)";
+                }
+
+                HydrateB2FieldsFromJob(SelectedJob);
+                await LoadHistoryAsync(jobId);
+
+                var listItem = AllRepairJobs.FirstOrDefault(x => x.Id == jobId);
                 if (listItem != null)
                 {
-                    listItem.RepairStatus = newStatus.Value;
+                    listItem.RepairStatus = newStatus;
                     FilteredRepairJobs.Refresh();
                 }
 
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", jobId));
                 _toastService.ShowSuccess($"Durum güncellendi: {listItem?.StatusDisplay}");
             }
             catch (Exception ex)
             {
                 _toastService.ShowError($"Durum güncellenemedi: {ex.Message}");
             }
+            finally
+            {
+                IsBusy = false;
+            }
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanRunStatusAction))]
         private async Task AddNoteAsync()
         {
-            if (SelectedJob == null || string.IsNullOrWhiteSpace(NewNoteText)) return;
-            await UpdateStatusAsync(SelectedJob.RepairStatus);
+            if (IsBusy || SelectedJob == null || string.IsNullOrWhiteSpace(NewNoteText)) return;
+
+            IsBusy = true;
+            try
+            {
+                var jobId = SelectedJob.Id;
+                var result = await _serviceJobCommandService.AddJobNoteAsync(
+                    jobId,
+                    NewNoteText,
+                    App.CurrentUser?.Username ?? "Sistem");
+
+                if (result.IsFailure)
+                {
+                    _toastService.ShowError(result.Error);
+                    return;
+                }
+
+                NewNoteText = string.Empty;
+                await LoadHistoryAsync(jobId);
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", jobId));
+                _toastService.ShowSuccess("Teknik not eklendi.");
+            }
+            catch (Exception ex)
+            {
+                _toastService.ShowError($"Not eklenemedi: {ex.Message}");
+            }
+            finally
+            {
+                IsBusy = false;
+            }
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanAddPart))]
         private async Task AddItemToJobAsync()
         {
-            if (SelectedJob == null || SelectedProductToAdd == null) return;
+            if (IsBusy || SelectedJob == null || SelectedProductToAdd == null) return;
+            if (SelectedJob.Status == JobStatus.Completed || SelectedJob.IsStockDeducted)
+            {
+                _toastService.ShowWarning("Tamamlanmış veya stoğu düşülmüş iş emrine parça eklenemez.");
+                return;
+            }
 
+            IsBusy = true;
             try
             {
                 var newItem = new ServiceJobItem
@@ -496,6 +1008,7 @@ namespace KamatekCrm.ViewModels
                 }
 
                 await LoadJobItemsAsync(SelectedJob.Id);
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", SelectedJob.Id));
 
                 _toastService.ShowSuccess($"{SelectedProductToAdd.ProductName} eklendi");
                 SelectedProductToAdd = null;
@@ -505,16 +1018,25 @@ namespace KamatekCrm.ViewModels
             {
                 _toastService.ShowError($"Parça eklenemedi: {ex.Message}");
             }
+            finally
+            {
+                IsBusy = false;
+            }
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanModifyParts))]
         private async Task RemoveItemFromJobAsync(object? param)
         {
-            if (param is not ServiceJobItem item) return;
+            if (IsBusy || param is not ServiceJobItem item || SelectedJob == null) return;
+            if (SelectedJob.Status == JobStatus.Completed || SelectedJob.IsStockDeducted)
+            {
+                _toastService.ShowWarning("Tamamlanmış veya stoğu düşülmüş iş emrinden parça kaldırılamaz.");
+                return;
+            }
 
+            IsBusy = true;
             try
             {
-                if (SelectedJob == null) return;
                 var proposedItems = CurrentJobItems.Where(existing => existing.Id != item.Id).ToList();
                 var save = await _serviceJobCommandService.SaveAsync(new ServiceJobSaveRequest(
                     SelectedJob,
@@ -528,130 +1050,196 @@ namespace KamatekCrm.ViewModels
                 }
 
                 await LoadJobItemsAsync(SelectedJob.Id);
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", SelectedJob.Id));
                 _toastService.ShowSuccess("Parça kaldırıldı");
             }
             catch (Exception ex)
             {
                 _toastService.ShowError($"Parça kaldırılamadı: {ex.Message}");
             }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunStatusAction))]
+        private void OpenDeliveryBar()
+        {
+            if (SelectedJob == null) return;
+            if (SelectedJob.Status == JobStatus.Pending)
+            {
+                _toastService.ShowWarning("Teslim etmeden önce işleme/tamire alınız.");
+                return;
+            }
+
+            DeliveryPaidAmount = GrandTotal;
+            DeliveryReceiverName = SelectedJob.Customer?.FullName ?? string.Empty;
+            DeliveryPaymentMethod = "Nakit";
+            IsWarrantyFreeDelivery = false;
+            IsDeliveryBarOpen = true;
         }
 
         [RelayCommand]
-        private async Task CompleteJobAsync()
-        {
-            if (SelectedJob == null) return;
+        private void CancelDeliveryBar() => IsDeliveryBarOpen = false;
 
+        [RelayCommand(CanExecute = nameof(CanRunStatusAction))]
+        private async Task ConfirmDeliveryAsync()
+        {
+            if (IsBusy || SelectedJob == null) return;
+            if (SelectedJob.Status == JobStatus.Pending)
+            {
+                _toastService.ShowWarning("Teslim etmeden önce işleme/tamire alınız.");
+                return;
+            }
+
+            if (GrandTotal <= 0m && !IsWarrantyFreeDelivery)
+            {
+                _toastService.ShowWarning("Tutar sıfır; parça/işçilik girin veya Ücretsiz/Garanti teslimi işaretleyin.");
+                return;
+            }
+
+            if (HasDeliveryGateWarnings && string.IsNullOrWhiteSpace(DeliveryOverrideReason))
+            {
+                _toastService.ShowWarning("Teslim kapısında eksik kalem var; eksikleri tamamlayın veya yetkili onay gerekçesi girin.");
+                return;
+            }
+
+            IsBusy = true;
             try
             {
-                var result = await _serviceJobCommandService.ChangeStatusAsync(
-                    SelectedJob.Id,
-                    JobStatus.Completed,
-                    App.CurrentUser?.Username ?? "Sistem");
+                var jobId = SelectedJob.Id;
+                var actor = App.CurrentUser?.Username ?? "Sistem";
+
+                // Teslimat öncesi parça garantisi / teknik profil değiştiyse kaydet ki CompleteAsync garanti bitişini hesaplasın
+                int? desiredWarrantyMonths = EditPartWarrantyMonths > 0 ? EditPartWarrantyMonths : null;
+                if (SelectedJob.PartWarrantyMonths != desiredWarrantyMonths ||
+                    (SelectedJob.WarrantyScopeNote ?? string.Empty) != (EditWarrantyScopeNote?.Trim() ?? string.Empty))
+                {
+                    var metaRes = await _serviceJobCommandService.UpdateRepairMetadataAsync(
+                        jobId,
+                        BuildCurrentDeviceProfileJson(),
+                        EditAccessories,
+                        EditPhysicalCondition,
+                        desiredWarrantyMonths,
+                        EditWarrantyScopeNote,
+                        null,
+                        null,
+                        actor);
+                    if (metaRes.IsFailure)
+                    {
+                        _toastService.ShowError(metaRes.Error);
+                        return;
+                    }
+                }
+
+                var warrantyTag = IsWarrantyFreeDelivery ? "Garanti İçi / Ücretsiz Teslim" : $"Ödeme: {DeliveryPaidAmount:N2} ₺ ({DeliveryPaymentMethod})";
+                var receiverTag = string.IsNullOrWhiteSpace(DeliveryReceiverName) ? "" : $" | Teslim Alan: {DeliveryReceiverName.Trim()}";
+                var warrantyDurTag = desiredWarrantyMonths.HasValue ? $" | Parça Garantisi: {desiredWarrantyMonths.Value} Ay" : "";
+                var overrideTag = HasDeliveryGateWarnings && !string.IsNullOrWhiteSpace(DeliveryOverrideReason)
+                    ? $" | Yetkili Teslim Onay Gerekçesi: {DeliveryOverrideReason.Trim()}"
+                    : "";
+                var userNote = string.IsNullOrWhiteSpace(NewNoteText) ? "" : $" | Not: {NewNoteText.Trim()}";
+                var completionNote = $"{warrantyTag}{receiverTag}{warrantyDurTag}{overrideTag}{userNote}";
+
+                var result = await _serviceJobCommandService.CompleteAsync(
+                    jobId,
+                    SelectedJob.LaborCost,
+                    SelectedJob.DiscountAmount,
+                    completionNote,
+                    actor);
+
                 if (result.IsFailure)
                 {
                     _toastService.ShowError(result.Error);
                     return;
                 }
 
-                _toastService.ShowSuccess("İş tamamlandı; stok, müşteri profili ve tarihçe güncellendi.");
-                await LoadFullJobAsync(SelectedJob.Id);
+                IsDeliveryBarOpen = false;
+                DeliveryOverrideReason = string.Empty;
+                NewNoteText = string.Empty;
+                await LoadFullJobAsync(jobId);
 
-                var listItem = AllRepairJobs.FirstOrDefault(x => x.Id == SelectedJob.Id);
+                if (SelectedJob != null)
+                {
+                    await ArchiveDeliveryPdfAsync(SelectedJob, actor);
+                    await LoadEvidenceVaultAsync(jobId, CancellationToken.None);
+                }
+
+                var listItem = AllRepairJobs.FirstOrDefault(x => x.Id == jobId);
                 if (listItem != null)
                 {
                     listItem.RepairStatus = RepairStatus.Delivered;
                     FilteredRepairJobs.Refresh();
                 }
+
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("ServiceJob", jobId));
+                _toastService.ShowSuccess("Teslimat tamamlandı; stok, müşteri profili ve arşiv PDF tutanağı kaydedildi.");
             }
             catch (Exception ex)
             {
-                _toastService.ShowError($"Tamamlama hatası: {ex.Message}");
+                _toastService.ShowError($"Teslimat hatası: {ex.Message}");
             }
+            finally
+            {
+                IsBusy = false;
+            }
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunStatusAction))]
+        private Task CompleteJobAsync()
+        {
+            OpenDeliveryBar();
+            return Task.CompletedTask;
         }
 
         // ===== PHOTO MANAGEMENT =====
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanRunEvidenceAction))]
         private async Task AddPhotoAsync()
         {
-            if (SelectedJob == null) return;
-
-            var openFileDialog = new Microsoft.Win32.OpenFileDialog
-            {
-                Filter = "Resim Dosyaları|*.jpg;*.jpeg;*.png;*.bmp",
-                Multiselect = true
-            };
-
-            if (openFileDialog.ShowDialog() != true) return;
-
-            try
-            {
-                string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-                string photoDir = System.IO.Path.Combine(appData, "KamatekCrm", "Photos");
-                if (!System.IO.Directory.Exists(photoDir)) System.IO.Directory.CreateDirectory(photoDir);
-
-                var photos = string.IsNullOrEmpty(SelectedJob.PhotoPathsJson)
-                    ? new System.Collections.Generic.List<string>()
-                    : System.Text.Json.JsonSerializer.Deserialize<System.Collections.Generic.List<string>>(SelectedJob.PhotoPathsJson) ?? new();
-
-                foreach (var filePath in openFileDialog.FileNames)
-                {
-                    string fileName = $"Job_{SelectedJob.Id}_{Guid.NewGuid()}{System.IO.Path.GetExtension(filePath)}";
-                    string destPath = System.IO.Path.Combine(photoDir, fileName);
-                    System.IO.File.Copy(filePath, destPath);
-                    photos.Add(destPath);
-                }
-
-                SelectedJob.PhotoPathsJson = System.Text.Json.JsonSerializer.Serialize(photos);
-
-                using var scope = _serviceProvider.CreateScope();
-                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                
-                var jobInDb = await ctx.ServiceJobs.FindAsync(SelectedJob.Id);
-                if (jobInDb != null)
-                {
-                    jobInDb.PhotoPathsJson = SelectedJob.PhotoPathsJson;
-                    await ctx.SaveChangesAsync();
-                }
-
-                LoadPhotoGallery();
-                _toastService.ShowSuccess($"{openFileDialog.FileNames.Length} fotoğraf eklendi");
-            }
-            catch (Exception ex)
-            {
-                _toastService.ShowError($"Fotoğraf eklenemedi: {ex.Message}");
-            }
+            await UploadEvidenceFilesInternalAsync();
         }
 
         [RelayCommand]
         private void OpenPhoto(string? path)
         {
-            if (!string.IsNullOrEmpty(path) && System.IO.File.Exists(path))
+            var resolved = KamatekCrm.Shared.Services.EvidenceStorageHelper.ResolveFullPath(path);
+            if (string.IsNullOrWhiteSpace(resolved) || !System.IO.File.Exists(resolved))
             {
-                new System.Diagnostics.Process
-                {
-                    StartInfo = new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true }
-                }.Start();
+                _toastService.ShowWarning("Kanıt dosyası diskte bulunamadı veya taşınmış.");
+                return;
             }
+
+            new System.Diagnostics.Process
+            {
+                StartInfo = new System.Diagnostics.ProcessStartInfo(resolved) { UseShellExecute = true }
+            }.Start();
         }
 
         // ===== INITIALIZATION & FILTERS =====
 
         private void InitializeStatusOptions()
         {
-            StatusOptions.Add(new RepairStatusOption { Status = null, DisplayName = "Tümü", Icon = "📋" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Registered, DisplayName = "Kayıt Açıldı", Icon = "📝" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Diagnosing, DisplayName = "Arıza Tespiti", Icon = "🔍" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.WaitingForParts, DisplayName = "Parça Bekleniyor", Icon = "📦" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.SentToFactory, DisplayName = "Fabrikada", Icon = "🏭" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.InRepair, DisplayName = "Tamir Sürüyor", Icon = "🔧" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Testing, DisplayName = "Test Aşaması", Icon = "✔️" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.ReadyForPickup, DisplayName = "Teslimata Hazır", Icon = "✅" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Delivered, DisplayName = "Teslim Edildi", Icon = "🚗" });
-            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Unrepairable, DisplayName = "İade/Hurda", Icon = "❌" });
+            StatusOptions.Add(new RepairStatusOption { Status = null, DisplayName = "Tümü", IsSelected = true });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Registered, DisplayName = "Kayıt Açıldı" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Pending, DisplayName = "Beklemede" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Diagnosing, DisplayName = "Arıza Tespiti" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.WaitingForParts, DisplayName = "Parça Bekliyor" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.SentToFactory, DisplayName = "Fabrikada" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.ReturnedFromFactory, DisplayName = "Fabrikadan Geldi" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.InRepair, DisplayName = "Tamirde" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Testing, DisplayName = "Test" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.ReadyForPickup, DisplayName = "Teslime Hazır" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Completed, DisplayName = "Tamamlandı" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Delivered, DisplayName = "Teslim Edildi" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Unrepairable, DisplayName = "İade / Hurda" });
+            StatusOptions.Add(new RepairStatusOption { Status = RepairStatus.Cancelled, DisplayName = "İptal" });
         }
 
-        [RelayCommand]
+        private bool CanRefresh() => !IsBusy;
+
+        [RelayCommand(CanExecute = nameof(CanRefresh))]
         private async Task RefreshAsync()
         {
             if (IsBusy) return;
@@ -659,41 +1247,197 @@ namespace KamatekCrm.ViewModels
 
             try
             {
+                var prevSelectedId = SelectedDisplayItem?.Id ?? SelectedJob?.Id;
+
                 using var scope = _serviceProvider.CreateScope();
                 var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
-                var repairJobs = await ctx.ServiceJobs.AsNoTracking()
-                    .Include(j => j.Customer)
-                    .Where(j => j.WorkOrderType == WorkOrderType.Repair)
-                    .OrderByDescending(j => j.CreatedDate)
-                    .Take(500) // Limit
+                var baseQuery = ctx.ServiceJobs.AsNoTracking()
+                    .Where(j => j.WorkOrderType == WorkOrderType.Repair);
+
+                // Tek SQL GroupBy sorgusu ile tüm DB KPI sayıları
+                var statusCounts = await baseQuery
+                    .GroupBy(j => j.RepairStatus)
+                    .Select(g => new { Status = g.Key, Count = g.Count() })
+                    .ToListAsync();
+
+                int dbTotal = statusCounts.Sum(x => x.Count);
+                int pendingCnt = statusCounts.Where(x => x.Status is RepairStatus.Registered or RepairStatus.Pending or RepairStatus.WaitingForParts).Sum(x => x.Count);
+                int inProgCnt = statusCounts.Where(x => x.Status is RepairStatus.Diagnosing or RepairStatus.InProgress or RepairStatus.InRepair or RepairStatus.Testing or RepairStatus.SentToFactory or RepairStatus.ReturnedFromFactory).Sum(x => x.Count);
+                int readyCnt = statusCounts.Where(x => x.Status == RepairStatus.ReadyForPickup).Sum(x => x.Count);
+                int deliveredCnt = statusCounts.Where(x => x.Status is RepairStatus.Delivered or RepairStatus.Completed).Sum(x => x.Count);
+
+                // Sunucu taraflı filtreleme (UTC gün sınırları + PostgreSQL ILike)
+                var filtered = baseQuery;
+                if (SelectedStatus.HasValue)
+                {
+                    var st = SelectedStatus.Value;
+                    filtered = filtered.Where(j => j.RepairStatus == st);
+                }
+
+                if (StartDate.HasValue)
+                {
+                    var startUtc = DateTime.SpecifyKind(StartDate.Value.Date, DateTimeKind.Local).ToUniversalTime();
+                    filtered = filtered.Where(j => j.CreatedDate >= startUtc);
+                }
+
+                if (EndDate.HasValue)
+                {
+                    var endExclusiveUtc = DateTime.SpecifyKind(EndDate.Value.Date.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+                    filtered = filtered.Where(j => j.CreatedDate < endExclusiveUtc);
+                }
+
+                if (!string.IsNullOrWhiteSpace(ShelfFilterText))
+                {
+                    var shelfPat = $"%{ShelfFilterText.Trim()}%";
+                    filtered = filtered.Where(j => j.BenchLocation != null && EF.Functions.ILike(j.BenchLocation, shelfPat));
+                }
+
+                if (!string.IsNullOrWhiteSpace(SelectedTechnicianFilter) && SelectedTechnicianFilter != "Tüm Teknisyenler")
+                {
+                    var tech = SelectedTechnicianFilter;
+                    filtered = filtered.Where(j => j.AssignedTechnician == tech);
+                }
+
+                if (IsTriageModeActive)
+                {
+                    filtered = filtered.Where(j =>
+                        j.Status != JobStatus.Completed &&
+                        j.Status != JobStatus.Cancelled &&
+                        j.RepairStatus != RepairStatus.Delivered &&
+                        j.RepairStatus != RepairStatus.Unrepairable);
+                }
+                else if (IsTodayFollowUpFilterActive)
+                {
+                    var endOfTodayUtc = DateTime.SpecifyKind(DateTime.Today.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+                    filtered = filtered.Where(j =>
+                        j.Status != JobStatus.Completed &&
+                        j.Status != JobStatus.Cancelled &&
+                        j.NextFollowUpUtc != null &&
+                        j.NextFollowUpUtc < endOfTodayUtc);
+                }
+
+                if (!string.IsNullOrWhiteSpace(SearchText))
+                {
+                    var raw = SearchText.Trim();
+                    var pattern = $"%{raw}%";
+                    var digits = new string(raw.Where(char.IsDigit).ToArray());
+                    int.TryParse(digits, out var parsedId);
+
+                    filtered = filtered.Where(j =>
+                        (parsedId > 0 && j.Id == parsedId) ||
+                        (j.Customer != null && (EF.Functions.ILike(j.Customer.FullName, pattern) || EF.Functions.ILike(j.Customer.PhoneNumber, pattern))) ||
+                        (j.DeviceBrand != null && EF.Functions.ILike(j.DeviceBrand, pattern)) ||
+                        (j.DeviceModel != null && EF.Functions.ILike(j.DeviceModel, pattern)) ||
+                        (j.SerialNumber != null && EF.Functions.ILike(j.SerialNumber, pattern)) ||
+                        (j.BenchLocation != null && EF.Functions.ILike(j.BenchLocation, pattern)) ||
+                        EF.Functions.ILike(j.Description, pattern));
+                }
+
+                int filteredTotal = await filtered.CountAsync();
+                int maxPage = Math.Max(1, (int)Math.Ceiling(filteredTotal / (double)PageSize));
+                if (_currentPage > maxPage)
+                {
+                    _currentPage = maxPage;
+                    OnPropertyChanged(nameof(CurrentPage));
+                }
+
+                var nowUtc = DateTime.UtcNow;
+                var ordered = IsTriageModeActive
+                    ? filtered
+                        .OrderByDescending(j => j.SlaDeadline != null && j.SlaDeadline < nowUtc)
+                        .ThenByDescending(j => j.IsRepeatRepair)
+                        .ThenByDescending(j => j.Priority)
+                        .ThenBy(j => j.ModifiedDate ?? j.CreatedDate)
+                    : SelectedSortOption switch
+                    {
+                        "En Eski" => filtered.OrderBy(j => j.CreatedDate).ThenBy(j => j.Id),
+                        "Duruma Göre" => filtered.OrderBy(j => j.RepairStatus).ThenByDescending(j => j.CreatedDate),
+                        "Tutara Göre" => filtered.OrderByDescending(j => j.TotalAmount).ThenByDescending(j => j.Id),
+                        _ => filtered.OrderByDescending(j => j.CreatedDate).ThenByDescending(j => j.Id)
+                    };
+
+                var pageRows = await ordered
+                    .Skip((_currentPage - 1) * PageSize)
+                    .Take(PageSize)
+                    .Select(j => new
+                    {
+                        j.Id,
+                        CustomerName = j.Customer != null ? j.Customer.FullName : "Bilinmiyor",
+                        CustomerPhone = j.Customer != null ? j.Customer.PhoneNumber : "",
+                        j.DeviceBrand,
+                        j.DeviceModel,
+                        j.SerialNumber,
+                        j.RepairStatus,
+                        j.Status,
+                        j.Priority,
+                        j.SlaDeadline,
+                        j.AssignedTechnician,
+                        j.IsStockReserved,
+                        j.IsStockDeducted,
+                        j.ModifiedDate,
+                        j.NextFollowUpUtc,
+                        j.CreatedDate,
+                        Price = j.TotalAmount > 0 ? j.TotalAmount : j.Price,
+                        j.Description,
+                        j.PhotoPathsJson,
+                        j.BenchLocation,
+                        j.BenchPausedAtUtc,
+                        j.IsRepeatRepair,
+                        j.BurnInTargetEndUtc
+                    })
                     .ToListAsync();
 
                 Application.Current.Dispatcher.Invoke(() =>
                 {
+                    TotalDbCount = dbTotal;
+                    PendingCount = pendingCnt;
+                    InProgressCount = inProgCnt;
+                    ReadyForPickupCount = readyCnt;
+                    DeliveredCount = deliveredCnt;
+                    FilteredCount = filteredTotal;
+
                     AllRepairJobs.Clear();
-                    foreach (var job in repairJobs)
+                    foreach (var job in pageRows)
                     {
                         AllRepairJobs.Add(new RepairJobDisplayItem
                         {
                             Id = job.Id,
                             TicketNo = $"#TK-{job.Id:D4}",
-                            CustomerName = job.Customer?.FullName ?? "Bilinmiyor",
-                            CustomerPhone = job.Customer?.PhoneNumber ?? "",
+                            CustomerName = job.CustomerName ?? "Bilinmiyor",
+                            CustomerPhone = job.CustomerPhone ?? "",
                             DeviceBrand = job.DeviceBrand ?? "",
                             DeviceModel = job.DeviceModel ?? "",
                             SerialNumber = job.SerialNumber ?? "",
                             RepairStatus = job.RepairStatus,
                             CreatedDate = job.CreatedDate,
                             Price = job.Price,
-                            Description = job.Description,
-                            PhotoPathsJson = job.PhotoPathsJson
+                            Description = job.Description ?? "",
+                            PhotoPathsJson = job.PhotoPathsJson,
+                            BenchLocation = job.BenchLocation ?? "",
+                            IsBenchPaused = job.BenchPausedAtUtc.HasValue,
+                            IsRepeatRepair = job.IsRepeatRepair,
+                            JobStatus = job.Status,
+                            Priority = job.Priority,
+                            SlaDeadline = job.SlaDeadline,
+                            ModifiedDate = job.ModifiedDate,
+                            NextFollowUpUtc = job.NextFollowUpUtc,
+                            IsStockReserved = job.IsStockReserved,
+                            IsStockDeducted = job.IsStockDeducted,
+                            AssignedTechnician = job.AssignedTechnician ?? "",
+                            BurnInTargetEndUtc = job.BurnInTargetEndUtc
                         });
                     }
-                    OnPropertyChanged(nameof(TotalCount));
-                    OnPropertyChanged(nameof(PendingCount));
-                    OnPropertyChanged(nameof(InProgressCount));
-                    OnPropertyChanged(nameof(DeliveredCount));
+
+                    if (prevSelectedId.HasValue)
+                    {
+                        var preserved = AllRepairJobs.FirstOrDefault(x => x.Id == prevSelectedId.Value);
+                        if (preserved != null)
+                        {
+                            _selectedDisplayItem = preserved;
+                            OnPropertyChanged(nameof(SelectedDisplayItem));
+                        }
+                    }
                 });
             }
             catch (Exception ex)
@@ -706,25 +1450,180 @@ namespace KamatekCrm.ViewModels
             }
         }
 
-        private bool FilterRepairJobs(object obj)
+        private bool FilterRepairJobs(object obj) => true;
+
+        [RelayCommand(CanExecute = nameof(HasPreviousPage))]
+        private void PreviousPage() => CurrentPage--;
+
+        [RelayCommand(CanExecute = nameof(HasNextPage))]
+        private void NextPage() => CurrentPage++;
+
+        [RelayCommand]
+        private void ClearSearch() => SearchText = string.Empty;
+
+        // @anchor: repair-barcode-scan-to-open
+        [RelayCommand]
+        private async Task ExactCodeOrSerialJumpAsync()
         {
-            if (obj is not RepairJobDisplayItem job) return false;
+            var raw = (SearchText ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(raw)) return;
 
-            if (SelectedStatus.HasValue && job.RepairStatus != SelectedStatus.Value) return false;
-            if (StartDate.HasValue && job.CreatedDate.Date < StartDate.Value.Date) return false;
-            if (EndDate.HasValue && job.CreatedDate.Date > EndDate.Value.Date) return false;
+            var cleaned = raw;
+            if (cleaned.StartsWith("kamatek://job/", StringComparison.OrdinalIgnoreCase))
+                cleaned = cleaned["kamatek://job/".Length..];
+            if (cleaned.StartsWith("#TK-", StringComparison.OrdinalIgnoreCase))
+                cleaned = cleaned[4..];
+            else if (cleaned.StartsWith("TK-", StringComparison.OrdinalIgnoreCase))
+                cleaned = cleaned[3..];
+            else if (cleaned.StartsWith("#", StringComparison.Ordinal))
+                cleaned = cleaned[1..];
 
+            var parsedId = int.TryParse(cleaned.Trim(), out var idVal) && idVal > 0 ? idVal : 0;
+            var normalizedSerial = raw.ToUpperInvariant();
+
+            try
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                var query = ctx.ServiceJobs.AsNoTracking()
+                    .Where(j => j.WorkOrderType == WorkOrderType.Repair);
+
+                var match = parsedId > 0
+                    ? await query.Where(j => j.Id == parsedId)
+                        .Select(j => new
+                        {
+                            j.Id,
+                            CustomerName = j.Customer != null ? j.Customer.FullName : "Bilinmiyor",
+                            CustomerPhone = j.Customer != null ? j.Customer.PhoneNumber : "",
+                            j.DeviceBrand,
+                            j.DeviceModel,
+                            j.SerialNumber,
+                            j.RepairStatus,
+                            j.Status,
+                            j.Priority,
+                            j.SlaDeadline,
+                            j.AssignedTechnician,
+                            j.IsStockReserved,
+                            j.IsStockDeducted,
+                            j.ModifiedDate,
+                            j.NextFollowUpUtc,
+                            j.CreatedDate,
+                            Price = j.TotalAmount > 0 ? j.TotalAmount : j.Price,
+                            j.Description,
+                            j.PhotoPathsJson,
+                            j.BenchLocation,
+                            j.BenchPausedAtUtc,
+                            j.IsRepeatRepair,
+                            j.BurnInTargetEndUtc
+                        })
+                        .FirstOrDefaultAsync()
+                    : await query.Where(j => j.SerialNumber != null && j.SerialNumber.ToUpper() == normalizedSerial)
+                        .OrderByDescending(j => j.CreatedDate)
+                        .Select(j => new
+                        {
+                            j.Id,
+                            CustomerName = j.Customer != null ? j.Customer.FullName : "Bilinmiyor",
+                            CustomerPhone = j.Customer != null ? j.Customer.PhoneNumber : "",
+                            j.DeviceBrand,
+                            j.DeviceModel,
+                            j.SerialNumber,
+                            j.RepairStatus,
+                            j.Status,
+                            j.Priority,
+                            j.SlaDeadline,
+                            j.AssignedTechnician,
+                            j.IsStockReserved,
+                            j.IsStockDeducted,
+                            j.ModifiedDate,
+                            j.NextFollowUpUtc,
+                            j.CreatedDate,
+                            Price = j.TotalAmount > 0 ? j.TotalAmount : j.Price,
+                            j.Description,
+                            j.PhotoPathsJson,
+                            j.BenchLocation,
+                            j.BenchPausedAtUtc,
+                            j.IsRepeatRepair,
+                            j.BurnInTargetEndUtc
+                        })
+                        .FirstOrDefaultAsync();
+
+                if (match == null)
+                {
+                    return;
+                }
+
+                var existing = AllRepairJobs.FirstOrDefault(x => x.Id == match.Id);
+                if (existing == null)
+                {
+                    var injected = new RepairJobDisplayItem
+                    {
+                        Id = match.Id,
+                        TicketNo = $"#TK-{match.Id:D4}",
+                        CustomerName = match.CustomerName ?? "Bilinmiyor",
+                        CustomerPhone = match.CustomerPhone ?? "",
+                        DeviceBrand = match.DeviceBrand ?? "",
+                        DeviceModel = match.DeviceModel ?? "",
+                        SerialNumber = match.SerialNumber ?? "",
+                        RepairStatus = match.RepairStatus,
+                        CreatedDate = match.CreatedDate,
+                        Price = match.Price,
+                        Description = match.Description ?? "",
+                        PhotoPathsJson = match.PhotoPathsJson,
+                        BenchLocation = match.BenchLocation ?? "",
+                        IsBenchPaused = match.BenchPausedAtUtc.HasValue,
+                        IsRepeatRepair = match.IsRepeatRepair,
+                        JobStatus = match.Status,
+                        Priority = match.Priority,
+                        SlaDeadline = match.SlaDeadline,
+                        ModifiedDate = match.ModifiedDate,
+                        NextFollowUpUtc = match.NextFollowUpUtc,
+                        IsStockReserved = match.IsStockReserved,
+                        IsStockDeducted = match.IsStockDeducted,
+                        AssignedTechnician = match.AssignedTechnician ?? "",
+                        BurnInTargetEndUtc = match.BurnInTargetEndUtc
+                    };
+                    AllRepairJobs.Insert(0, injected);
+                    existing = injected;
+                }
+
+                SelectedDisplayItem = existing;
+                _toastService.ShowSuccess($"Barkod eşleşti: #{match.Id:D6} açıldı.");
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Barkod okut-aç sorgusu atlandı.");
+            }
+        }
+
+        [RelayCommand]
+        private void EscapeAction()
+        {
+            if (IsPartReturnPopoverOpen) { CancelPartReturnPopover(); return; }
+            if (IsOtherStatusMenuOpen) { IsOtherStatusMenuOpen = false; return; }
+            if (IsDocumentsMenuOpen) { IsDocumentsMenuOpen = false; return; }
+            if (IsFollowUpPopoverOpen) { IsFollowUpPopoverOpen = false; return; }
+            if (IsWhatsAppPopoverOpen) { IsWhatsAppPopoverOpen = false; return; }
+            if (IsUnapprovedRepairWarningOpen) { IsUnapprovedRepairWarningOpen = false; return; }
+            if (IsQuoteWhatsAppPreviewOpen) { IsQuoteWhatsAppPreviewOpen = false; return; }
+            if (IsQuoteApprovalFormOpen) { IsQuoteApprovalFormOpen = false; return; }
+            if (IsEditingJobDetails) { CancelEditJobDetails(); return; }
+            if (IsPartReadinessWarningOpen) { IsPartReadinessWarningOpen = false; return; }
+            if (IsAdvancedFiltersOpen) { IsAdvancedFiltersOpen = false; return; }
+            if (IsBenchPopoverOpen)
+            {
+                IsBenchPopoverOpen = false;
+                return;
+            }
+            if (IsDeliveryBarOpen)
+            {
+                IsDeliveryBarOpen = false;
+                return;
+            }
             if (!string.IsNullOrWhiteSpace(SearchText))
             {
-                var search = SearchText.ToLower();
-                return job.SerialNumber.ToLower().Contains(search)
-                    || job.DeviceModel.ToLower().Contains(search)
-                    || job.DeviceBrand.ToLower().Contains(search)
-                    || job.CustomerName.ToLower().Contains(search)
-                    || job.TicketNo.ToLower().Contains(search);
+                SearchText = string.Empty;
             }
-
-            return true;
         }
 
         [RelayCommand]
@@ -736,61 +1635,62 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void ClearFilters()
         {
-            SearchText = string.Empty;
-            SelectedStatus = null;
-            StartDate = null;
-            EndDate = null;
-        }
-
-        [RelayCommand]
-        private void PrintTicket(object? parameter)
-        {
-            if (SelectedJob == null) return;
-
-            try
-            {
-                var saveDialog = new Microsoft.Win32.SaveFileDialog
-                {
-                    Title = "Servis Fişini Kaydet",
-                    Filter = "PDF Dosyası (*.pdf)|*.pdf",
-                    FileName = $"ServisFisi_{SelectedJob.Id}.pdf"
-                };
-
-                if (saveDialog.ShowDialog() == true)
-                {
-                    _pdfService.GenerateServiceForm(SelectedJob, saveDialog.FileName);
-
-                    new System.Diagnostics.Process
-                    {
-                        StartInfo = new System.Diagnostics.ProcessStartInfo(saveDialog.FileName) { UseShellExecute = true }
-                    }.Start();
-
-                    _toastService.ShowSuccess("PDF oluşturuldu");
-                }
-            }
-            catch (Exception ex)
-            {
-                _toastService.ShowError($"Yazdırma hatası: {ex.Message}");
-            }
+            _searchText = string.Empty;
+            _shelfFilterText = string.Empty;
+            _selectedStatus = null;
+            _startDate = null;
+            _endDate = null;
+            _isTriageModeActive = false;
+            _isTodayFollowUpFilterActive = false;
+            _selectedTechnicianFilter = "Tüm Teknisyenler";
+            _currentPage = 1;
+            OnPropertyChanged(nameof(SearchText));
+            OnPropertyChanged(nameof(ShelfFilterText));
+            OnPropertyChanged(nameof(HasShelfFilter));
+            OnPropertyChanged(nameof(SelectedStatus));
+            OnPropertyChanged(nameof(IsTriageModeActive));
+            OnPropertyChanged(nameof(IsTodayFollowUpFilterActive));
+            OnPropertyChanged(nameof(SelectedTechnicianFilter));
+            OnPropertyChanged(nameof(StartDate));
+            OnPropertyChanged(nameof(EndDate));
+            OnPropertyChanged(nameof(CurrentPage));
+            OnPropertyChanged(nameof(HasActiveFilters));
+            SyncStatusOptionSelection();
+            RefreshAsync().SafeFireAndForget("RepairListViewModel.ClearFilters");
         }
 
         [RelayCommand]
         private async Task CreateNewRepair(object? parameter)
         {
             var faultVm = _serviceProvider.GetRequiredService<FaultTicketViewModel>();
-            var regWindow = new Views.FaultTicketWindow(faultVm);
+            var regWindow = new Views.FaultTicketWindow(faultVm)
+            {
+                Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
+            };
             if (regWindow.ShowDialog() == true)
             {
                 await RefreshAsync();
+                if (regWindow.CreatedJobId.HasValue)
+                {
+                    var createdItem = AllRepairJobs.FirstOrDefault(x => x.Id == regWindow.CreatedJobId.Value);
+                    if (createdItem != null)
+                    {
+                        SelectedDisplayItem = createdItem;
+                    }
+                    else
+                    {
+                        _toastService.ShowInfo($"Kayıt #{regWindow.CreatedJobId.Value:D6} oluşturuldu ancak mevcut filtre dışında kaldığı için listede görünmüyor.");
+                    }
+                }
             }
         }
 
     }
 
     /// <summary>
-    /// Tamir işi görüntüleme modeli
+    /// Tamir işi görüntüleme modeli (INotifyPropertyChanged + tema fırçaları, 0 hex tahsisi)
     /// </summary>
-    public class RepairJobDisplayItem
+    public class RepairJobDisplayItem : ObservableObject
     {
         public int Id { get; set; }
         public string TicketNo { get; set; } = string.Empty;
@@ -799,71 +1699,197 @@ namespace KamatekCrm.ViewModels
         public string DeviceBrand { get; set; } = string.Empty;
         public string DeviceModel { get; set; } = string.Empty;
         public string SerialNumber { get; set; } = string.Empty;
-        public RepairStatus RepairStatus { get; set; }
+
+        private RepairStatus _repairStatus;
+        public RepairStatus RepairStatus
+        {
+            get => _repairStatus;
+            set
+            {
+                if (SetProperty(ref _repairStatus, value))
+                {
+                    OnPropertyChanged(nameof(StatusDisplay));
+                    OnPropertyChanged(nameof(StatusColor));
+                    OnPropertyChanged(nameof(StatusBgColor));
+                }
+            }
+        }
+
         public DateTime CreatedDate { get; set; }
+        public DateTime CreatedDateLocal => CreatedDate.Kind == DateTimeKind.Utc
+            ? CreatedDate.ToLocalTime()
+            : DateTime.SpecifyKind(CreatedDate, DateTimeKind.Utc).ToLocalTime();
         public decimal Price { get; set; }
         public string Description { get; set; } = string.Empty;
         public string? PhotoPathsJson { get; set; }
 
         // Computed
         public string DeviceDisplay => $"{DeviceBrand} {DeviceModel}".Trim();
-        public int DaysInShop => (DateTime.UtcNow - CreatedDate).Days;
+        public int DaysInShop => Math.Max(0, (DateTime.UtcNow - CreatedDate).Days);
+
+        private string _benchLocation = string.Empty;
+        public string BenchLocation
+        {
+            get => _benchLocation;
+            set
+            {
+                if (SetProperty(ref _benchLocation, value))
+                {
+                    OnPropertyChanged(nameof(HasBenchLocation));
+                    OnPropertyChanged(nameof(BenchPillDisplay));
+                }
+            }
+        }
+
+        private bool _isBenchPaused;
+        public bool IsBenchPaused
+        {
+            get => _isBenchPaused;
+            set => SetProperty(ref _isBenchPaused, value);
+        }
+
+        private DateTime? _burnInTargetEndUtc;
+        public DateTime? BurnInTargetEndUtc
+        {
+            get => _burnInTargetEndUtc;
+            set
+            {
+                if (SetProperty(ref _burnInTargetEndUtc, value))
+                    OnPropertyChanged(nameof(IsBurnInExpired));
+            }
+        }
+
+        public bool IsBurnInExpired =>
+            BurnInTargetEndUtc.HasValue &&
+            BurnInTargetEndUtc.Value <= DateTime.UtcNow &&
+            RepairStatus is not (RepairStatus.ReadyForPickup or RepairStatus.Delivered or RepairStatus.Completed or RepairStatus.Cancelled);
+
+        public bool IsRepeatRepair { get; set; }
+        public JobStatus JobStatus { get; set; }
+        public JobPriority Priority { get; set; } = JobPriority.Normal;
+        public DateTime? SlaDeadline { get; set; }
+        public DateTime? ModifiedDate { get; set; }
+        public DateTime? NextFollowUpUtc { get; set; }
+        public bool IsStockReserved { get; set; }
+        public bool IsStockDeducted { get; set; }
+        public string AssignedTechnician { get; set; } = string.Empty;
+
+        public bool IsTerminal =>
+            JobStatus is JobStatus.Completed or JobStatus.Cancelled or JobStatus.Delivered ||
+            RepairStatus is RepairStatus.Delivered or RepairStatus.Completed or RepairStatus.Unrepairable or RepairStatus.Cancelled;
+
+        public bool IsSlaBreachedAlert =>
+            !IsTerminal && SlaDeadline.HasValue && SlaDeadline.Value < DateTime.UtcNow;
+
+        public bool IsAgingAlert
+        {
+            get
+            {
+                if (IsTerminal || IsSlaBreachedAlert) return false;
+                var lastMove = ModifiedDate ?? CreatedDate;
+                var hoursSinceMove = (DateTime.UtcNow - lastMove).TotalHours;
+                if (RepairStatus is RepairStatus.WaitingForParts or RepairStatus.ReadyForPickup && DaysInShop > 5)
+                    return true;
+                return hoursSinceMove > 48;
+            }
+        }
+
+        public bool HasTriageAlert => IsSlaBreachedAlert || IsAgingAlert;
+
+        public string TriageBadgeText
+        {
+            get
+            {
+                if (IsSlaBreachedAlert) return "SLA Aşıldı";
+                if (!IsAgingAlert) return string.Empty;
+                if (RepairStatus == RepairStatus.ReadyForPickup && DaysInShop > 5) return "Rafta Bekliyor";
+                return "48s+ Hareketsiz";
+            }
+        }
+
+        public bool HasPriorityBadge => Priority is JobPriority.Urgent or JobPriority.Critical;
+        public string PriorityBadgeText => Priority switch
+        {
+            JobPriority.Critical => "Kritik",
+            JobPriority.Urgent => "Acil",
+            _ => string.Empty
+        };
+
+        public bool HasBenchLocation => !string.IsNullOrWhiteSpace(BenchLocation);
+        public string BenchPillDisplay => HasBenchLocation
+            ? $"{BenchLocation} · {DaysInShop}g"
+            : $"{DaysInShop} gün";
 
         public string StatusDisplay => RepairStatus switch
         {
             RepairStatus.Registered => "Kayıt Açıldı",
+            RepairStatus.Pending => "Beklemede",
             RepairStatus.Diagnosing => "Arıza Tespiti",
-            RepairStatus.WaitingForParts => "Parça Bekleniyor",
+            RepairStatus.WaitingForParts => "Parça Bekliyor",
             RepairStatus.SentToFactory => "Fabrikada",
             RepairStatus.ReturnedFromFactory => "Fabrikadan Geldi",
-            RepairStatus.InRepair => "Tamir Sürüyor",
+            RepairStatus.InProgress or RepairStatus.InRepair => "Tamirde",
             RepairStatus.Testing => "Test Aşaması",
-            RepairStatus.ReadyForPickup => "Teslimata Hazır",
+            RepairStatus.ReadyForPickup => "Teslime Hazır",
+            RepairStatus.Completed => "Tamamlandı",
             RepairStatus.Delivered => "Teslim Edildi",
-            RepairStatus.Unrepairable => "İade/Hurda",
-            _ => RepairStatus.ToString()
+            RepairStatus.Unrepairable => "İade / Hurda",
+            RepairStatus.Cancelled => "İptal Edildi",
+            _ => "İşlemde"
         };
 
-        public System.Windows.Media.Brush StatusColor => (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(RepairStatus switch
+        private static System.Windows.Media.Brush ResolveThemeBrush(string key, System.Windows.Media.Brush fallback)
         {
-            RepairStatus.Registered => "#9E9E9E",
-            RepairStatus.Diagnosing => "#2196F3",
-            RepairStatus.WaitingForParts => "#FF9800",
-            RepairStatus.SentToFactory => "#9C27B0",
-            RepairStatus.ReturnedFromFactory => "#673AB7",
-            RepairStatus.InRepair => "#03A9F4",
-            RepairStatus.Testing => "#00BCD4",
-            RepairStatus.ReadyForPickup => "#4CAF50",
-            RepairStatus.Delivered => "#8BC34A",
-            RepairStatus.Unrepairable => "#F44336",
-            _ => "#757575"
-        })!;
+            return Application.Current?.TryFindResource(key) as System.Windows.Media.Brush ?? fallback;
+        }
 
-        public System.Windows.Media.Brush StatusBgColor => (System.Windows.Media.Brush)new System.Windows.Media.BrushConverter().ConvertFromString(RepairStatus switch
+        public System.Windows.Media.Brush StatusColor => RepairStatus switch
         {
-            RepairStatus.Registered => "#269E9E9E",
-            RepairStatus.Diagnosing => "#262196F3",
-            RepairStatus.WaitingForParts => "#26FF9800",
-            RepairStatus.SentToFactory => "#269C27B0",
-            RepairStatus.ReturnedFromFactory => "#26673AB7",
-            RepairStatus.InRepair => "#2603A9F4",
-            RepairStatus.Testing => "#2600BCD4",
-            RepairStatus.ReadyForPickup => "#264CAF50",
-            RepairStatus.Delivered => "#268BC34A",
-            RepairStatus.Unrepairable => "#26F44336",
-            _ => "#26757575"
-        })!;
+            RepairStatus.ReadyForPickup or RepairStatus.Delivered or RepairStatus.Completed =>
+                ResolveThemeBrush("StatusSuccessFgBrush", System.Windows.Media.Brushes.SeaGreen),
+            RepairStatus.WaitingForParts =>
+                ResolveThemeBrush("StatusWarningFgBrush", System.Windows.Media.Brushes.DarkOrange),
+            RepairStatus.Unrepairable or RepairStatus.Cancelled =>
+                ResolveThemeBrush("StatusErrorFgBrush", System.Windows.Media.Brushes.Crimson),
+            RepairStatus.SentToFactory or RepairStatus.ReturnedFromFactory =>
+                ResolveThemeBrush("DsManagerFgBrush", System.Windows.Media.Brushes.MediumPurple),
+            RepairStatus.Diagnosing or RepairStatus.InProgress or RepairStatus.InRepair or RepairStatus.Testing =>
+                ResolveThemeBrush("DsAccentFgBrush", System.Windows.Media.Brushes.DodgerBlue),
+            _ => ResolveThemeBrush("DsTextSecondaryBrush", System.Windows.Media.Brushes.SlateGray)
+        };
+
+        public System.Windows.Media.Brush StatusBgColor => RepairStatus switch
+        {
+            RepairStatus.ReadyForPickup or RepairStatus.Delivered or RepairStatus.Completed =>
+                ResolveThemeBrush("StatusSuccessBgBrush", System.Windows.Media.Brushes.Transparent),
+            RepairStatus.WaitingForParts =>
+                ResolveThemeBrush("StatusWarningBgBrush", System.Windows.Media.Brushes.Transparent),
+            RepairStatus.Unrepairable or RepairStatus.Cancelled =>
+                ResolveThemeBrush("StatusErrorBgBrush", System.Windows.Media.Brushes.Transparent),
+            RepairStatus.SentToFactory or RepairStatus.ReturnedFromFactory =>
+                ResolveThemeBrush("DsManagerBgBrush", System.Windows.Media.Brushes.Transparent),
+            RepairStatus.Diagnosing or RepairStatus.InProgress or RepairStatus.InRepair or RepairStatus.Testing =>
+                ResolveThemeBrush("AccentSubtleBgBrush", System.Windows.Media.Brushes.Transparent),
+            _ => ResolveThemeBrush("SurfaceSubtleBrush", System.Windows.Media.Brushes.Transparent)
+        };
     }
 
     /// <summary>
-    /// Status dropdown seçeneği
+    /// Status filtre çipi seçeneği (INotifyPropertyChanged + IsSelected)
     /// </summary>
-    public class RepairStatusOption
+    public class RepairStatusOption : ObservableObject
     {
         public RepairStatus? Status { get; set; }
         public string DisplayName { get; set; } = string.Empty;
-        public string Icon { get; set; } = string.Empty;
-        public string FullDisplay => $"{Icon} {DisplayName}";
+
+        private bool _isSelected;
+        public bool IsSelected
+        {
+            get => _isSelected;
+            set => SetProperty(ref _isSelected, value);
+        }
+
+        public string FullDisplay => DisplayName;
     }
 }
 

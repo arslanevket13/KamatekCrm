@@ -563,6 +563,11 @@ namespace KamatekCrm.ViewModels
                 if (SetProperty(ref _selectedInteraction, value))
                 {
                     OnPropertyChanged(nameof(HasSelectedInteraction));
+                    if (value != null)
+                        IsComposerMode = false;
+                    OnPropertyChanged(nameof(ShowSelectedInteractionWorkspace));
+                    OnSelectedInteractionChangedForC2(value);
+                    ExportSelectedInteractionPdfCommand.NotifyCanExecuteChanged();
                     OnPropertyChanged(nameof(InspectorTitle));
                     OnPropertyChanged(nameof(InspectorSubtitle));
                     OnPropertyChanged(nameof(IsSelectedBallUs));
@@ -943,6 +948,7 @@ namespace KamatekCrm.ViewModels
             await LoadCalendarCountsAsync();
             await LoadSavedViewsAsync();
             await LoadInteractionsAsync();
+            await InitializeCommandCenterAsync();
         }
 
         private void OnInteractionChanged(CustomerInteractionChangedEvent evt)
@@ -951,6 +957,7 @@ namespace KamatekCrm.ViewModels
             {
                 await LoadInteractionsAsync();
                 await LoadCalendarCountsAsync();
+                await LoadSmartPriorityQueueAsync(CancellationToken.None);
                 if (SelectedInteraction != null && SelectedInteraction.Id == evt.InteractionId)
                 {
                     var updated = await _readService.GetByIdAsync(evt.InteractionId);
@@ -1573,9 +1580,11 @@ namespace KamatekCrm.ViewModels
             if (_isSavingDrawer) return;
             DrawerValidationError = string.Empty;
 
-            if (string.IsNullOrWhiteSpace(DrawerCallerPhone) && string.IsNullOrWhiteSpace(DrawerCallerName))
+            // Servis katmanı CallerPhone zorunlu tutuyor; "-" gibi sahte değerler
+            // NormalizedPhone/PhoneDigits eşleştirmesini bozuyordu.
+            if (string.IsNullOrWhiteSpace(DrawerCallerPhone))
             {
-                DrawerValidationError = "Lütfen en azından bir telefon numarası veya arayan adı giriniz.";
+                DrawerValidationError = "Telefon numarası zorunludur.";
                 _toastService.ShowWarning(DrawerValidationError, "Eksik Bilgi");
                 return;
             }
@@ -1586,7 +1595,7 @@ namespace KamatekCrm.ViewModels
             try
             {
                 var callerName = string.IsNullOrWhiteSpace(DrawerCallerName) ? "Bilinmeyen Arayan" : DrawerCallerName.Trim();
-                var callerPhone = string.IsNullOrWhiteSpace(DrawerCallerPhone) ? "-" : DrawerCallerPhone.Trim();
+                var callerPhone = DrawerCallerPhone.Trim();
                 var subject = string.IsNullOrWhiteSpace(DrawerSubject) ? $"{DrawerRequestType} Talebi" : DrawerSubject.Trim();
                 var notes = DrawerNotes?.Trim() ?? string.Empty;
                 var summary = string.IsNullOrWhiteSpace(notes) ? subject : notes;
@@ -2029,7 +2038,7 @@ namespace KamatekCrm.ViewModels
                     reason = "2 saat ertelendi";
                     break;
                 case "Bugün 16:00":
-                    var localNow = DateTime.Now;
+                    var localNow = DateTime.UtcNow.ToLocalTime();
                     var today16 = new DateTime(localNow.Year, localNow.Month, localNow.Day, 16, 0, 0, DateTimeKind.Local);
                     snoozeUntil = (today16 > localNow ? today16 : localNow.AddHours(1)).ToUniversalTime();
                     reason = "Bugün 16:00'a ertelendi";
@@ -2180,7 +2189,7 @@ namespace KamatekCrm.ViewModels
                 // Ulaşılamadı durumunda akıllı geri arama hatırlatıcısını otomatik kur
                 if (outcome.StartsWith("Ulaşılamadı", StringComparison.OrdinalIgnoreCase))
                 {
-                    var localNow = DateTime.Now;
+                    var localNow = DateTime.UtcNow.ToLocalTime();
                     DateTime followUpUtc;
                     string snoozeLabel;
                     if (localNow.Hour < 16)
@@ -2346,13 +2355,10 @@ namespace KamatekCrm.ViewModels
 
                 if (SelectedInteraction.CustomerId.HasValue && SelectedInteraction.CustomerId.Value > 0)
                 {
-                    using var scope = _serviceProvider.CreateScope();
-                    var ctx = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-                    var cust = await ctx.Customers.FindAsync(SelectedInteraction.CustomerId.Value);
-                    if (cust != null)
-                    {
-                        serviceJobVm.SetInitialCustomer(cust);
-                    }
+                    serviceJobVm.QuickCustomerName = !string.IsNullOrWhiteSpace(SelectedInteraction.CustomerName)
+                        ? SelectedInteraction.CustomerName
+                        : SelectedInteraction.CallerName;
+                    serviceJobVm.QuickCustomerPhone = SelectedInteraction.CallerPhone;
                 }
                 else
                 {
@@ -2446,32 +2452,25 @@ namespace KamatekCrm.ViewModels
                     WindowStartupLocation = WindowStartupLocation.CenterOwner
                 };
 
-                if (window.ShowDialog() == true)
+                var interactionId = SelectedInteraction.Id;
+                var interactionNumber = SelectedInteraction.InteractionNumber;
+                var interactionCustomerId = SelectedInteraction.CustomerId;
+
+                window.Closed += async (_, _) =>
                 {
-                    var dto = new UpdateCustomerInteractionStatusDto
+                    try
                     {
-                        InteractionId = SelectedInteraction.Id,
-                        NewStatus = InteractionStatus.InProgress,
-                        Reason = "Arıza kaydına aktarıldı.",
-                        ResolutionNotes = $"Arıza kaydı oluşturuldu. Tarih: {DateTime.UtcNow:dd.MM.yyyy HH:mm}"
-                    };
-                    await _commandService.UpdateStatusAsync(dto);
-
-                    await _commandService.AddThreadEntryAsync(SelectedInteraction.Id, new AddThreadEntryDto
+                        await LoadInteractionsAsync();
+                        await LoadSmartPriorityQueueAsync(CancellationToken.None);
+                    }
+                    catch (Exception ex)
                     {
-                        EntryType = ThreadEntryType.SystemConversion,
-                        Content = "Arıza kaydına dönüştürüldü."
-                    });
+                        Serilog.Log.Warning(ex, "Arıza kaydı penceresi kapandıktan sonra liste yenilenemedi.");
+                    }
+                };
 
-                    EventAggregator.Instance.Publish(new CustomerInteractionChangedEvent(
-                        SelectedInteraction.Id,
-                        SelectedInteraction.InteractionNumber,
-                        SelectedInteraction.CustomerId,
-                        InteractionChangeType.Converted));
-
-                    _toastService.ShowSuccess($"{SelectedInteraction.InteractionNumber} arıza kaydına dönüştürüldü.", "Dönüştürüldü");
-                    await LoadInteractionsAsync();
-                }
+                window.Show();
+                _toastService.ShowInfo("Arıza Kaydı Açıldı", $"{interactionNumber} için arıza kaydı formu açıldı.");
             }
             catch (Exception ex)
             {

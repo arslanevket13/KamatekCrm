@@ -1,0 +1,1117 @@
+<UserControl x:Class="KamatekCrm.Views.FaultTicketView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             xmlns:vm="clr-namespace:KamatekCrm.ViewModels"
+             xmlns:helpers="clr-namespace:KamatekCrm.Helpers"
+             d:DataContext="{d:DesignInstance Type=vm:FaultTicketViewModel, IsDesignTimeCreatable=False}"
+             mc:Ignorable="d"
+             d:DesignHeight="620" d:DesignWidth="980"
+             Background="{DynamicResource DsCanvasBrush}"
+             PreviewKeyDown="FaultTicketView_PreviewKeyDown">
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="S" Modifiers="Ctrl" Command="{Binding SaveFaultTicketCommand}"/>
+        <KeyBinding Key="F2" Command="{Binding OpenQuickCustomerAddCommand}"/>
+    </UserControl.InputBindings>
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- Dinamik Teknik Alan Şablon Seçicisi (Text / Choice / Bool) -->
+        <helpers:DynamicSpecTemplateSelector x:Key="DynamicSpecSelector">
+            <helpers:DynamicSpecTemplateSelector.TextTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,0,0,8">
+                        <TextBlock Text="{Binding Label}" FontSize="11.5" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                        <TextBox Text="{Binding TextValue, UpdateSourceTrigger=PropertyChanged}"
+                                 ToolTip="{Binding Placeholder}"
+                                 AutomationProperties.Name="{Binding Label}"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 Style="{DynamicResource ModernTextBox}"
+                                 Height="34" FontSize="12"/>
+                    </StackPanel>
+                </DataTemplate>
+            </helpers:DynamicSpecTemplateSelector.TextTemplate>
+            <helpers:DynamicSpecTemplateSelector.ChoiceTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="0,0,0,8">
+                        <TextBlock Text="{Binding Label}" FontSize="11.5" FontWeight="Medium"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                        <ItemsControl ItemsSource="{Binding Options}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <WrapPanel/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Content="{Binding}"
+                                            Command="{Binding DataContext.SelectOptionCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}"
+                                            Background="{DynamicResource SurfacePageBrush}"
+                                            Foreground="{DynamicResource TextPrimaryBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            Padding="9,4" Margin="0,0,6,5" FontSize="11" Cursor="Hand"
+                                            AutomationProperties.Name="{Binding}"/>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding SelectedOption}" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource AccentPrimaryBrush}" Margin="0,1,0,0"/>
+                    </StackPanel>
+                </DataTemplate>
+            </helpers:DynamicSpecTemplateSelector.ChoiceTemplate>
+            <helpers:DynamicSpecTemplateSelector.BoolTemplate>
+                <DataTemplate>
+                    <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="6"
+                            Background="{DynamicResource SurfacePageBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding Label}" FontSize="12" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"/>
+                            <ui:ToggleSwitch Grid.Column="1" IsChecked="{Binding BoolValue, Mode=TwoWay}"
+                                             VerticalAlignment="Center" Margin="8,0,0,0"
+                                             AutomationProperties.Name="{Binding Label}"/>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </helpers:DynamicSpecTemplateSelector.BoolTemplate>
+        </helpers:DynamicSpecTemplateSelector>
+
+        <!-- Section Card -->
+        <Style x:Key="SectionCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="18"/>
+            <Setter Property="Margin" Value="0,0,0,14"/>
+        </Style>
+
+        <!-- Section Header -->
+        <Style x:Key="SectionHeader" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeForeground}"/>
+            <Setter Property="Margin" Value="0,0,0,14"/>
+        </Style>
+
+        <!-- Field Label -->
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeForegroundMuted}"/>
+            <Setter Property="Margin" Value="0,0,0,6"/>
+            <Setter Property="FontWeight" Value="Medium"/>
+        </Style>
+
+        <!-- Category Pill Button (IsMouseOver BEFORE IsChecked so hover does not wipe checked state) -->
+        <Style x:Key="CategoryPill" TargetType="RadioButton">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="border"
+                                Background="{DynamicResource ApplicationBackgroundBrush}"
+                                BorderBrush="{DynamicResource ThemeBorder}"
+                                BorderThickness="1"
+                                CornerRadius="6"
+                                Padding="12,10"
+                                Cursor="Hand">
+                            <ContentPresenter HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource ThemeHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="border" Property="Background" Value="{DynamicResource StatusInfoBg}"/>
+                                <Setter TargetName="border" Property="BorderBrush" Value="{DynamicResource StatusInfoFg}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Accessory Toggle Button (Chip) — IsMouseOver BEFORE IsChecked -->
+        <Style x:Key="AccessoryChip" TargetType="ToggleButton">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="chipBorder"
+                                Background="{DynamicResource ApplicationBackgroundBrush}"
+                                CornerRadius="16"
+                                Padding="14,6"
+                                Margin="0,0,8,8"
+                                BorderBrush="{DynamicResource ThemeBorder}"
+                                BorderThickness="1"
+                                Cursor="Hand">
+                            <TextBlock x:Name="chipText"
+                                       Text="{TemplateBinding Content}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource ThemeForeground}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="chipBorder" Property="Background" Value="{DynamicResource ThemeHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="chipBorder" Property="Background" Value="{DynamicResource StatusSuccessBg}"/>
+                                <Setter TargetName="chipBorder" Property="BorderBrush" Value="{DynamicResource StatusSuccessFg}"/>
+                                <Setter TargetName="chipText" Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
+                                <Setter TargetName="chipText" Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- High-Contrast Primary Action Button (WCAG >= 4.5:1 across all 3 themes, proper hover/pressed) -->
+        <Style x:Key="FaultPrimaryActionButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource ThemePrimaryDark}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextOnPrimaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="btnBg"
+                                Background="{TemplateBinding Background}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="btnBg" Property="Background" Value="{DynamicResource ThemePrimary}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="btnBg" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="btnBg" Property="Opacity" Value="0.55"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Secondary Action Button (proper hover/pressed without local Background override) -->
+        <Style x:Key="FaultSecondaryActionButton" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource ThemeSurface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource ThemeForeground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ThemeBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="btnBg"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="btnBg" Property="Background" Value="{DynamicResource ThemeHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="btnBg" Property="Opacity" Value="0.85"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ========== HEADER ========== -->
+        <Border Grid.Row="0"
+                Background="{DynamicResource ThemeSurface}"
+                BorderBrush="{DynamicResource ThemeBorder}"
+                BorderThickness="0,0,0,1"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal">
+                    <Border Width="42" Height="42"
+                            CornerRadius="8"
+                            Background="{DynamicResource StatusInfoBg}"
+                            BorderBrush="{DynamicResource StatusInfoFg}"
+                            BorderThickness="1"
+                            Margin="0,0,14,0">
+                        <ui:SymbolIcon Symbol="ClipboardTask24"
+                                       FontSize="20"
+                                       Foreground="{DynamicResource StatusInfoFg}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="CİHAZ KABUL &amp; ARIZA KAYDI"
+                                   FontSize="17"
+                                   FontWeight="Bold"
+                                   Foreground="{DynamicResource ThemeForeground}"/>
+                        <TextBlock Text="Müşteri cihazını teslim alın ve arıza kaydını oluşturun"
+                                   FontSize="12"
+                                   Foreground="{DynamicResource ThemeForegroundMuted}"
+                                   Margin="0,2,0,0"
+                                   TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Öncelik Seçimi + Kategorileri Yönet -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <Button Command="{Binding OpenTaxonomyDrawerCommand}"
+                            AutomationProperties.Name="Kategori ve sektör yöneticisini aç"
+                            Style="{StaticResource FaultSecondaryActionButton}"
+                            Height="36" Padding="12,0" Margin="0,0,12,0">
+                        <StackPanel Orientation="Horizontal">
+                            <ui:SymbolIcon Symbol="Options24" FontSize="14" Margin="0,0,6,0"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Text="Kategorileri Yönet" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
+                    <TextBlock Text="Öncelik Seviyesi:"
+                               Foreground="{DynamicResource TextSecondaryBrush}"
+                               FontSize="12"
+                               VerticalAlignment="Center"
+                               Margin="0,0,10,0"/>
+                    <ComboBox ItemsSource="{Binding Priorities}"
+                              SelectedItem="{Binding SelectedPriority}"
+                              AutomationProperties.Name="Öncelik seviyesi"
+                              Style="{StaticResource ModernComboBox}"
+                              Width="136" Height="36"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ========== 2-COLUMN MAIN CONTENT ========== -->
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+            <Grid Margin="18,14" MaxWidth="1280">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="18"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- ===== SOL PANEL: MÜŞTERİ & CİHAZ BİLGİLERİ ===== -->
+                <StackPanel Grid.Column="0">
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="1. Müşteri Bilgisi"/>
+
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Müşteri Arayın veya Seçin *"/>
+                            <Grid Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="8"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+
+                                <ComboBox Grid.Column="0"
+                                          ItemsSource="{Binding Customers}"
+                                          SelectedItem="{Binding SelectedCustomer}"
+                                          Text="{Binding CustomerSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                          TextSearch.TextPath="FullName"
+                                          IsEditable="True"
+                                          IsTextSearchEnabled="False"
+                                          StaysOpenOnEdit="True"
+                                          AutomationProperties.Name="Müşteri ara veya seç"
+                                          Style="{StaticResource ModernComboBox}"
+                                          Height="40">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding FullName}" FontWeight="SemiBold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                                                <TextBlock Text=" · " Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                                <TextBlock Text="{Binding PhoneNumber}" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+
+                                <!-- Hızlı Yeni Müşteri Butonu (F2) -->
+                                <Button Grid.Column="2"
+                                        Command="{Binding OpenQuickCustomerAddCommand}"
+                                        AutomationProperties.Name="Hızlı yeni müşteri ekle"
+                                        Style="{StaticResource ModernButton}"
+                                        Background="{DynamicResource StatusSuccessBg}"
+                                        BorderBrush="{DynamicResource StatusSuccessFg}"
+                                        BorderThickness="1"
+                                        Height="40" Padding="14,0"
+                                        ToolTip="Hızlı Yeni Müşteri Ekle (F2)"
+                                        Cursor="Hand">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:SymbolIcon Symbol="PersonAdd24" FontSize="15" Margin="0,0,6,0" Foreground="{DynamicResource StatusSuccessFg}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Yeni Müşteri (F2)" FontSize="12" FontWeight="SemiBold"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource StatusSuccessFg}"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+
+                            <TextBlock Text="{Binding CustomerSelectionHint}"
+                                       Visibility="{Binding HasUnselectedCustomerText, Converter={StaticResource BoolToVis}}"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource StatusWarningFg}"
+                                       Margin="0,-6,0,10"/>
+
+                            <!-- Müşteri Adres Box -->
+                            <Border Background="{DynamicResource ApplicationBackgroundBrush}"
+                                    CornerRadius="6"
+                                    Padding="12"
+                                    MinHeight="46"
+                                    BorderBrush="{DynamicResource ThemeBorder}"
+                                    BorderThickness="1">
+                                <TextBlock Text="{Binding CustomerAddress, Converter={StaticResource SensitiveData}, ConverterParameter=Address}"
+                                           TextWrapping="Wrap"
+                                           FontSize="12"
+                                           Foreground="{DynamicResource ThemeForegroundMuted}"/>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ===== CİHAZ BİLGİLERİ ===== -->
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="2. Cihaz Bilgileri"/>
+
+                            <Border Background="{DynamicResource ApplicationBackgroundBrush}"
+                                    CornerRadius="6"
+                                    Padding="12"
+                                    Margin="0,0,0,12"
+                                    BorderBrush="{DynamicResource ThemeBorder}"
+                                    BorderThickness="1">
+                                <CheckBox Content="Yeni Cihaz (Envanterde Yok)"
+                                          IsChecked="{Binding IsNewAsset}"
+                                          AutomationProperties.Name="Yeni cihaz ekle"
+                                          FontSize="13"
+                                          FontWeight="SemiBold"
+                                          Foreground="{DynamicResource ThemeForeground}"/>
+                            </Border>
+
+                            <!-- Kayıtlı Cihaz Seçimi -->
+                            <StackPanel Visibility="{Binding IsExistingAsset, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Müşterinin Kayıtlı Cihazları *"/>
+                                <ComboBox ItemsSource="{Binding CustomerAssets}"
+                                          SelectedItem="{Binding SelectedAsset}"
+                                          AutomationProperties.Name="Müşterinin kayıtlı cihazları"
+                                          Style="{StaticResource ModernComboBox}"
+                                          Height="40" Margin="0,0,0,12">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock>
+                                                <Run Text="{Binding Brand, Mode=OneWay}" FontWeight="SemiBold"/>
+                                                <Run Text=" "/>
+                                                <Run Text="{Binding Model, Mode=OneWay}"/>
+                                                <Run Text=" - SN:" Foreground="{DynamicResource ThemeForegroundMuted}"/>
+                                                <Run Text="{Binding SerialNumber, Mode=OneWay}" Foreground="{DynamicResource ThemeForegroundMuted}"/>
+                                            </TextBlock>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                                <Border CornerRadius="6" Padding="10,6" Margin="0,-6,0,10"
+                                        Background="{DynamicResource StatusInfoBg}"
+                                        BorderBrush="{DynamicResource StatusInfoFg}"
+                                        BorderThickness="1"
+                                        Visibility="{Binding HasWarrantyInfo, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding WarrantyStatusText}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource StatusInfoFg}"/>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Yeni Cihaz Bilgileri (Evrensel Dinamik Taksonomi) -->
+                            <StackPanel Visibility="{Binding IsNewAsset, Converter={StaticResource BoolToVis}}">
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource FieldLabel}" Text="Cihaz Kategorisi *" Margin="0"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding SelectedDynamicCategory.Name}" FontSize="11.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <!-- Kategori Arama Kutusu -->
+                                <TextBox Text="{Binding CategorySearchText, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="Cihaz kategorisi veya cihaz tipi ara"
+                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                         Style="{DynamicResource ModernTextBox}"
+                                         Height="32" FontSize="12" Margin="0,0,0,8"
+                                         ToolTip="Kategori veya cihaz tipi ara (örn: Kombi, TV, Kamera, Telefon)"/>
+
+                                <!-- Görsel Kategori Çip Izgarası + Yeni Kategori Çipi -->
+                                <WrapPanel Margin="0,0,0,8">
+                                    <ItemsControl ItemsSource="{Binding FilteredCategories}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Content="{Binding Name}"
+                                                        Command="{Binding DataContext.SelectDynamicCategoryCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="{DynamicResource SurfacePageBrush}"
+                                                        Foreground="{DynamicResource TextPrimaryBrush}"
+                                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        Padding="10,5" Margin="0,0,6,6" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand"
+                                                        AutomationProperties.Name="{Binding Name}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Button Content="+ Yeni Kategori"
+                                            Command="{Binding ToggleInlineAddCategoryCommand}"
+                                            Background="{DynamicResource AccentSubtleBgBrush}"
+                                            Foreground="{DynamicResource AccentPrimaryBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            Padding="10,5" Margin="0,0,6,6" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand"
+                                            AutomationProperties.Name="Hızlı yeni cihaz kategorisi ekle"/>
+                                </WrapPanel>
+
+                                <!-- Satır İçi Hızlı Kategori Ekleme (0 ShowDialog) -->
+                                <Grid Margin="0,0,0,10" Visibility="{Binding IsInlineAddCategoryOpen, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding InlineNewCategoryName, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="Yeni kategori adı"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12" Margin="0,0,6,0"
+                                             ToolTip="Yeni kategori adı yazın (örn. Kahve Makinesi)"/>
+                                    <Button Grid.Column="1" Content="Ekle" Command="{Binding InlineAddCategoryCommand}"
+                                            Style="{StaticResource FaultPrimaryActionButton}" Height="32" Padding="14,0" FontSize="12"
+                                            AutomationProperties.Name="Yeni kategoriyi kaydet ve seç"/>
+                                </Grid>
+
+                                <!-- Kademeli Alt Cihaz Tipi Çipleri + Yeni Cihaz Tipi -->
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Style="{StaticResource FieldLabel}" Text="Alt Cihaz Tipi *" Margin="0"/>
+                                    <TextBlock Grid.Column="1" Text="{Binding SelectedDeviceTypeName}" FontSize="11.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource AccentPrimaryBrush}" VerticalAlignment="Center"/>
+                                </Grid>
+
+                                <WrapPanel Margin="0,0,0,8">
+                                    <ItemsControl ItemsSource="{Binding FilteredDeviceTypes}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <WrapPanel/>
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Content="{Binding Name}"
+                                                        Command="{Binding DataContext.SelectDynamicDeviceTypeCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        Background="{DynamicResource BadgeInfoBgBrush}"
+                                                        Foreground="{DynamicResource BadgeInfoFgBrush}"
+                                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                        BorderThickness="1"
+                                                        Padding="9,4" Margin="0,0,6,6" FontSize="11" Cursor="Hand"
+                                                        AutomationProperties.Name="{Binding Name}"/>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+
+                                    <Button Content="+ Yeni Cihaz Tipi"
+                                            Command="{Binding ToggleInlineAddDeviceTypeCommand}"
+                                            Background="{DynamicResource AccentSubtleBgBrush}"
+                                            Foreground="{DynamicResource AccentPrimaryBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            Padding="9,4" Margin="0,0,6,6" FontSize="11" FontWeight="SemiBold" Cursor="Hand"
+                                            AutomationProperties.Name="Seçili kategoriye hızlı yeni cihaz tipi ekle"/>
+                                </WrapPanel>
+
+                                <!-- Satır İçi Hızlı Cihaz Tipi Ekleme (0 ShowDialog) -->
+                                <Grid Margin="0,0,0,10" Visibility="{Binding IsInlineAddDeviceTypeOpen, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding InlineNewDeviceTypeName, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="Yeni cihaz tipi adı"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12" Margin="0,0,6,0"
+                                             ToolTip="Yeni cihaz tipi adı yazın"/>
+                                    <Button Grid.Column="1" Content="Ekle" Command="{Binding InlineAddDeviceTypeCommand}"
+                                            Style="{StaticResource FaultPrimaryActionButton}" Height="32" Padding="14,0" FontSize="12"
+                                            AutomationProperties.Name="Yeni cihaz tipini kaydet ve seç"/>
+                                </Grid>
+
+                                <!-- Kategoriye Özel Akıllı Teknik Alanlar (Yalnız İlgili Kategori Alanları) -->
+                                <Border Margin="0,0,0,12" Padding="10,8" CornerRadius="6"
+                                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                        Visibility="{Binding HasDynamicSpecInputs, Converter={StaticResource BoolToVis}}">
+                                    <StackPanel>
+                                        <TextBlock Text="Kategoriye Özel Teknik Bilgiler" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,8"/>
+                                        <ItemsControl ItemsSource="{Binding DynamicSpecInputs}"
+                                                      ItemTemplateSelector="{StaticResource DynamicSpecSelector}"/>
+                                    </StackPanel>
+                                </Border>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Marka *"/>
+                                        <TextBox Text="{Binding NewAssetBrand, UpdateSourceTrigger=PropertyChanged}"
+                                                 AutomationProperties.Name="Cihaz markası"
+                                                 Style="{DynamicResource ModernTextBox}" Height="38"/>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource FieldLabel}" Text="Model *"/>
+                                        <TextBox Text="{Binding NewAssetModel, UpdateSourceTrigger=PropertyChanged}"
+                                                 AutomationProperties.Name="Cihaz modeli"
+                                                 Style="{DynamicResource ModernTextBox}" Height="38"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock Style="{StaticResource FieldLabel}" Text="Seri Numarası (Varsa)"/>
+                                <TextBox Text="{Binding NewAssetSerialNumber, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.Name="Cihaz seri numarası"
+                                         Style="{DynamicResource ModernTextBox}" Height="38" Margin="0,0,0,4"/>
+
+                                <!-- Seri No Geçmiş Uyarı Paneli -->
+                                <Border Background="{DynamicResource StatusWarningBg}"
+                                        BorderBrush="{DynamicResource StatusWarningFg}"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        Padding="10,6"
+                                        Margin="0,4,0,8"
+                                        Visibility="{Binding HasSerialHistoryWarning, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding SerialHistoryWarning}"
+                                               Foreground="{DynamicResource StatusWarningFg}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               TextWrapping="Wrap"/>
+                                </Border>
+                            </StackPanel>
+
+                            <!-- Teslim Alınan Aksesuarlar — Dinamik Kategori Çipleri + Varsayılan Yedek -->
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Teslim Alınan Aksesuarlar" Margin="0,8,0,6"/>
+                            <ItemsControl ItemsSource="{Binding AccessoryToggleChips}"
+                                          Visibility="{Binding HasAccessoryToggleChips, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <ToggleButton Content="{Binding Name}"
+                                                      IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                      AutomationProperties.Name="{Binding Name}"
+                                                      Style="{StaticResource AccessoryChip}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Çok Sektörlü Cihaz Teknik Profili -->
+                            <Expander Header="Cihaz Teknik Profili (Sektör Şablonu)"
+                                      IsExpanded="False"
+                                      Margin="0,10,0,0"
+                                      Foreground="{DynamicResource ThemeForeground}">
+                                <StackPanel Margin="0,8,0,0">
+                                    <TextBlock Style="{StaticResource FieldLabel}" Text="Sektör / Cihaz Grubu"/>
+                                    <ComboBox ItemsSource="{Binding SectorPresets}"
+                                              SelectedItem="{Binding SelectedSector, Mode=TwoWay}"
+                                              AutomationProperties.Name="Sektör şablonu"
+                                              Height="34" Margin="0,0,0,8" FontSize="12"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="8"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,0,6">
+                                            <TextBlock Text="{Binding ProfileField1Label}" FontSize="11.5" Foreground="{DynamicResource ThemeForegroundMuted}" Margin="0,0,0,2"/>
+                                            <TextBox Text="{Binding ProfileField1Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding ProfileField1Label}" Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="0" Grid.Column="2" Margin="0,0,0,6">
+                                            <TextBlock Text="{Binding ProfileField2Label}" FontSize="11.5" Foreground="{DynamicResource ThemeForegroundMuted}" Margin="0,0,0,2"/>
+                                            <TextBox Text="{Binding ProfileField2Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding ProfileField2Label}" Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Grid.Column="0">
+                                            <TextBlock Text="{Binding ProfileField3Label}" FontSize="11.5" Foreground="{DynamicResource ThemeForegroundMuted}" Margin="0,0,0,2"/>
+                                            <TextBox Text="{Binding ProfileField3Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding ProfileField3Label}" Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Row="1" Grid.Column="2">
+                                            <TextBlock Text="{Binding ProfileField4Label}" FontSize="11.5" Foreground="{DynamicResource ThemeForegroundMuted}" Margin="0,0,0,2"/>
+                                            <TextBox Text="{Binding ProfileField4Value, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding ProfileField4Label}" Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- ===== SAĞ PANEL: ARIZA DETAYLARI & MALİYET ===== -->
+                <StackPanel Grid.Column="2">
+                    <Border Style="{StaticResource SectionCard}">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="3. Arıza Beyanı &amp; Durum"/>
+
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Müşteri Şikayeti / Arıza Belirtisi *"/>
+
+                            <!-- 1-Dokunuş Kategoriye Özel Sık Arıza Çipleri -->
+                            <ItemsControl ItemsSource="{Binding SuggestedFaultChips}" Margin="0,0,0,8"
+                                          Visibility="{Binding HasSuggestedFaultChips, Converter={StaticResource BoolToVis}}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding}"
+                                                Command="{Binding DataContext.ApplySuggestedFaultCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Background="{DynamicResource AccentSubtleBgBrush}"
+                                                Foreground="{DynamicResource AccentPrimaryBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                                BorderThickness="1"
+                                                Padding="9,4" Margin="0,0,6,5" FontSize="11" Cursor="Hand"
+                                                AutomationProperties.Name="{Binding}"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBox Text="{Binding FaultSymptom, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Müşteri şikayeti ve arıza belirtisi"
+                                     Style="{DynamicResource ModernTextBox}"
+                                     Height="38" Margin="0,0,0,8"
+                                     ToolTip="Örn: Görüntü gelmiyor, Tetik almıyor"/>
+
+                            <!-- Hazır Şablonlar (Quick Symptoms — AncestorType=UserControl) -->
+                            <ItemsControl ItemsSource="{Binding QuickSymptoms}" Margin="0,0,0,12">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Content="{Binding}"
+                                                Command="{Binding DataContext.AddQuickSymptomCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                AutomationProperties.Name="{Binding}"
+                                                Style="{StaticResource ModernButton}"
+                                                Background="{DynamicResource ApplicationBackgroundBrush}"
+                                                Foreground="{DynamicResource ThemeForeground}"
+                                                BorderBrush="{DynamicResource ThemeBorder}"
+                                                BorderThickness="1"
+                                                Padding="10,4" Margin="0,0,6,6" FontSize="11.5" Cursor="Hand"/>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Fiziksel Durum Tespitleri"/>
+                            <TextBox Text="{Binding PhysicalCondition, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Fiziksel durum tespitleri"
+                                     Style="{DynamicResource ModernTextBox}"
+                                     Height="38" Margin="0,0,0,12"
+                                     ToolTip="Örn: Ekranda çizik var, Köşesi kırık"/>
+
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Teknisyen Ek Notları (Detaylı)"/>
+                            <TextBox Text="{Binding Description, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.Name="Teknisyen ek notları"
+                                     Style="{DynamicResource ModernTextBox}"
+                                     AcceptsReturn="True" TextWrapping="Wrap"
+                                     VerticalScrollBarVisibility="Auto"
+                                     Height="78" Margin="0,0,0,12"/>
+
+                            <!-- Klavye erişilebilir fotoğraf ekleme butonu -->
+                            <Button Command="{Binding AddPhotoCommand}"
+                                    AutomationProperties.Name="Cihaz fotoğrafı ekle"
+                                    ToolTip="Fotoğraf seçmek için tıklayın veya Enter'a basın"
+                                    Style="{StaticResource FaultSecondaryActionButton}"
+                                    HorizontalContentAlignment="Center"
+                                    Padding="14,12">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ui:SymbolIcon Symbol="CameraAdd24"
+                                                   FontSize="22"
+                                                   Foreground="{DynamicResource TextLinkBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   Margin="0,0,0,4"/>
+                                    <TextBlock Text="Cihazın Fotoğrafını Çek / Dosyadan Ekle"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextLinkBrush}"
+                                               FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Eklenen Fotoğraflar (AncestorType=UserControl, 24x24 silme butonu, Dismiss24 ikon) -->
+                            <ItemsControl ItemsSource="{Binding TempPhotoPaths}" Margin="0,12,0,0">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Width="80" Height="80" CornerRadius="6" Margin="0,0,8,8"
+                                                BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1"
+                                                ClipToBounds="True">
+                                            <Grid>
+                                                <Image Source="{Binding}" Stretch="UniformToFill"/>
+                                                <Button Command="{Binding DataContext.RemovePhotoCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="Fotoğrafı kaldır"
+                                                        Background="{DynamicResource StatusErrorBg}"
+                                                        Foreground="{DynamicResource StatusErrorFg}"
+                                                        Width="24" Height="24" Padding="0"
+                                                        HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                        Margin="4" BorderThickness="0" Cursor="Hand"
+                                                        ToolTip="Fotoğrafı Kaldır">
+                                                    <ui:SymbolIcon Symbol="Dismiss24" FontSize="12" Foreground="{DynamicResource StatusErrorFg}"/>
+                                                </Button>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- ===== ÖN MALİYET ===== -->
+                    <Border Style="{StaticResource SectionCard}" Margin="0">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource SectionHeader}" Text="4. Ön Maliyet (Opsiyonel)"/>
+                            <TextBlock Style="{StaticResource FieldLabel}" Text="Tahmini İşçilik Ücreti (₺)"/>
+                            <TextBox x:Name="LaborCostTextBox"
+                                     Text="{Binding LaborCostText, UpdateSourceTrigger=PropertyChanged}"
+                                     LostFocus="LaborCostTextBox_LostFocus"
+                                     Typography.NumeralAlignment="Tabular"
+                                     AutomationProperties.Name="Tahmini işçilik ücreti"
+                                     Style="{DynamicResource ModernTextBox}"
+                                     Height="38" Margin="0,0,0,12"/>
+
+                            <Border Background="{DynamicResource ApplicationBackgroundBrush}"
+                                    CornerRadius="6"
+                                    Padding="12"
+                                    BorderBrush="{DynamicResource ThemeBorder}"
+                                    BorderThickness="1">
+                                <Grid>
+                                    <TextBlock Text="Tahmini Ön Tutar (İşçilik):"
+                                               FontSize="13"
+                                               Foreground="{DynamicResource ThemeForegroundMuted}"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding TotalEstimate, StringFormat='{}{0:N2} ₺'}"
+                                               FontSize="17"
+                                               FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource ThemeForeground}"
+                                               HorizontalAlignment="Right"
+                                               VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- ========== FOOTER ========== -->
+        <Border Grid.Row="2"
+                Background="{DynamicResource ThemeSurface}"
+                BorderBrush="{DynamicResource ThemeBorder}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Yazdırma Seçenekleri (Sıfır Emoji — Doğrulanmış SymbolIcon) -->
+                <WrapPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <CheckBox IsChecked="{Binding AutoPrintReceipt}"
+                              AutomationProperties.Name="Kabul fişi yazdır (Termal)"
+                              Margin="0,2,16,2"
+                              Foreground="{DynamicResource ThemeForeground}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="Print24" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource ThemeForeground}"/>
+                            <TextBlock Text="Kabul Fişi Yazdır (Termal)" FontSize="12.5" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </CheckBox>
+                    <CheckBox IsChecked="{Binding AutoPrintPdf}"
+                              AutomationProperties.Name="PDF kabul formu aç"
+                              Margin="0,2,0,2"
+                              Foreground="{DynamicResource ThemeForeground}">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="DocumentPdf24" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{DynamicResource ThemeForeground}"/>
+                            <TextBlock Text="PDF Kabul Formu Aç" FontSize="12.5" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </CheckBox>
+                </WrapPanel>
+
+                <!-- Aksiyon Butonları -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="İptal Et (Esc)"
+                            Command="{Binding CancelCommand}"
+                            AutomationProperties.Name="İptal et ve kapat"
+                            Style="{StaticResource FaultSecondaryActionButton}"
+                            Height="40" Padding="18,0" FontSize="13.5" Margin="0,0,12,0"/>
+
+                    <Button Command="{Binding SaveFaultTicketCommand}"
+                            AutomationProperties.Name="Arıza kaydını oluştur"
+                            Style="{StaticResource FaultPrimaryActionButton}"
+                            Height="40" Padding="22,0" FontSize="14" FontWeight="SemiBold">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <ui:SymbolIcon Symbol="Save24" FontSize="15" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Text" Value="KAYDI OLUŞTUR (Ctrl+S)"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsSaving}" Value="True">
+                                                <Setter Property="Text" Value="Kaydediliyor..."/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ========== INLINE SLIDE-OVER DRAWER: KATEGORİ & SEKTÖR YÖNETİCİSİ (0 ShowDialog, Esc kapatır) ========== -->
+        <Grid Grid.Row="0" Grid.RowSpan="3"
+              Visibility="{Binding IsTaxonomyDrawerOpen, Converter={StaticResource BoolToVis}}"
+              Panel.ZIndex="100">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="520" MaxWidth="560"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Arka Plan Karartma / Kapatma Alanı -->
+            <Button Grid.Column="0" Command="{Binding CloseTaxonomyDrawerCommand}"
+                    Background="{DynamicResource ThemeForeground}" Opacity="0.35" BorderThickness="0"
+                    AutomationProperties.Name="Kategori yöneticisini kapat"/>
+
+            <!-- Tam Yükseklik Sağ Çekmece -->
+            <Border Grid.Column="1"
+                    Background="{DynamicResource ThemeSurface}"
+                    BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1,0,0,0"
+                    Padding="16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Çekmece Başlığı -->
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="KATEGORİ &amp; SEKTÖR YÖNETİCİSİ" FontSize="15" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <TextBlock Text="Sektör paketlerini tek tıkla aç/kapat veya yeni cihaz kategorisi ekle (Esc: kapat)"
+                                       FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Content="Kapat" Command="{Binding CloseTaxonomyDrawerCommand}"
+                                Style="{StaticResource FaultSecondaryActionButton}" Height="32" Padding="12,0" FontSize="12"
+                                AutomationProperties.Name="Kategori yöneticisi çekmecesini kapat"/>
+                    </Grid>
+
+                    <!-- Çekmece İçeriği (1366x768 @ 125% DPI Kaydırılabilir) -->
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <StackPanel>
+                            <!-- 1-Dokunuş Sektör Paketleri -->
+                            <TextBlock Text="SEKTÖR PAKETLERİ (TEK TIKLA AÇ / GİZLE)" FontSize="11" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                            <ItemsControl ItemsSource="{Binding SectorPackToggles}" Margin="0,0,0,12">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <WrapPanel/>
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Button Command="{Binding DataContext.ToggleSectorPackCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                                Padding="9,5" Margin="0,0,6,6" Cursor="Hand"
+                                                AutomationProperties.Name="{Binding DisplayName}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text=" (" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                <TextBlock Text="{Binding CategoryCount}" FontSize="11" Typography.NumeralAlignment="Tabular"
+                                                           Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                                                <TextBlock Text=")" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            </StackPanel>
+                                        </Button>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <!-- Mevcut Kategoriler Listesi -->
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="KATEGORİLER" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                <Button Grid.Column="1" Content="+ Yeni Kategori" Command="{Binding StartNewAdminCategoryCommand}"
+                                        Style="{StaticResource FaultSecondaryActionButton}" Height="28" Padding="10,0" FontSize="11"
+                                        AutomationProperties.Name="Yeni kategori formu başlat"/>
+                            </Grid>
+
+                            <ListBox ItemsSource="{Binding AdminCategories}"
+                                     SelectedItem="{Binding SelectedAdminCategory, Mode=TwoWay}"
+                                     MaxHeight="155" Margin="0,0,0,12"
+                                     Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                     BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     AutomationProperties.Name="Tüm tamir kategorileri listesi">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="2">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0">
+                                                <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                <TextBlock Text="{Binding SectorPack}" FontSize="10.5"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            </StackPanel>
+                                            <Button Grid.Column="1" Content="Aktif/Gizle"
+                                                    Command="{Binding DataContext.ToggleAdminCategoryActiveCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}"
+                                                    Background="{DynamicResource SurfacePageBrush}"
+                                                    Foreground="{DynamicResource TextPrimaryBrush}"
+                                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                                    Padding="8,3" FontSize="10.5" Cursor="Hand"
+                                                    AutomationProperties.Name="Kategori görünürlüğünü değiştir"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+
+                            <!-- Kategori Düzenleyici -->
+                            <Border Padding="10" CornerRadius="8"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock Text="KATEGORİ AYARLARI" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,8"/>
+
+                                    <TextBlock Text="Kategori Adı *" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                    <TextBox Text="{Binding AdminCategoryName, UpdateSourceTrigger=PropertyChanged}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12" Margin="0,0,0,8"
+                                             AutomationProperties.Name="Düzenlenen kategori adı"/>
+
+                                    <TextBlock Text="Sektör Paketi" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                    <ComboBox ItemsSource="{Binding AvailableSectorPackKeys}"
+                                              SelectedItem="{Binding AdminSectorPack, Mode=TwoWay}"
+                                              Style="{StaticResource ModernComboBox}" Height="32" Margin="0,0,0,8"
+                                              AutomationProperties.Name="Kategori sektör paketi"/>
+
+                                    <TextBlock Text="Özel Teknik Alanlar (virgülle ayırın)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                    <TextBox Text="{Binding AdminCustomFieldsCsv, UpdateSourceTrigger=PropertyChanged}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12" Margin="0,0,0,8"
+                                             AutomationProperties.Name="Kategori özel alanları"/>
+
+                                    <TextBlock Text="Sık Arıza Çipleri (virgülle ayırın)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                    <TextBox Text="{Binding AdminCommonFaultsCsv, UpdateSourceTrigger=PropertyChanged}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12" Margin="0,0,0,8"
+                                             AutomationProperties.Name="Kategori sık arıza çipleri"/>
+
+                                    <TextBlock Text="Varsayılan Aksesuarlar (virgülle ayırın)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,3"/>
+                                    <TextBox Text="{Binding AdminAccessoriesCsv, UpdateSourceTrigger=PropertyChanged}"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12" Margin="0,0,0,10"
+                                             AutomationProperties.Name="Kategori varsayılan aksesuarları"/>
+
+                                    <Button Content="Kategoriyi Kaydet" Command="{Binding SaveAdminCategoryCommand}"
+                                            Style="{StaticResource FaultPrimaryActionButton}" Height="34" FontSize="12" FontWeight="SemiBold"
+                                            AutomationProperties.Name="Kategori değişikliklerini kaydet"/>
+
+                                    <!-- Seçili Kategoriye Alt Cihaz Tipi Ekle -->
+                                    <TextBlock Text="Seçili Kategoriye Alt Cihaz Tipi Ekle" FontSize="11.5"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,12,0,4"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0" Text="{Binding AdminNewDeviceTypeName, UpdateSourceTrigger=PropertyChanged}"
+                                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                                 Style="{DynamicResource ModernTextBox}" Height="32" FontSize="12" Margin="0,0,6,0"
+                                                 AutomationProperties.Name="Yeni alt cihaz tipi adı"/>
+                                        <Button Grid.Column="1" Content="Alt Tip Ekle" Command="{Binding AddAdminDeviceTypeCommand}"
+                                                Style="{StaticResource FaultSecondaryActionButton}" Height="32" Padding="12,0" FontSize="11.5"
+                                                AutomationProperties.Name="Alt cihaz tipini ekle"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</UserControl>

@@ -4,6 +4,9 @@ using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using Serilog;
 using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.Infrastructure.Services;
+using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Services;
 using KamatekCrm.API.Services;
 using KamatekCrm.API.Middleware;
 using KamatekCrm.API.Hubs;
@@ -39,6 +42,14 @@ try
         });
     });
 
+    builder.Services.AddDbContextFactory<AppDbContext>(options =>
+    {
+        options.UseNpgsql(connectionString, npgsqlOptions =>
+        {
+            npgsqlOptions.MigrationsAssembly(typeof(AppDbContext).Assembly.FullName);
+        });
+    }, ServiceLifetime.Scoped);
+
     // MediatR - CQRS için
     builder.Services.AddMediatR(cfg => 
         cfg.RegisterServicesFromAssembly(typeof(Program).Assembly));
@@ -71,6 +82,57 @@ try
                 ValidIssuer = jwtIssuer,
                 ValidAudience = jwtAudience,
                 IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+            };
+            options.Events = new JwtBearerEvents
+            {
+                OnTokenValidated = async context =>
+                {
+                    var principal = context.Principal;
+                    var rawUserId = principal?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+                                    ?? principal?.FindFirst("sub")?.Value;
+                    var tokenStamp = principal?.FindFirst("sstamp")?.Value;
+                    var rawSessionId = principal?.FindFirst("sid")?.Value;
+
+                    if (!int.TryParse(rawUserId, out var userId) || userId <= 0)
+                    {
+                        context.Fail("Oturum geçersiz.");
+                        return;
+                    }
+
+                    var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                    var user = await db.Users.AsNoTracking()
+                        .Where(u => u.Id == userId && !u.IsDeleted)
+                        .Select(u => new { u.IsActive, u.SecurityStamp })
+                        .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                    if (user is null || !user.IsActive)
+                    {
+                        context.Fail("Hesap pasif veya bulunamadı.");
+                        return;
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(tokenStamp) &&
+                        !string.IsNullOrWhiteSpace(user.SecurityStamp) &&
+                        !string.Equals(tokenStamp, user.SecurityStamp, StringComparison.Ordinal))
+                    {
+                        context.Fail("Oturum damgası geçersiz veya sonlandırıldı.");
+                        return;
+                    }
+
+                    if (long.TryParse(rawSessionId, out var sessionId) && sessionId > 0)
+                    {
+                        var revoked = await db.UserSessions.AsNoTracking()
+                            .Where(s => s.Id == sessionId && s.UserId == userId)
+                            .Select(s => s.RevokedAtUtc != null)
+                            .FirstOrDefaultAsync(context.HttpContext.RequestAborted);
+
+                        if (revoked)
+                        {
+                            context.Fail("Oturum yönetici veya kullanıcı tarafından sonlandırıldı.");
+                            return;
+                        }
+                    }
+                }
             };
         });
 
@@ -106,6 +168,19 @@ try
     builder.Services.AddRateLimiting();
 
     // Services
+    builder.Services.AddHttpContextAccessor();
+    builder.Services.AddScoped<ICurrentUserContext, ApiCurrentUserContext>();
+    builder.Services.AddScoped<IApplicationAuthorizationService, ApplicationAuthorizationService>();
+    builder.Services.AddScoped<IRetailTransactionService, RetailTransactionService>();
+    builder.Services.AddScoped<IPosReadService, PosReadService>();
+    builder.Services.AddScoped<IFinanceReadService, FinanceReadService>();
+    builder.Services.AddScoped<IFinanceCommandService, FinanceCommandService>();
+    builder.Services.AddScoped<IUserManagementReadService, UserManagementReadService>();
+    builder.Services.AddScoped<IUserManagementCommandService, UserManagementCommandService>();
+    builder.Services.AddScoped<ICustomerInteractionReadService, CustomerInteractionReadService>();
+    builder.Services.AddScoped<ICustomerInteractionCommandService, CustomerInteractionCommandService>();
+    builder.Services.AddScoped<IInteractionSlaMonitorService, InteractionSlaMonitorService>();
+    builder.Services.AddSingleton<IInteractionDraftStore, LocalFileInteractionDraftStore>();
     builder.Services.AddScoped<IPhotoStorageService, PhotoStorageService>();
     builder.Services.AddScoped<ISalesDomainService, SalesDomainService>();
 
@@ -129,6 +204,8 @@ try
     {
         builder.Services.AddHostedService<NetworkDiscoveryService>();
     }
+
+    builder.Services.AddHostedService<InteractionSlaMonitorHostedService>();
 
     // Swagger/OpenAPI
     builder.Services.AddEndpointsApiExplorer();

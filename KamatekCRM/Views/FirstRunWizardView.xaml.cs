@@ -9,6 +9,23 @@ namespace KamatekCrm.Views
         public FirstRunWizardView()
         {
             InitializeComponent();
+            Loaded += FirstRunWizardView_Loaded;
+        }
+
+        private async void FirstRunWizardView_Loaded(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is FirstRunWizardViewModel vm && vm.IsStep1)
+            {
+                await vm.DetectSystemPostgresAsync();
+            }
+        }
+
+        private void PostgresSuperPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is FirstRunWizardViewModel vm && sender is PasswordBox pb)
+            {
+                vm.PostgresSuperPassword = pb.Password;
+            }
         }
 
         private void AdminPasswordBox_PasswordChanged(object sender, RoutedEventArgs e)

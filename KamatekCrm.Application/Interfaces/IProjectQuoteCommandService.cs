@@ -27,4 +27,21 @@ public interface IProjectQuoteCommandService
 
     Task<Result<ExpireProjectQuotesResult>> ExpireOverdueAsync(
         CancellationToken cancellationToken = default);
+
+    Task<Result<QuotePackageTemplateDto>> SavePackageTemplateAsync(
+        SaveQuotePackageTemplateRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> SoftDeletePackageTemplateAsync(
+        int templateId,
+        string actor,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ApprovedQuoteConversionPreviewDto>> PreviewApprovedConversionAsync(
+        int projectId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<ApprovedQuoteConversionResult>> ExecuteApprovedConversionAsync(
+        ApprovedQuoteConversionRequest request,
+        CancellationToken cancellationToken = default);
 }

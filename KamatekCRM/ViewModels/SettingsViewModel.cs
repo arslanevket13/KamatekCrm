@@ -159,6 +159,7 @@ namespace KamatekCrm.ViewModels
                 LoadCompanySettings();
                 LoadInstalledPrinters();
                 LoadLastBackupInfo();
+                LoadDatabaseStatusInfo();
                 LoadUpdateSettings();
                 _hasUnsavedChanges = false;
             }
@@ -187,6 +188,8 @@ namespace KamatekCrm.ViewModels
                   TakeBackupCommand.NotifyCanExecuteChanged();
                   VerifyBackupFileCommand.NotifyCanExecuteChanged();
                   RestoreBackupCommand.NotifyCanExecuteChanged();
+                  RefreshDatabaseStatusCommand.NotifyCanExecuteChanged();
+                  ReconfigureDatabaseServerCommand.NotifyCanExecuteChanged();
               }
           }
 
@@ -195,6 +198,27 @@ namespace KamatekCrm.ViewModels
         {
             get => _lastBackupText;
             set => SetProperty(ref _lastBackupText, value);
+        }
+
+        private string _databaseModeStatusText = "Belirleniyor...";
+        public string DatabaseModeStatusText
+        {
+            get => _databaseModeStatusText;
+            set => SetProperty(ref _databaseModeStatusText, value);
+        }
+
+        private string _pgDumpStatusText = "Kontrol ediliyor...";
+        public string PgDumpStatusText
+        {
+            get => _pgDumpStatusText;
+            set => SetProperty(ref _pgDumpStatusText, value);
+        }
+
+        private string _databaseServiceStatusText = string.Empty;
+        public string DatabaseServiceStatusText
+        {
+            get => _databaseServiceStatusText;
+            set => SetProperty(ref _databaseServiceStatusText, value);
         }
 
         public System.Collections.ObjectModel.ObservableCollection<LegacyLedgerIssueDto> LegacyLedgerIssues { get; } = new();
@@ -549,6 +573,99 @@ namespace KamatekCrm.ViewModels
         #endregion
 
         #region Methods
+
+        private void LoadDatabaseStatusInfo()
+        {
+            try
+            {
+                var mode = AppSettings.DatabaseMode;
+                var connString = AppSettings.PostgreSqlConnectionString;
+                string host = "127.0.0.1";
+                int port = AppSettings.SystemPostgresPort > 0 ? AppSettings.SystemPostgresPort : 5432;
+
+                if (!string.IsNullOrWhiteSpace(connString))
+                {
+                    try
+                    {
+                        var csb = new Npgsql.NpgsqlConnectionStringBuilder(connString);
+                        if (!string.IsNullOrWhiteSpace(csb.Host)) host = csb.Host;
+                        if (csb.Port > 0) port = csb.Port;
+                    }
+                    catch (Exception csEx)
+                    {
+                        Serilog.Log.Debug(csEx, "Bağlantı dizesi özeti ayrıştırılamadı.");
+                    }
+                }
+
+                switch (mode)
+                {
+                    case AppSettings.DatabaseRuntimeMode.SystemPostgres:
+                        var ver = string.IsNullOrWhiteSpace(AppSettings.SystemPostgresVersion)
+                            ? string.Empty
+                            : $" v{AppSettings.SystemPostgresVersion}";
+                        DatabaseModeStatusText = $"Sistem PostgreSQL{ver} · Port {port}";
+                        DatabaseServiceStatusText = string.IsNullOrWhiteSpace(AppSettings.SystemPostgresServiceName)
+                            ? $"Sunucu: {host}:{port}"
+                            : $"Windows Servisi: {AppSettings.SystemPostgresServiceName}";
+                        break;
+
+                    case AppSettings.DatabaseRuntimeMode.Client:
+                        DatabaseModeStatusText = $"İstemci (LAN) · {host}:{port}";
+                        DatabaseServiceStatusText = "Ağdaki ana bilgisayara bağlı";
+                        break;
+
+                    default:
+                        DatabaseModeStatusText = "Yapılandırılmadı";
+                        DatabaseServiceStatusText = "İlk kurulum sihirbazı ile yapılandırın";
+                        break;
+                }
+
+                var (pgDumpPath, pgDumpMajor) = BackupService.TryResolvePgDumpInfo();
+                if (!string.IsNullOrWhiteSpace(pgDumpPath))
+                {
+                    var majorLabel = pgDumpMajor > 0 ? $"v{pgDumpMajor}" : "sürüm bilinmiyor";
+                    PgDumpStatusText = $"pg_dump {majorLabel} · {pgDumpPath}";
+                }
+                else
+                {
+                    PgDumpStatusText = "pg_dump bulunamadı — PostgreSQL istemci araçlarını kontrol edin";
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Veritabanı durum bilgisi okunamadı.");
+                DatabaseModeStatusText = "Bilgi alınamadı";
+                PgDumpStatusText = "Kontrol edilemedi";
+            }
+        }
+
+        [RelayCommand(CanExecute = nameof(IsNotBusy))]
+        private void RefreshDatabaseStatus()
+        {
+            LoadDatabaseStatusInfo();
+            _toastService?.ShowInfo("Veritabanı sunucu durumu yenilendi.");
+        }
+
+        [RelayCommand(CanExecute = nameof(IsNotBusy))]
+        private async Task ReconfigureDatabaseServer()
+        {
+            if (!EnsureSettingsAuthorized()) return;
+
+            var confirmed = _dialogService is null || await _dialogService.ShowConfirmationAsync(
+                "Veritabanı kurulum sihirbazı açılacak. Mevcut verileriniz silinmez; yeni veya yükseltilmiş bir PostgreSQL sunucusuna (ör. sürüm yükseltmesi sonrası) ya da ağdaki ana bilgisayara güvenle geçiş yapabilirsiniz.\n\nDevam etmek istiyor musunuz?",
+                "Veritabanı Sunucusunu Yeniden Yapılandır");
+
+            if (!confirmed) return;
+
+            var navService = _serviceProvider?.GetService(typeof(NavigationService)) as NavigationService;
+            if (navService is null)
+            {
+                _toastService?.ShowError("Navigasyon servisine ulaşılamadı.");
+                return;
+            }
+
+            navService.NavigateToFirstRunWizard(startStep: 1);
+        }
 
         private void LoadLastBackupInfo()
         {

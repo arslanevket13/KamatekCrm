@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using KamatekCrm.Shared.Enums;
 
@@ -61,5 +62,32 @@ namespace KamatekCrm.Shared.Models
         public virtual PosTransaction PosTransaction { get; set; } = null!;
         [ForeignKey(nameof(ProductId))]
         public virtual Product Product { get; set; } = null!;
+    }
+
+    // @anchor: pos-parked-cart-entity
+    public class ParkedPosCart
+    {
+        public int Id { get; set; }
+        public int WarehouseId { get; set; }
+        public int? CustomerId { get; set; }
+
+        [Required]
+        [MaxLength(160)]
+        public string Label { get; set; } = string.Empty;
+
+        [Required]
+        [MaxLength(128)]
+        public string CashierName { get; set; } = "Kasiyer";
+
+        public decimal GlobalDiscountPercent { get; set; }
+        public string ItemsJson { get; set; } = "[]";
+        public DateTime ParkedAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime? ExpiresAtUtc { get; set; }
+
+        [ForeignKey(nameof(WarehouseId))]
+        public virtual Warehouse? Warehouse { get; set; }
+
+        [ForeignKey(nameof(CustomerId))]
+        public virtual Customer? Customer { get; set; }
     }
 }

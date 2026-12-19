@@ -26,12 +26,21 @@ namespace KamatekCrm.Shared.Models
         [ForeignKey(nameof(CategoryId))]
         public virtual Category? Category { get; set; }
         public int TotalStockQuantity { get; set; }
+        [NotMapped]
+        public int ReservedStockQuantity { get; set; }
+        [NotMapped]
+        public int AvailableStockQuantity => Math.Max(0, TotalStockQuantity - ReservedStockQuantity);
         public int MinStockLevel { get; set; }
+        public int LeadTimeDays { get; set; } = 3;
         public KamatekCrm.Shared.Models.Specs.ProductSpecBase Specifications { get; set; } = new KamatekCrm.Shared.Models.Specs.GeneralSpecs();
         /// <summary>
         /// Relative path to compressed product image (e.g., "uploads/products/xxx.webp")
         /// </summary>
         public string? ImagePath { get; set; }
+        /// <summary>
+        /// Optional product-specific logo path (falls back to Brand.LogoPath when null/empty).
+        /// </summary>
+        public string? LogoPath { get; set; }
         public decimal AverageCost { get; set; }
         [ForeignKey(nameof(BrandId))]
         public virtual Brand? Brand { get; set; } = new Brand();
@@ -44,6 +53,11 @@ namespace KamatekCrm.Shared.Models
         public int Id { get; set; }
         public string BrandName { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
+        public string? LogoPath { get; set; }
+        public string? LogoSha256 { get; set; }
+        public string? Website { get; set; }
+        public bool IsActive { get; set; } = true;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     }
 
     public class Category
@@ -96,6 +110,7 @@ namespace KamatekCrm.Shared.Models
         public int? SalesOrderId { get; set; }
         public int? SalesReturnId { get; set; }
         public int? PurchaseReturnId { get; set; }
+        public string? SerialNumber { get; set; }
         [ForeignKey(nameof(SourceWarehouseId))]
         public virtual Warehouse? SourceWarehouse { get; set; }
         [ForeignKey(nameof(TargetWarehouseId))]
@@ -126,6 +141,10 @@ namespace KamatekCrm.Shared.Models
         public DateTime? ExpiryDate { get; set; }
         public DateTime? ManufactureDate { get; set; }
         public string? Location { get; set; }
+        public int? CurrentWarehouseId { get; set; }
+        public int? PurchaseOrderId { get; set; }
+        public int? ServiceJobId { get; set; }
+        public DateTime? WarrantyEndDateUtc { get; set; }
     }
 
     public class InventoryImage

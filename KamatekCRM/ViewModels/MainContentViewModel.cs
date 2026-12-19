@@ -180,6 +180,7 @@ namespace KamatekCrm.ViewModels
                 {
                     OnPropertyChanged(nameof(CurrentViewName));
                     OnPropertyChanged(nameof(CurrentViewTitle));
+                    KamatekCrm.Shared.Diagnostics.LiveDiagnosticsHub.Instance.SetActiveScreen(CurrentViewName, CurrentViewTitle);
                 }
             }
         }
@@ -836,10 +837,16 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void OpenFaultTicket()
         {
-            // Yeni Cihaz Kabul Ekranı (Repair Module) — DI ile ViewModel çözümlenir
+            // Yeni Cihaz Kabul Ekranı (Repair Module) — canlı çalışma sekmesi olarak açılır (0 modal kilidi)
+            var launcher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
+            if (launcher is not null)
+            {
+                launcher.OpenFaultTicketTab();
+                return;
+            }
+
             var faultVm = _serviceProvider.GetRequiredService<FaultTicketViewModel>();
-            var window = new Views.FaultTicketWindow(faultVm);
-            window.ShowDialog();
+            SetCurrentViewWithHistory(faultVm);
         }
 
         [RelayCommand]

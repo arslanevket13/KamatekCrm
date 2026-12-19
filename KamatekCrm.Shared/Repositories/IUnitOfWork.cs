@@ -28,5 +28,17 @@ namespace KamatekCrm.Shared.Repositories
         TResult ExecuteInTransaction<TResult>(Func<TResult> action);
         Task ExecuteInTransactionAsync(Func<Task> action, CancellationToken cancellationToken = default);
         Task<TResult> ExecuteInTransactionAsync<TResult>(Func<Task<TResult>> action, CancellationToken cancellationToken = default);
+
+        void SetOriginalConcurrencyToken<TEntity>(TEntity entity, uint originalRowVersion) where TEntity : class;
+        uint GetCurrentConcurrencyToken<TEntity>(TEntity entity) where TEntity : class;
+        Task<(bool Saved, bool ConcurrencyConflict)> TrySaveChangesAsync(CancellationToken cancellationToken = default);
+        Task<uint> GetCustomerRowVersionAsync(int customerId, CancellationToken cancellationToken = default);
+        Task<(int Id, string CustomerCode, string FullName, string PhoneNumber, string MatchReason)?> FindDuplicateCustomerAsync(
+            int? excludeCustomerId,
+            string? normalizedPhone,
+            string? tcKimlikNo,
+            string? taxNumber,
+            string? email,
+            CancellationToken cancellationToken = default);
     }
 }

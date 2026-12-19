@@ -567,6 +567,11 @@ public sealed class ProjectQuoteServiceTests
             isAuthorized
                 ? KamatekCrm.ApplicationCore.Common.Result.Success()
                 : KamatekCrm.ApplicationCore.Common.Result.Failure("Yetkisiz işlem.");
+        public decimal? GetMaxDiscountPercent() => isAuthorized ? 100m : 0m;
+        public bool CanApplyDiscount(decimal percent) => isAuthorized || percent <= 0m;
+        public bool CanSellBelowCost() => isAuthorized;
+        public bool CanAccessWarehouse(int warehouseId) => isAuthorized;
+        public System.Collections.Generic.IReadOnlyCollection<int>? GetAllowedWarehouseIds() => null;
     }
 
     private sealed class TestCurrentUserContext : ICurrentUserContext

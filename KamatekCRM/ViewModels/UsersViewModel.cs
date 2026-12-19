@@ -70,7 +70,10 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _searchText, value))
                 {
-                    FilterUsers();
+                    if (_userReadService is not null)
+                        TriggerDebouncedDirectorySearch();
+                    else
+                        FilterUsers();
                 }
             }
         }
@@ -106,7 +109,10 @@ namespace KamatekCrm.ViewModels
             IToastService toastService,
             ILoadingService loadingService,
             IServiceProvider? serviceProvider = null,
-            KamatekCrm.Shared.Services.IDialogService? dialogService = null)
+            KamatekCrm.Shared.Services.IDialogService? dialogService = null,
+            IUserManagementReadService? userReadService = null,
+            IUserManagementCommandService? userCommandService = null,
+            IIamAuditPdfService? iamAuditPdfService = null)
         {
             _authService = authService;
             _userAppService = userAppService;
@@ -114,9 +120,14 @@ namespace KamatekCrm.ViewModels
             _loadingService = loadingService;
             _serviceProvider = serviceProvider;
             _dialogService = dialogService;
+            _userReadService = userReadService;
+            _userCommandService = userCommandService;
+            _iamAuditPdfService = iamAuditPdfService;
 
-            // Execute initial load
-            LoadUsersAsync().SafeFireAndForget("UsersViewModel.LoadUsersAsync");
+            if (_userReadService is not null)
+                InitializeIam360();
+            else
+                LoadUsersAsync().SafeFireAndForget("UsersViewModel.LoadUsersAsync");
         }
 
         /// <summary>
@@ -167,20 +178,57 @@ namespace KamatekCrm.ViewModels
             }
         }
 
+        private int? _totalUsersCountOverride;
+        private int? _activeTechniciansCountOverride;
+        private int? _adminCountOverride;
+
         /// <summary>
         /// Toplam Kullanıcı Sayısı
         /// </summary>
-        public int TotalUsersCount => Users.Count;
+        public int TotalUsersCount
+        {
+            get => _totalUsersCountOverride ?? Users.Count;
+            private set
+            {
+                if (_totalUsersCountOverride != value)
+                {
+                    _totalUsersCountOverride = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         /// <summary>
         /// Aktif Teknisyen Sayısı
         /// </summary>
-        public int ActiveTechniciansCount => Users.Count(u => u.Role == "Technician" && u.IsActive);
+        public int ActiveTechniciansCount
+        {
+            get => _activeTechniciansCountOverride ?? Users.Count(u => u.Role == "Technician" && u.IsActive);
+            private set
+            {
+                if (_activeTechniciansCountOverride != value)
+                {
+                    _activeTechniciansCountOverride = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         /// <summary>
         /// Yönetici Sayısı
         /// </summary>
-        public int AdminCount => Users.Count(u => u.Role == "Admin");
+        public int AdminCount
+        {
+            get => _adminCountOverride ?? Users.Count(u => u.Role == "Admin");
+            private set
+            {
+                if (_adminCountOverride != value)
+                {
+                    _adminCountOverride = value;
+                    OnPropertyChanged();
+                }
+            }
+        }
 
         /// <summary>
         /// Kullanıcıları filtrele
@@ -231,66 +279,31 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private async Task Refresh()
         {
-            await LoadUsersAsync();
+            if (_userReadService is not null)
+                await LoadDirectoryUsersAsync(System.Threading.CancellationToken.None);
+            else
+                await LoadUsersAsync();
         }
 
         [RelayCommand]
         private void AddUser()
         {
-            if (!IsAdmin)
-            {
-                _toastService.ShowError("Yetkisiz işlem", "Kullanıcı oluşturmak için yönetici yetkisi gerekir.");
-                return;
-            }
-            OpenAddUserWindow();
-        }
-
-        private void OpenAddUserWindow()
-        {
-            if (_serviceProvider != null)
-            {
-                var vm = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<AddUserViewModel>(_serviceProvider);
-                var view = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<AddUserView>(_serviceProvider);
-                view.DataContext = vm;
-                view.ShowDialog();
-            }
-            else
-            {
-                var view = new AddUserView();
-                view.ShowDialog();
-            }
-            LoadUsersAsync().SafeFireAndForget("UsersViewModel.LoadUsersAsync");
+            OpenCreateUserDrawer();
         }
 
         [RelayCommand(CanExecute = nameof(CanManageSelectedUser))]
         private void EditUser(User? user = null)
         {
-            var target = user ?? SelectedUser;
-            if (target != null)
-            {
-                OpenEditUserWindow(target);
-            }
-        }
-
-        private void OpenEditUserWindow(User user)
-        {
-            var view = new EditUserView(user, _userAppService, _toastService, _loadingService, _authService);
-            view.Owner = Application.Current.MainWindow;
-            view.ShowDialog();
-            LoadUsersAsync().SafeFireAndForget("UsersViewModel.LoadUsersAsync");
+            var targetId = user?.Id ?? SelectedUser?.Id ?? SelectedDirectoryUser?.Id;
+            var dirItem = targetId.HasValue ? DirectoryUsers.FirstOrDefault(u => u.Id == targetId.Value) : SelectedDirectoryUser;
+            if (dirItem != null)
+                OpenEditProfileDrawerAsync(dirItem).SafeFireAndForget("UsersViewModel.EditUser");
         }
 
         [RelayCommand(CanExecute = nameof(CanManageSelectedUser))]
         private void SetPassword()
         {
-            OpenSetPasswordWindow();
-        }
-
-        private void OpenSetPasswordWindow()
-        {
-            if (SelectedUser == null) return;
-            var passwordView = new PasswordResetView(SelectedUser);
-            passwordView.ShowDialog();
+            OpenResetPasswordDrawer(SelectedDirectoryUser);
         }
 
         private bool CanDeleteUser()
@@ -300,117 +313,22 @@ namespace KamatekCrm.ViewModels
             return true;
         }
 
-        private bool CanManageSelectedUser() => IsAdmin && SelectedUser != null;
+        private bool CanManageSelectedUser() => IsAdmin && (SelectedUser != null || SelectedDirectoryUser != null);
 
         [RelayCommand(CanExecute = nameof(CanDeleteUser))]
-        private async Task DeleteUserAsync()
+        private Task DeleteUserAsync()
         {
-            if (SelectedUser == null) return;
-
-            bool confirmed = _dialogService != null && await _dialogService.ShowConfirmationAsync(
-                $"{SelectedUser.AdSoyad} kullanıcısını sistemden kaldırmak istediğinize emin misiniz?",
-                "Kullanıcı Sil");
-
-            if (confirmed)
-            {
-                _loadingService.Show();
-                try
-                {
-                    var res = await _userAppService.DeactivateAsync(SelectedUser.Id);
-                    if (res.IsSuccess)
-                    {
-                        _toastService.ShowSuccess("Silindi", $"{SelectedUser.Username} kullanıcısı pasife alındı.");
-                        await LoadUsersAsync();
-                        SelectedUser = null;
-                    }
-                    else
-                    {
-                        _toastService.ShowError("Hata", res.Error ?? "Kullanıcı pasife alınamadı.");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _toastService.ShowError("Hata oluştu", ex.Message ?? "Hata");
-                }
-                finally
-                {
-                    _loadingService.Hide();
-                }
-            }
+            var dirItem = SelectedDirectoryUser ?? (SelectedUser != null ? DirectoryUsers.FirstOrDefault(u => u.Id == SelectedUser.Id) : null);
+            if (dirItem != null)
+                OpenConfirmDeactivateDrawer(dirItem);
+            return Task.CompletedTask;
         }
 
         [RelayCommand(CanExecute = nameof(CanManageSelectedUser))]
-        private async Task ResetPasswordAsync()
+        private Task ResetPasswordAsync()
         {
-            await ResetPasswordToTemporaryAsync();
-        }
-
-        private async Task ResetPasswordToTemporaryAsync()
-        {
-            if (SelectedUser == null) return;
-
-            var temporaryPassword = PasswordPolicy.GenerateTemporaryPassword();
-
-            bool confirmed = _dialogService != null && await _dialogService.ShowConfirmationAsync(
-                $"{SelectedUser.AdSoyad} kullanıcısı için güçlü bir geçici parola üretmek istiyor musunuz?",
-                "Şifre Sıfırla");
-
-            if (confirmed)
-            {
-                _loadingService.Show();
-                try
-                {
-                    var freshUserResult = await _userAppService.GetByIdAsync(SelectedUser.Id);
-                    var source = freshUserResult.IsSuccess && freshUserResult.Value != null
-                        ? freshUserResult.Value
-                        : null;
-
-                    var updateDto = new KamatekCrm.ApplicationCore.DTOs.Users.UserCreateUpdateDto
-                    {
-                        Id = SelectedUser.Id,
-                        Username = source?.Username ?? SelectedUser.Username,
-                        Ad = source?.Ad ?? SelectedUser.Ad,
-                        Soyad = source?.Soyad ?? SelectedUser.Soyad,
-                        Phone = source?.Phone ?? SelectedUser.Phone,
-                        Role = source?.Role ?? SelectedUser.Role,
-                        Password = temporaryPassword,
-                        IsActive = source?.IsActive ?? SelectedUser.IsActive,
-                        IsTechnician = source?.IsTechnician ?? SelectedUser.IsTechnician,
-                        VehiclePlate = source?.VehiclePlate ?? SelectedUser.VehiclePlate,
-                        ServiceArea = source?.ServiceArea ?? SelectedUser.ServiceArea,
-                        ExpertiseAreas = source?.ExpertiseAreas ?? SelectedUser.ExpertiseAreas,
-                        CanViewFinance = source?.CanViewFinance ?? SelectedUser.CanViewFinance,
-                        CanViewAnalytics = source?.CanViewAnalytics ?? SelectedUser.CanViewAnalytics,
-                        CanDeleteRecords = source?.CanDeleteRecords ?? SelectedUser.CanDeleteRecords,
-                        CanApprovePurchase = source?.CanApprovePurchase ?? SelectedUser.CanApprovePurchase,
-                        CanAccessSettings = source?.CanAccessSettings ?? SelectedUser.CanAccessSettings
-                    };
-
-                    var res = await _userAppService.UpdateAsync(updateDto);
-                    if (res.IsSuccess)
-                    {
-                        _loadingService.Hide();
-                        var dialog = new Views.TemporaryPasswordDialog(updateDto.Username, temporaryPassword)
-                        {
-                            Owner = System.Windows.Application.Current?.MainWindow
-                        };
-                        dialog.ShowDialog();
-                        _toastService.ShowSuccess("Geçici parola oluşturuldu", $"{SelectedUser.AdSoyad} için geçici şifre tanımlandı.");
-                    }
-                    else
-                    {
-                        _toastService.ShowError("Sıfırlama Başarısız", res.Error ?? "Hata");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _toastService.ShowError("Hata", ex.Message ?? "Hata");
-                }
-                finally
-                {
-                    _loadingService.Hide();
-                }
-            }
+            OpenResetPasswordDrawer(SelectedDirectoryUser);
+            return Task.CompletedTask;
         }
 
         /// <summary>

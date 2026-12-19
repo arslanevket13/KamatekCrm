@@ -1,9 +1,8 @@
 using System.ComponentModel;
 using FluentAssertions;
-using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.ViewModels;
-using Microsoft.EntityFrameworkCore;
 using Moq;
 
 namespace KamatekCrm.Tests.ViewModels;
@@ -12,8 +11,8 @@ public class CustomerAddViewModelTests
 {
     private static CustomerAddViewModel CreateViewModel()
     {
-        var factory = new Mock<IDbContextFactory<AppDbContext>>();
-        return new CustomerAddViewModel(factory.Object);
+        var customerAppService = new Mock<ICustomerAppService>();
+        return new CustomerAddViewModel(customerAppService.Object);
     }
 
     [Fact]

@@ -18,7 +18,22 @@ namespace KamatekCrm.Views.DevCenter
             _viewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
             DataContext = viewModel;
 
-            Loaded += async (_, _) => await _viewModel.InitializeAsync();
+            Loaded += async (_, _) =>
+            {
+                if (_viewModel.IsAuthorized)
+                {
+                    foreach (var tab in _viewModel.Tabs)
+                    {
+                        if (tab is ViewModels.DevCenter.LiveLogsTabViewModel)
+                        {
+                            _viewModel.SelectedTab = tab;
+                            break;
+                        }
+                    }
+                }
+
+                await _viewModel.InitializeAsync();
+            };
         }
 
         protected override void OnClosed(EventArgs e)

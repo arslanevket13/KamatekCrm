@@ -15,13 +15,16 @@ namespace KamatekCrm.ApplicationCore.Services
     {
         private readonly IUnitOfWork _unitOfWork;
         private readonly IApplicationAuthorizationService _authorizationService;
+        private readonly ICurrentUserContext? _currentUserContext;
 
         public UserAppService(
             IUnitOfWork unitOfWork,
-            IApplicationAuthorizationService authorizationService)
+            IApplicationAuthorizationService authorizationService,
+            ICurrentUserContext? currentUserContext = null)
         {
             _unitOfWork = unitOfWork ?? throw new ArgumentNullException(nameof(unitOfWork));
             _authorizationService = authorizationService;
+            _currentUserContext = currentUserContext;
         }
 
         public async Task<Result<List<UserListItemDto>>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -135,6 +138,20 @@ namespace KamatekCrm.ApplicationCore.Services
                         return Result.Failure($"'{dto.Username}' kullanıcı adı başka bir kullanıcı tarafından kullanılıyor.");
                 }
 
+                var wasActiveAdmin = entity.IsActive && string.Equals(entity.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+                var willBeActiveAdmin = dto.IsActive && string.Equals(dto.Role, "Admin", StringComparison.OrdinalIgnoreCase);
+
+                if (_currentUserContext?.UserId is int actorId && actorId == entity.Id && wasActiveAdmin && !willBeActiveAdmin)
+                    return Result.Failure("Kendi yönetici yetkinizi düşüremez veya kendi hesabınızı pasife alamazsınız.");
+
+                if (wasActiveAdmin && !willBeActiveAdmin)
+                {
+                    var activeAdmins = await _unitOfWork.Repository<User>()
+                        .FindAsync(u => !u.IsDeleted && u.IsActive && u.Id != entity.Id && u.Role.ToLower() == "admin", cancellationToken);
+                    if (!activeAdmins.Any())
+                        return Result.Failure("Sistemdeki son aktif yönetici (Admin) hesabı pasife alınamaz veya rolü düşürülemez.");
+                }
+
                 dto.ApplyToEntity(entity);
 
                 // Şifre sadece doluysa güncelle (boş bırakılırsa mevcut hash korunur)
@@ -146,6 +163,13 @@ namespace KamatekCrm.ApplicationCore.Services
 
                     entity.PasswordHash = BCrypt.Net.BCrypt.HashPassword(dto.Password);
                     entity.MustChangePassword = true;
+                    entity.SecurityStamp = Guid.NewGuid().ToString("N");
+                    entity.FailedLoginCount = 0;
+                    entity.LockoutEndUtc = null;
+                }
+                else if (!willBeActiveAdmin && wasActiveAdmin)
+                {
+                    entity.SecurityStamp = Guid.NewGuid().ToString("N");
                 }
 
                 entity.ModifiedDate = DateTime.UtcNow;
@@ -173,7 +197,19 @@ namespace KamatekCrm.ApplicationCore.Services
                 if (entity is null)
                     return Result.Failure($"Deaktive edilecek kullanıcı bulunamadı (ID: {id})");
 
+                if (_currentUserContext?.UserId is int actorId && actorId == entity.Id)
+                    return Result.Failure("Kendi hesabınızı pasife alamazsınız.");
+
+                if (entity.IsActive && string.Equals(entity.Role, "Admin", StringComparison.OrdinalIgnoreCase))
+                {
+                    var otherActiveAdmins = await _unitOfWork.Repository<User>()
+                        .FindAsync(u => !u.IsDeleted && u.IsActive && u.Id != entity.Id && u.Role.ToLower() == "admin", cancellationToken);
+                    if (!otherActiveAdmins.Any())
+                        return Result.Failure("Sistemdeki son aktif yönetici (Admin) hesabı pasife alınamaz.");
+                }
+
                 entity.IsActive = false;
+                entity.SecurityStamp = Guid.NewGuid().ToString("N");
                 entity.ModifiedDate = DateTime.UtcNow;
 
                 _unitOfWork.Repository<User>().Update(entity);

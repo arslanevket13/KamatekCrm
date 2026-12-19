@@ -43,5 +43,26 @@ namespace KamatekCrm.ApplicationCore.Interfaces
             int year,
             int month,
             CancellationToken cancellationToken = default);
+
+        Task<Result<SmartPriorityQueuePageDto>> GetSmartPriorityQueueAsync(
+            string? queueFilter = "Open",
+            string? search = null,
+            int? currentUserId = null,
+            int page = 1,
+            int pageSize = 40,
+            CancellationToken cancellationToken = default);
+
+        Task<Result<IReadOnlyList<InteractionAttachmentDto>>> GetAttachmentsAsync(
+            int interactionId,
+            CancellationToken cancellationToken = default);
+
+        Task<Result<InteractionAgendaPulseDto>> GetInteractionPulseForAgendaAsync(
+            int? currentUserId,
+            int topUrgentTake = 8,
+            CancellationToken cancellationToken = default);
+
+        Task<Result<InteractionExportResultDto>> GetInteractionsForExportAsync(
+            InteractionExportFilter filter,
+            CancellationToken cancellationToken = default);
     }
 }

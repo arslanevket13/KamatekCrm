@@ -1,4 +1,4 @@
-﻿<Window x:Class="KamatekCrm.Views.StockTransferView"
+<Window x:Class="KamatekCrm.Views.StockTransferView"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:KamatekCrm.Views"
         xmlns:viewmodels="clr-namespace:KamatekCrm.ViewModels"
         mc:Ignorable="d"
-        Title="Stok Transferi" Height="500" Width="600"
+        Title="Stok Transferi" Height="620" Width="640"
         WindowStartupLocation="CenterOwner"
         Style="{StaticResource PremiumWindowStyle}">
 
@@ -87,11 +87,42 @@
                         <StackPanel Grid.Column="1" Margin="16,0,0,0">
                             <Label Content="Mevcut Stok (Kaynak)" Style="{StaticResource ModernLabel}"/>
                             <Border Background="{DynamicResource ApplicationBackgroundBrush}" CornerRadius="4" Padding="8,8">
-                                <TextBlock Text="{Binding AvailableStock, StringFormat='{}{0} adet'}" 
-                                           FontWeight="Bold" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{Binding AvailableStock, StringFormat='{}{0} adet'}"
+                                           FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                             </Border>
                         </StackPanel>
                     </Grid>
+
+                    <!-- Seri Numarası (Opsiyonel) -->
+                    <StackPanel Margin="0,16,0,0">
+                        <Label Content="Seri Numarası (Opsiyonel — Seri İzlenebilirlik)" Style="{StaticResource ModernLabel}"/>
+                        <TextBox Text="{Binding SerialNumber, UpdateSourceTrigger=PropertyChanged}"
+                                 Style="{DynamicResource ModernTextBox}"
+                                 AutomationProperties.Name="Transfer seri numarası"/>
+                    </StackPanel>
+
+                    <!-- Teknisyen Araç Stoğu Özeti -->
+                    <StackPanel Margin="0,18,0,0">
+                        <TextBlock Text="Teknisyen Araç Stoğu Özeti" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                        <DataGrid ItemsSource="{Binding VehicleStockItems}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" MaxHeight="140"
+                                  AutomationProperties.Name="Teknisyen araç stoğu listesi">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Araç / Depo" Binding="{Binding WarehouseName}" Width="140"/>
+                                <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="100"/>
+                                <DataGridTextColumn Header="Ürün" Binding="{Binding ProductName}" Width="*"/>
+                                <DataGridTextColumn Header="Adet" Binding="{Binding Quantity}" Width="64">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
 
                     <!-- Status Message -->
                     <TextBlock Text="{Binding StatusMessage}" 

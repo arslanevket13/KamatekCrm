@@ -3,6 +3,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Shared.Enums;
+using KamatekCrm.Shared.Helpers;
 using KamatekCrm.Shared.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -106,78 +107,27 @@ namespace KamatekCrm.Services
             _ => TimeSpan.FromHours(24)
         };
 
-        private static readonly TimeSpan TurkeyUtcOffset = TimeSpan.FromHours(3);
-
         /// <summary>
-        /// Türkiye yerel mesai saatleri (UTC+3, Pzt-Cmt 09:00 - 18:00, Pazar tatil) gözetilerek
-        /// SLA bitiş tarihini hesaplar ve sonucu DateTimeKind.Utc olarak döndürür.
+        /// Türkiye yerel mesai saatleri (UTC+3, Pzt-Cmt 09:00-18:00; Pazar, resmi ve dini tatiller,
+        /// arife günleri 13:00'e kadar) gözetilerek SLA bitiş tarihini hesaplar ve DateTimeKind.Utc döndürür.
         /// </summary>
-        public DateTime CalculateWorkingHoursDeadline(DateTime startUtc, TimeSpan slaDuration)
-        {
-            var normalizedUtc = startUtc.Kind switch
-            {
-                DateTimeKind.Utc => startUtc,
-                DateTimeKind.Local => startUtc.ToUniversalTime(),
-                _ => DateTime.SpecifyKind(startUtc, DateTimeKind.Utc)
-            };
-
-            // Türkiye yerel saatinde (UTC+3) mesai hesabı
-            var currentLocal = DateTime.SpecifyKind(normalizedUtc.Add(TurkeyUtcOffset), DateTimeKind.Unspecified);
-            var remaining = slaDuration > TimeSpan.Zero ? slaDuration : TimeSpan.Zero;
-
-            while (remaining > TimeSpan.Zero)
-            {
-                if (currentLocal.DayOfWeek == DayOfWeek.Sunday)
-                {
-                    currentLocal = currentLocal.Date.AddDays(1).AddHours(9);
-                    continue;
-                }
-
-                if (currentLocal.Hour < 9)
-                {
-                    currentLocal = currentLocal.Date.AddHours(9);
-                }
-                else if (currentLocal.Hour >= 18)
-                {
-                    currentLocal = currentLocal.Date.AddDays(1).AddHours(9);
-                    continue;
-                }
-
-                var dayEnd = currentLocal.Date.AddHours(18);
-                var availableToday = dayEnd - currentLocal;
-
-                if (remaining <= availableToday)
-                {
-                    currentLocal = currentLocal.Add(remaining);
-                    remaining = TimeSpan.Zero;
-                }
-                else
-                {
-                    remaining -= availableToday;
-                    currentLocal = currentLocal.Date.AddDays(1).AddHours(9);
-                }
-            }
-
-            // Yerel Türkiye saatini tekrar UTC'ye çevir
-            return DateTime.SpecifyKind(currentLocal.Subtract(TurkeyUtcOffset), DateTimeKind.Utc);
-        }
+        public DateTime CalculateWorkingHoursDeadline(DateTime startUtc, TimeSpan slaDuration) =>
+            WorkingHoursHelper.AddWorkingTime(startUtc, slaDuration);
 
         /// <summary>
-        /// Duraklatma ve Türkiye mesai saatlerini (UTC+3, 09:00-18:00 Pzt-Cmt) dikkate alarak
+        /// Duraklatma ve Türkiye mesai saatlerini (UTC+3, 09:00-18:00 Pzt-Cmt, resmi/dini tatiller) dikkate alarak
         /// efektif kalan SLA süresini hesaplar.
         /// </summary>
         public TimeSpan GetRemainingEffectiveTime(DateTime? deadlineUtc, JobStatus status, DateTime? pausedAtUtc = null)
         {
             if (!deadlineUtc.HasValue) return TimeSpan.Zero;
 
-            var targetUtc = deadlineUtc.Value.Kind == DateTimeKind.Utc
-                ? deadlineUtc.Value
-                : DateTime.SpecifyKind(deadlineUtc.Value, DateTimeKind.Utc);
+            var targetUtc = WorkingHoursHelper.NormalizeToUtc(deadlineUtc.Value);
 
             // Duraklatılmış durumda referans zaman duraklatılma anında sabitlenir
             var referenceUtc = IsSlaPaused(status)
                 ? (pausedAtUtc.HasValue
-                    ? (pausedAtUtc.Value.Kind == DateTimeKind.Utc ? pausedAtUtc.Value : pausedAtUtc.Value.ToUniversalTime())
+                    ? WorkingHoursHelper.NormalizeToUtc(pausedAtUtc.Value)
                     : DateTime.UtcNow)
                 : DateTime.UtcNow;
 
@@ -186,49 +136,7 @@ namespace KamatekCrm.Services
                 return TimeSpan.Zero;
             }
 
-            return CalculateWorkingHoursBetween(referenceUtc, targetUtc);
-        }
-
-        private static TimeSpan CalculateWorkingHoursBetween(DateTime fromUtc, DateTime toUtc)
-        {
-            if (fromUtc == toUtc) return TimeSpan.Zero;
-
-            bool isNegative = toUtc < fromUtc;
-            var startLocal = DateTime.SpecifyKind((isNegative ? toUtc : fromUtc).Add(TurkeyUtcOffset), DateTimeKind.Unspecified);
-            var endLocal = DateTime.SpecifyKind((isNegative ? fromUtc : toUtc).Add(TurkeyUtcOffset), DateTimeKind.Unspecified);
-
-            var totalWorking = TimeSpan.Zero;
-            var cursor = startLocal;
-
-            while (cursor < endLocal)
-            {
-                if (cursor.DayOfWeek == DayOfWeek.Sunday)
-                {
-                    cursor = cursor.Date.AddDays(1).AddHours(9);
-                    continue;
-                }
-
-                var workStart = cursor.Date.AddHours(9);
-                var workEnd = cursor.Date.AddHours(18);
-
-                if (cursor >= workEnd)
-                {
-                    cursor = cursor.Date.AddDays(1).AddHours(9);
-                    continue;
-                }
-
-                var segmentStart = cursor < workStart ? workStart : cursor;
-                var segmentEnd = endLocal < workEnd ? endLocal : workEnd;
-
-                if (segmentEnd > segmentStart)
-                {
-                    totalWorking += segmentEnd - segmentStart;
-                }
-
-                cursor = cursor.Date.AddDays(1).AddHours(9);
-            }
-
-            return isNegative ? -totalWorking : totalWorking;
+            return WorkingHoursHelper.GetSignedWorkingTimeBetween(referenceUtc, targetUtc);
         }
     }
 }

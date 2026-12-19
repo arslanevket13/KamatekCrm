@@ -4,8 +4,8 @@
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         xmlns:vm="clr-namespace:KamatekCrm.ViewModels.DevCenter"
         Title="Geliştirici Merkezi"
-        Width="1280" Height="820"
-        MinWidth="1000" MinHeight="640"
+        Width="1180" Height="700"
+        MinWidth="960" MinHeight="560"
         WindowStartupLocation="CenterOwner"
         Background="{DynamicResource SurfacePageBrush}">
 
@@ -146,36 +146,357 @@
             </ScrollViewer>
         </DataTemplate>
 
-        <!-- CANLI LOGLAR -->
+        <!-- CANLI LOGLAR — AKILLI CANLI TANILAMA KOKPİTİ -->
         <DataTemplate DataType="{x:Type vm:LiveLogsTabViewModel}">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <WrapPanel Grid.Row="0" Margin="0,0,0,10">
-                    <ComboBox Width="170" Height="32" ItemsSource="{Binding LevelOptions}"
-                              SelectedItem="{Binding SelectedLevel, Mode=TwoWay}"/>
-                    <TextBox Width="260" Height="32" Margin="8,0,0,0" ToolTip="Mesaj, modül veya olay kodu ara"
-                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"/>
-                    <ui:Button Content="Duraklat / Devam" Margin="8,0,0,0" Appearance="Secondary"
-                               Command="{Binding TogglePauseCommand}"/>
-                    <ui:Button Content="Temizle" Margin="8,0,0,0" Appearance="Secondary"
-                               Command="{Binding ClearCommand}"/>
-                    <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center" Margin="12,0,0,0"
-                               FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
-                </WrapPanel>
+                <!-- 1. CANLI SAĞLIK BAŞLIĞI (Tabular Sayaç Çipleri + Duraklat/Temizle) -->
+                <Border Grid.Row="0" Margin="0,0,0,8" Padding="10,8" CornerRadius="10"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
 
-                <ListBox Grid.Row="1" ItemsSource="{Binding Items}" Style="{StaticResource LogList}"
-                         VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <TextBlock Text="{Binding DisplayLine}" FontFamily="Consolas" FontSize="12"
-                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding StackTrace}"/>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                        <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                            <!-- UI Gecikme -->
+                            <Border Margin="0,2,8,2" Padding="8,4" CornerRadius="6"
+                                    Background="{DynamicResource SurfacePageBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="UI Gecikme: " FontSize="11"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding UiLagText}" FontSize="11" FontWeight="SemiBold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource TextHeadingBrush}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- RAM -->
+                            <Border Margin="0,2,8,2" Padding="8,4" CornerRadius="6"
+                                    Background="{DynamicResource SurfacePageBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="RAM: " FontSize="11"
+                                               Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding MemoryText}" FontSize="11" FontWeight="SemiBold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource TextHeadingBrush}"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Tıklanabilir Hata Çipi -->
+                            <Button Margin="0,2,6,2" Padding="8,4" Cursor="Hand"
+                                    Background="{DynamicResource BadgeErrorBgBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                    Command="{Binding ApplyFilterCommand}" CommandParameter="Kritik+Hata"
+                                    AutomationProperties.Name="Hata ve Kritik kayıtları filtrele">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Hata: " FontSize="11" Foreground="{DynamicResource BadgeErrorFgBrush}"/>
+                                    <TextBlock Text="{Binding ErrorAndCriticalCount}" FontSize="11" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource BadgeErrorFgBrush}"/>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Tıklanabilir Uyarı Çipi -->
+                            <Button Margin="0,2,6,2" Padding="8,4" Cursor="Hand"
+                                    Background="{DynamicResource BadgeWarningBgBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                    Command="{Binding ApplyFilterCommand}" CommandParameter="Uyarı"
+                                    AutomationProperties.Name="Uyarı kayıtlarını filtrele">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Uyarı: " FontSize="11" Foreground="{DynamicResource BadgeWarningFgBrush}"/>
+                                    <TextBlock Text="{Binding WarnCount}" FontSize="11" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource BadgeWarningFgBrush}"/>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Tıklanabilir Yavaş SQL / N+1 Çipi -->
+                            <Button Margin="0,2,6,2" Padding="8,4" Cursor="Hand"
+                                    Background="{DynamicResource BadgeInfoBgBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                    Command="{Binding ApplyFilterCommand}" CommandParameter="SQL &amp; N+1"
+                                    AutomationProperties.Name="Yavaş SQL ve N+1 kayıtlarını filtrele">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Yavaş SQL: " FontSize="11" Foreground="{DynamicResource BadgeInfoFgBrush}"/>
+                                    <TextBlock Text="{Binding SlowSqlCount}" FontSize="11" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource BadgeInfoFgBrush}"/>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Tıklanabilir Binding Çipi -->
+                            <Button Margin="0,2,6,2" Padding="8,4" Cursor="Hand"
+                                    Background="{DynamicResource AccentSubtleBgBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                    Command="{Binding ApplyFilterCommand}" CommandParameter="Binding"
+                                    AutomationProperties.Name="WPF Binding kayıtlarını filtrele">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Binding: " FontSize="11" Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                                    <TextBlock Text="{Binding BindingCount}" FontSize="11" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Tıklanabilir UI Donma Çipi -->
+                            <Button Margin="0,2,6,2" Padding="8,4" Cursor="Hand"
+                                    Background="{DynamicResource BadgeWarningBgBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                    Command="{Binding ApplyFilterCommand}" CommandParameter="Donma"
+                                    AutomationProperties.Name="UI Donma ve Olay Fırtınası kayıtlarını filtrele">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Donma: " FontSize="11" Foreground="{DynamicResource BadgeWarningFgBrush}"/>
+                                    <TextBlock Text="{Binding FreezeCount}" FontSize="11" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular"
+                                               Foreground="{DynamicResource BadgeWarningFgBrush}"/>
+                                </StackPanel>
+                            </Button>
+                        </WrapPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <ui:Button Content="{Binding PauseButtonText}" Appearance="Secondary"
+                                       Command="{Binding TogglePauseCommand}" Margin="0,0,6,0"
+                                       AutomationProperties.Name="Canlı akışı duraklat veya devam ettir"/>
+                            <ui:Button Content="Temizle" Appearance="Secondary"
+                                       Command="{Binding ClearCommand}"
+                                       AutomationProperties.Name="Canlı tanılama tamponunu temizle"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 2. AKILLI FİLTRE ÇUBUĞU -->
+                <Grid Grid.Row="1" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                        <ui:Button Content="Tümü" Margin="0,0,4,0" Padding="8,4" FontSize="11"
+                                   Appearance="Secondary" Command="{Binding ApplyFilterCommand}" CommandParameter="Tümü"
+                                   AutomationProperties.Name="Tüm kayıtları göster"/>
+                        <ui:Button Content="Kritik+Hata" Margin="0,0,4,0" Padding="8,4" FontSize="11"
+                                   Appearance="Secondary" Command="{Binding ApplyFilterCommand}" CommandParameter="Kritik+Hata"
+                                   AutomationProperties.Name="Kritik ve hata kayıtlarını göster"/>
+                        <ui:Button Content="Uyarı" Margin="0,0,4,0" Padding="8,4" FontSize="11"
+                                   Appearance="Secondary" Command="{Binding ApplyFilterCommand}" CommandParameter="Uyarı"
+                                   AutomationProperties.Name="Uyarı kayıtlarını göster"/>
+                        <ui:Button Content="Binding" Margin="0,0,4,0" Padding="8,4" FontSize="11"
+                                   Appearance="Secondary" Command="{Binding ApplyFilterCommand}" CommandParameter="Binding"
+                                   AutomationProperties.Name="Binding kayıtlarını göster"/>
+                        <ui:Button Content="SQL &amp; N+1" Margin="0,0,4,0" Padding="8,4" FontSize="11"
+                                   Appearance="Secondary" Command="{Binding ApplyFilterCommand}" CommandParameter="SQL &amp; N+1"
+                                   AutomationProperties.Name="SQL ve N+1 kayıtlarını göster"/>
+                        <ui:Button Content="Donma" Margin="0,0,8,0" Padding="8,4" FontSize="11"
+                                   Appearance="Secondary" Command="{Binding ApplyFilterCommand}" CommandParameter="Donma"
+                                   AutomationProperties.Name="UI donma ve olay fırtınası kayıtlarını göster"/>
+                    </WrapPanel>
+
+                    <TextBox Grid.Column="1" Height="30" Padding="8,4" VerticalContentAlignment="Center"
+                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                             Foreground="{DynamicResource TextBodyBrush}"
+                             BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                             Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="Başlık, özet, modül, ekran veya SQL/Binding yolu ara"
+                             AutomationProperties.Name="Canlı tanılama arama kutusu"/>
+
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                        <CheckBox Content="Sadece Aktif Ekran" IsChecked="{Binding ActiveScreenOnly, Mode=TwoWay}"
+                                  Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center"
+                                  ToolTip="{Binding ActiveScreenText}"
+                                  AutomationProperties.Name="Sadece aktif ekrana ait olayları filtrele"/>
+                        <TextBlock Text="{Binding StatusText}" Margin="10,0,0,0" VerticalAlignment="Center"
+                                   FontSize="11" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 3. MASTER-DETAIL BÖLÜNME (1366x768 @ 125% DPI UYUMLU) -->
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.15*" MinWidth="360"/>
+                        <ColumnDefinition Width="6"/>
+                        <ColumnDefinition Width="0.85*" MinWidth="280"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- SOL: CANLI OLAY LİSTESİ -->
+                    <ListBox Grid.Column="0"
+                             ItemsSource="{Binding Items}"
+                             SelectedItem="{Binding SelectedItem, Mode=TwoWay}"
+                             Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                             BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                             Foreground="{DynamicResource TextBodyBrush}"
+                             HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             AutomationProperties.Name="Canlı tanılama olay listesi">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border Padding="6,5" BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="74"/>
+                                            <ColumnDefinition Width="58"/>
+                                            <ColumnDefinition Width="78"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="56"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <TextBlock Grid.Column="0" Text="{Binding LocalTimeText}" FontFamily="Consolas" FontSize="11"
+                                                   Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+                                        <Border Grid.Column="1" Margin="2,0,4,0" Padding="5,2" CornerRadius="4" VerticalAlignment="Center"
+                                                HorizontalAlignment="Left" Background="{DynamicResource BadgeInfoBgBrush}">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource BadgeInfoBgBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCriticalOrError}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource BadgeErrorBgBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource BadgeWarningBgBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{Binding SeverityText}" FontSize="10" FontWeight="Bold">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource BadgeInfoFgBrush}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsCriticalOrError}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource BadgeErrorFgBrush}"/>
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource BadgeWarningFgBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Border>
+
+                                        <TextBlock Grid.Column="2" Text="{Binding CategoryText}" FontSize="11" FontWeight="SemiBold"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="0,0,4,0"
+                                                   Foreground="{DynamicResource TextHeadingBrush}"/>
+
+                                        <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,6,0">
+                                            <TextBlock Text="{Binding Summary}" FontSize="11" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource TextBodyBrush}" ToolTip="{Binding Summary}"/>
+                                            <TextBlock Text="{Binding ActiveScreen}" FontSize="10" TextTrimming="CharacterEllipsis"
+                                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Column="4" Text="{Binding DurationText}" FontFamily="Consolas" FontSize="11"
+                                                   Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"
+                                                   HorizontalAlignment="Right" Margin="0,0,6,0"
+                                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+                                        <Button Grid.Column="5" Content="Kopyala" Padding="6,2" FontSize="10" Cursor="Hand"
+                                                Background="{DynamicResource SurfacePageBrush}"
+                                                Foreground="{DynamicResource TextBodyBrush}"
+                                                BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                                Command="{Binding DataContext.CopyRowCommand, RelativeSource={RelativeSource AncestorType=ListBox}}"
+                                                CommandParameter="{Binding}"
+                                                AutomationProperties.Name="Bu satırı AI teşhis raporu olarak kopyala"/>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <GridSplitter Grid.Column="1" Width="6" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                                  Background="Transparent" ResizeBehavior="PreviousAndNext"/>
+
+                    <!-- SAĞ: %100 SEÇİLEBİLİR & KOPYALANABİLİR INSPECTOR -->
+                    <Border Grid.Column="2" CornerRadius="8" Padding="8"
+                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Text="OLAY İNCELEYİCİ (SEÇİLEBİLİR / KOPYALANABİLİR)"
+                                       FontSize="11" FontWeight="SemiBold" Margin="0,0,0,6"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+
+                            <TextBox Grid.Row="1"
+                                     Text="{Binding InspectorText, Mode=OneWay}"
+                                     IsReadOnly="True"
+                                     TextWrapping="Wrap"
+                                     AcceptsReturn="True"
+                                     VerticalScrollBarVisibility="Auto"
+                                     HorizontalScrollBarVisibility="Auto"
+                                     FontFamily="Consolas" FontSize="11.5"
+                                     Padding="8"
+                                     Background="{DynamicResource SurfacePageBrush}"
+                                     Foreground="{DynamicResource TextBodyBrush}"
+                                     BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                     AutomationProperties.Name="Seçili olay ayrıntı inceleyici metin kutusu"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- 4. KOPYALA & DIŞA AKTAR AKSİYON ÇUBUĞU (0 ShowDialog) -->
+                <Border Grid.Row="3" Margin="0,8,0,0" Padding="8,6" CornerRadius="8"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+
+                        <WrapPanel Grid.Row="0" VerticalAlignment="Center">
+                            <ui:Button Content="AI Teşhis Raporu Kopyala" Appearance="Primary" Margin="0,2,6,2" Padding="10,5" FontSize="11.5"
+                                       Command="{Binding CopyAiReportCommand}"
+                                       AutomationProperties.Name="Seçili olay için AI Teşhis Raporunu panoya kopyala"/>
+                            <ui:Button Content="Seçili Logu Kopyala" Appearance="Secondary" Margin="0,2,6,2" Padding="9,5" FontSize="11.5"
+                                       Command="{Binding CopySelectedLogCommand}"
+                                       AutomationProperties.Name="Seçili log metnini panoya kopyala"/>
+                            <ui:Button Content="Tüm Hataları Kopyala" Appearance="Secondary" Margin="0,2,6,2" Padding="9,5" FontSize="11.5"
+                                       Command="{Binding CopyAllErrorsCommand}"
+                                       AutomationProperties.Name="Tüm hata ve kritik kayıtları panoya kopyala"/>
+                            <ui:Button Content="Filtreleneni Kopyala" Appearance="Secondary" Margin="0,2,6,2" Padding="9,5" FontSize="11.5"
+                                       Command="{Binding CopyFilteredCommand}"
+                                       AutomationProperties.Name="Filtrelenmiş kayıtları panoya kopyala"/>
+                            <ui:Button Content="Log Paketi Kaydet (.md)" Appearance="Secondary" Margin="0,2,6,2" Padding="9,5" FontSize="11.5"
+                                       Command="{Binding SavePackageMarkdownCommand}"
+                                       AutomationProperties.Name="Log paketini Markdown dosyası olarak kaydet"/>
+                            <ui:Button Content="Log Paketi Kaydet (.json)" Appearance="Secondary" Margin="0,2,6,2" Padding="9,5" FontSize="11.5"
+                                       Command="{Binding SavePackageJsonCommand}"
+                                       AutomationProperties.Name="Log paketini JSON dosyası olarak kaydet"/>
+                        </WrapPanel>
+
+                        <DockPanel Grid.Row="1" Margin="0,4,0,0" LastChildFill="True">
+                            <ui:Button DockPanel.Dock="Right" Content="Klasörü Aç" Appearance="Secondary" Padding="8,3" FontSize="11"
+                                       Command="{Binding OpenExportFolderCommand}"
+                                       Visibility="{Binding HasSavedPackage, Converter={StaticResource BoolToVis}}"
+                                       AutomationProperties.Name="Kaydedilen log paketi klasörünü aç"/>
+                            <TextBlock Text="{Binding ActionFeedbackText}" VerticalAlignment="Center" FontSize="11"
+                                       TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </DockPanel>
+                    </Grid>
+                </Border>
             </Grid>
         </DataTemplate>
 

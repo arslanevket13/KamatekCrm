@@ -19,4 +19,10 @@ internal sealed class TestAuthorizationService : IApplicationAuthorizationServic
 
     public Result Authorize(ApplicationPermission permission) =>
         _isAuthorized ? Result.Success() : Result.Failure(_error);
+
+    public decimal? GetMaxDiscountPercent() => _isAuthorized ? 100m : 0m;
+    public bool CanApplyDiscount(decimal percent) => _isAuthorized || percent <= 0m;
+    public bool CanSellBelowCost() => _isAuthorized;
+    public bool CanAccessWarehouse(int warehouseId) => _isAuthorized;
+    public System.Collections.Generic.IReadOnlyCollection<int>? GetAllowedWarehouseIds() => null;
 }

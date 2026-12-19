@@ -1,16 +1,22 @@
-﻿<UserControl x:Class="KamatekCrm.Views.StockReportsView"
+<UserControl x:Class="KamatekCrm.Views.StockReportsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:local="clr-namespace:KamatekCrm.Views"
              xmlns:converters="clr-namespace:KamatekCrm.Converters"
+             xmlns:helpers="clr-namespace:KamatekCrm.Helpers"
              xmlns:viewmodels="clr-namespace:KamatekCrm.ViewModels"
              xmlns:components="clr-namespace:KamatekCrm.Components"
              mc:Ignorable="d"
              d:DesignHeight="700" d:DesignWidth="1100"
              d:DataContext="{d:DesignInstance Type=viewmodels:StockReportsViewModel, IsDesignTimeCreatable=False}"
              Background="{DynamicResource SurfacePageBrush}">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
+        <helpers:BindingProxy x:Key="ViewModelProxy" Data="{Binding}"/>
+    </UserControl.Resources>
 
     <Grid Margin="20,16">
         <Grid.RowDefinitions>
@@ -387,7 +393,7 @@
             </TabItem>
 
             <!-- TAB 2: KRİTİK STOK VE SİPARİŞ ÖNERİLERİ -->
-            <TabItem Header="⚠️ Kritik Stok &amp; Sipariş Önerisi">
+            <TabItem Header="Kritik Stok &amp; Sipariş Önerisi">
                 <Border CornerRadius="8" Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1" Padding="0" Margin="0,8,0,0" MinHeight="260">
                     <Grid>
                         <DataGrid x:Name="CriticalStockDataGrid" ItemsSource="{Binding CriticalStockItems}"
@@ -408,8 +414,28 @@
                                 <DataGridTextColumn Header="Mevcut Stok" Binding="{Binding CurrentStock}" Width="110"/>
                                 <DataGridTextColumn Header="Min. Seviye" Binding="{Binding MinStockLevel}" Width="110"/>
                                 <DataGridTextColumn Header="Önerilen Sipariş" Binding="{Binding SuggestedOrderQuantity}" Width="130"/>
-                                <DataGridTextColumn Header="Birim Maliyet" Binding="{Binding UnitCost, StringFormat=C2}" Width="120"/>
-                                <DataGridTextColumn Header="Tahmini Sipariş Tutarı" Binding="{Binding EstimatedCost, StringFormat=C2}" Width="150"/>
+                                <DataGridTextColumn Header="Birim Maliyet"
+                                                    Binding="{Binding UnitCost, StringFormat=C2}"
+                                                    Visibility="{Binding Data.CanViewCost, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    Width="120">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Tahmini Sipariş Tutarı"
+                                                    Binding="{Binding EstimatedCost, StringFormat=C2}"
+                                                    Visibility="{Binding Data.CanViewCost, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    Width="150">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
                             </DataGrid.Columns>
                         </DataGrid>
 
@@ -444,8 +470,28 @@
                                 <DataGridTextColumn Header="Mevcut Stok" Binding="{Binding CurrentStock}" Width="110"/>
                                 <DataGridTextColumn Header="Hareketsiz Gün" Binding="{Binding DaysWithoutMovement, StringFormat='{}{0} gün'}" Width="120"/>
                                 <DataGridTextColumn Header="Son Çıkış Tarihi" Binding="{Binding LastOutgoingDate, StringFormat='dd.MM.yyyy', TargetNullValue='Hiç çıkış yok'}" Width="130"/>
-                                <DataGridTextColumn Header="Birim Maliyet" Binding="{Binding UnitCost, StringFormat=C2}" Width="120"/>
-                                <DataGridTextColumn Header="Bağlı Sermaye Tutarı" Binding="{Binding TotalValue, StringFormat=C2}" Width="150"/>
+                                <DataGridTextColumn Header="Birim Maliyet"
+                                                    Binding="{Binding UnitCost, StringFormat=C2}"
+                                                    Visibility="{Binding Data.CanViewCost, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    Width="120">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Bağlı Sermaye Tutarı"
+                                                    Binding="{Binding TotalValue, StringFormat=C2}"
+                                                    Visibility="{Binding Data.CanViewCost, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    Width="150">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
                             </DataGrid.Columns>
                         </DataGrid>
 
@@ -454,6 +500,82 @@
                                                  Message="Son 90 günde tüm stoklu ürünlerde çıkış hareketi gerçekleşmiş."
                                                  AutomationProperties.Name="Hareketsiz stok listesi boş"
                                                  Visibility="{Binding HasItems, ElementName=DeadStockDataGrid, Converter={StaticResource InvertedBoolToVis}}"/>
+                    </Grid>
+                </Border>
+            </TabItem>
+
+            <!-- TAB 4: 0-LLM TÜKENME HIZI (BURN-RATE) & TEK TIK PO -->
+            <TabItem Header="Tükenme Hızı &amp; Tek Tık PO">
+                <Border CornerRadius="8" Background="{DynamicResource SurfaceCardBrush}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1" Padding="12" Margin="0,8,0,0" MinHeight="260">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="WhatsApp Metni Kopyala" Command="{Binding CopyWhatsAppOrderTextCommand}"
+                                        Style="{DynamicResource BtnSecondary}" Height="34" Padding="12,0" Margin="0,0,8,0"
+                                        AutomationProperties.Name="Tedarikçi WhatsApp sipariş metnini kopyala"/>
+                                <Button Content="Tedarikçiye Göre Tek Tık PO Oluştur" Command="{Binding CreateDraftPurchaseOrdersCommand}"
+                                        Style="{DynamicResource BtnPrimary}" Height="34" Padding="14,0"
+                                        AutomationProperties.Name="Kritik ürünlerden tedarikçiye göre taslak PO oluştur"/>
+                            </StackPanel>
+                            <TextBlock Text="Son 30 günlük tüketim hızı ve tedarik süresine (LeadTime) göre acil sipariş önerileri"
+                                       VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                        </DockPanel>
+
+                        <DataGrid Grid.Row="1" x:Name="BurnRateDataGrid" ItemsSource="{Binding BurnRateSuggestions}"
+                                  AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" BorderThickness="0"
+                                  Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" RowHeight="38" ColumnHeaderHeight="40"
+                                  AutomationProperties.Name="Tükenme hızı sipariş öneri listesi">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Tedarikçi" Binding="{Binding SupplierName}" Width="140"/>
+                                <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="105"/>
+                                <DataGridTextColumn Header="Ürün Adı" Binding="{Binding ProductName}" Width="*"/>
+                                <DataGridTextColumn Header="Kullanılabilir" Binding="{Binding AvailableStock}" Width="96">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Günlük Hız" Binding="{Binding DailyBurnRate, StringFormat='{}{0:N2}/gün'}" Width="96">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Tahmini Kalan" Binding="{Binding UrgencyLabel}" Width="115"/>
+                                <DataGridTextColumn Header="Önerilen PO" Binding="{Binding SuggestedOrderQuantity}" Width="96">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="FontWeight" Value="Bold"/>
+                                            <Setter Property="HorizontalAlignment" Value="Center"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                                <DataGridTextColumn Header="Tahmini Tutar" Binding="{Binding EstimatedCost, StringFormat=C2}"
+                                                    Visibility="{Binding Data.CanViewCost, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                    Width="125">
+                                    <DataGridTextColumn.ElementStyle>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                            <Setter Property="HorizontalAlignment" Value="Right"/>
+                                            <Setter Property="VerticalAlignment" Value="Center"/>
+                                        </Style>
+                                    </DataGridTextColumn.ElementStyle>
+                                </DataGridTextColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </Grid>
                 </Border>
             </TabItem>

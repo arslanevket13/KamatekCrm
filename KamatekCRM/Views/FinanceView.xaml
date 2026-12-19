@@ -1,305 +1,585 @@
-﻿<UserControl x:Class="KamatekCrm.Views.FinanceView"
+<UserControl x:Class="KamatekCrm.Views.FinanceView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:vm="clr-namespace:KamatekCrm.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:components="clr-namespace:KamatekCrm.Components"
-             Background="{DynamicResource ApplicationBackgroundBrush}">
+             xmlns:km="clr-namespace:KamatekCrm.Components"
+             mc:Ignorable="d"
+             d:DesignHeight="720" d:DesignWidth="1120"
+             Background="{DynamicResource SurfacePageBrush}"
+             Foreground="{DynamicResource TextPrimaryBrush}"
+             TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+             AutomationProperties.Name="Finans ve Hazine Yönetimi">
+
+    <UserControl.InputBindings>
+        <KeyBinding Key="Escape" Command="{Binding CloseActiveDrawerCommand}"/>
+    </UserControl.InputBindings>
 
     <UserControl.Resources>
-        <!-- Kart Stili -->
-        <Style x:Key="SummaryCard" TargetType="Border">
-            <Setter Property="CornerRadius" Value="12"/>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- Tüm Finans DataGrid tablolarında Türkçe başlıkların dikey kırpılmasını önleyen 3-tema uyumlu stil -->
+        <Style x:Key="FinanceGridHeaderStyle" TargetType="DataGridColumnHeader">
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="Padding" Value="10,6"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource SurfaceSubtleBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderSubtleBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+
+        <!-- Satır içi çekmece alan başlıkları (3 tema yüksek kontrast) -->
+        <Style x:Key="FinanceFieldLabelStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+
+        <!-- İşlemler & Dışa Aktar açılır menü satır stili -->
+        <Style x:Key="FinanceMenuActionStyle" TargetType="Button">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
             <Setter Property="Padding" Value="12,8"/>
-            <Setter Property="Margin" Value="8"/>
-            <Setter Property="Effect">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
                 <Setter.Value>
-                    <DropShadowEffect BlurRadius="15" ShadowDepth="2" Opacity="0.15" Color="Black"/>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="itemBg" Background="{TemplateBinding Background}" CornerRadius="6" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="itemBg" Property="Background" Value="{DynamicResource HoverOverlayBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        
-        <!-- Büyük Tutar Stili -->
-        <Style x:Key="BigAmount" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="18"/>
-            <Setter Property="FontWeight" Value="Bold"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}"/>
-        </Style>
-
-        <!-- Kart Başlığı -->
-        <Style x:Key="CardLabel" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
-            <Setter Property="Margin" Value="0,0,0,8"/>
-        </Style>
     </UserControl.Resources>
 
-    <Grid Margin="20,16">
+    <Grid Margin="14,12,14,10">
         <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>  <!-- Header -->
-            <RowDefinition Height="Auto"/>  <!-- Summary Cards -->
-            <RowDefinition Height="Auto"/>  <!-- Gider Ekleme -->
-            <RowDefinition Height="*"/>     <!-- İşlem Listesi -->
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- HEADER -->
-        <Grid Grid.Row="0" Margin="0,0,0,12">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+        <!-- ROW 0: HEADER & PRIMARY ACTIONS -->
+        <Grid Grid.Row="0" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Row="0">
-                <StackPanel Orientation="Horizontal">
-                    <ui:SymbolIcon Symbol="Money24" FontSize="28" Foreground="{DynamicResource PrimaryBrush}" Margin="0,0,16,0"/>
-                    <TextBlock Text="KASA / FİNANS" 
-                               FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextFillColorPrimaryBrush}"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="32" Height="32" CornerRadius="8" Background="{DynamicResource ThemePrimaryLight}" Margin="0,0,10,0">
+                    <Path Data="M3,7 L21,7 L21,18 L3,18 Z M3,10 L21,10 M7,14 L11,14"
+                          Stroke="{DynamicResource ThemePrimary}" StrokeThickness="1.6"
+                          Width="18" Height="18" Stretch="Uniform"
+                          HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Finans &amp; Hazine Yönetimi" FontSize="18" FontWeight="Bold"
+                               Foreground="{DynamicResource TextHeadingBrush}"/>
+                    <TextBlock Text="Çoklu kasa/banka hesapları, virman ve append-only hareket defteri"
+                               FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                 </StackPanel>
-                <TextBlock Text="Günlük gelir-gider takibi ve kasa raporu" 
-                           FontSize="14" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,4,0,0"/>
             </StackPanel>
 
-            <!-- Tarih Kontrolleri (dar pencerede sarılır) -->
-            <WrapPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Left" Margin="0,12,0,0">
-                <Button Content="◀" Command="{Binding PreviousDayCommand}"
-                        Width="32" Height="32" FontSize="14"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                        Margin="0,0,4,4" Cursor="Hand"/>
-                
-                <DatePicker SelectedDate="{Binding SelectedDate, Mode=TwoWay}" 
-                            Width="140" VerticalAlignment="Center" Margin="0,0,4,4"
-                            Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}" BorderThickness="0"/>
-                
-                <Button Content="▶" Command="{Binding NextDayCommand}"
-                        Width="32" Height="32" FontSize="14"
-                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                        BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
-                        Margin="0,0,16,4" Cursor="Hand"/>
+            <!-- Ferah 3-Gruplu Komut Çubuğu (1366x768 @ 125% DPI Uyumlu) -->
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="+ Hızlı İşlem"
+                        Command="{Binding OpenEntryDrawerCommand}"
+                        AutomationProperties.Name="Hızlı Gelir veya Gider İşlemi Ekle"
+                        Style="{DynamicResource BtnPrimary}"
+                        Height="36" Padding="14,0" Margin="0,0,8,0" FontSize="12" FontWeight="SemiBold" Cursor="Hand"/>
 
-                <Button Content="📅 Bugün" Command="{Binding GoToTodayCommand}"
-                        Padding="16,4" Background="{DynamicResource ThemePrimary}" Foreground="{DynamicResource TextOnPrimaryBrush}"
-                        BorderThickness="0" Cursor="Hand" Margin="0,0,16,4"/>
+                <Button Content="Gün Sonu (Z)"
+                        Command="{Binding OpenDayClosingDrawerCommand}"
+                        AutomationProperties.Name="Gün Sonu Kasa Sayımı Çekmecesini Aç"
+                        Style="{DynamicResource SecondaryButton}"
+                        Height="36" Padding="12,0" Margin="0,0,8,0" FontSize="12" Cursor="Hand"/>
 
-                <CheckBox Content="Aylık Görünüm" 
-                          IsChecked="{Binding ShowMonthly}" 
-                          Foreground="{DynamicResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,0,4"/>
-            </WrapPanel>
+                <Grid Margin="0,0,8,0">
+                    <Button x:Name="ActionsMenuButton"
+                            Content="İşlemler &amp; Dışa Aktar ▾"
+                            Command="{Binding ToggleActionsMenuCommand}"
+                            AutomationProperties.Name="İşlemler ve Dışa Aktar Menüsünü Aç"
+                            Style="{DynamicResource SecondaryButton}"
+                            Height="36" Padding="12,0" FontSize="12" Cursor="Hand"/>
+                    <Popup IsOpen="{Binding IsActionsMenuOpen, Mode=TwoWay}"
+                           PlacementTarget="{Binding ElementName=ActionsMenuButton}"
+                           Placement="Bottom"
+                           StaysOpen="False"
+                           AllowsTransparency="True">
+                        <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource BorderStrongBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="6" Margin="0,4,0,0" MinWidth="220">
+                            <StackPanel>
+                                <TextBlock Text="HAZİNE İŞLEMLERİ" FontSize="9.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,4,10,4"/>
+                                <Button Content="Hesaplar Arası Virman"
+                                        Command="{Binding MenuOpenTransferDrawerCommand}"
+                                        AutomationProperties.Name="Hesaplar Arası Virman Çekmecesini Aç"
+                                        Style="{StaticResource FinanceMenuActionStyle}"/>
+                                <Button Content="Tekrarlayan Sabit Giderler"
+                                        Command="{Binding MenuOpenRecurringDrawerCommand}"
+                                        AutomationProperties.Name="Tekrarlayan Sabit Giderler Çekmecesini Aç"
+                                        Style="{StaticResource FinanceMenuActionStyle}"/>
+                                <Button Content="+ Yeni Finansal Hesap"
+                                        Command="{Binding MenuOpenAccountDrawerCommand}"
+                                        Visibility="{Binding CanManageAccounts, Converter={StaticResource BoolToVis}}"
+                                        AutomationProperties.Name="Yeni Finansal Hesap Ekle"
+                                        Style="{StaticResource FinanceMenuActionStyle}"/>
+                                <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="6,5"/>
+                                <TextBlock Text="RAPOR &amp; DIŞA AKTAR" FontSize="9.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,4,10,4"/>
+                                <Button Content="Hareket Defteri PDF"
+                                        Command="{Binding MenuExportCashLedgerPdfCommand}"
+                                        AutomationProperties.Name="Kasa Hareket Defteri PDF Oluştur"
+                                        Style="{StaticResource FinanceMenuActionStyle}"/>
+                                <Button Content="Mali Müşavir CSV (UTF-8)"
+                                        Command="{Binding MenuExportAccountantCsvCommand}"
+                                        AutomationProperties.Name="Mali Müşavir CSV Dışa Aktar"
+                                        Style="{StaticResource FinanceMenuActionStyle}"/>
+                                <Button Content="Kâr / Zarar Özeti PDF"
+                                        Command="{Binding MenuExportProfitLossPdfCommand}"
+                                        AutomationProperties.Name="Kâr Zarar Özeti PDF Oluştur"
+                                        Style="{StaticResource FinanceMenuActionStyle}"/>
+                            </StackPanel>
+                        </Border>
+                    </Popup>
+                </Grid>
+
+                <Button Content="Yenile"
+                        Command="{Binding RefreshCommand}"
+                        AutomationProperties.Name="Finans Verilerini Yenile"
+                        Style="{DynamicResource SecondaryButton}"
+                        Height="36" Padding="12,0" FontSize="12" Cursor="Hand"/>
+            </StackPanel>
         </Grid>
 
-        <!-- SUMMARY CARDS -->
-        <UniformGrid Grid.Row="1" Columns="5" Margin="0,0,0,16">
-            
-            <!-- Devreden Bakiye -->
-            <Border Style="{DynamicResource SummaryCard}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+        <!-- ROW 1: MULTI-ACCOUNT TREASURY STRIP (Tek Tık Hesap Filtresi) -->
+        <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,8">
+            <StackPanel Orientation="Horizontal">
+                <!-- Tüm Hesaplar / Toplam Likidite Kartı -->
+                <Button Command="{Binding ClearAccountFilterCommand}"
+                        AutomationProperties.Name="Tüm Hesaplar Toplam Likidite"
+                        Background="{DynamicResource ThemePrimary}"
+                        Foreground="{DynamicResource TextOnPrimaryBrush}"
+                        BorderThickness="0" Padding="12,7" Margin="0,0,8,0" Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                <StackPanel>
+                                    <TextBlock Text="TÜM HESAPLAR (TOPLAM LİKİDİTE)" FontSize="9.5" FontWeight="SemiBold"
+                                               Foreground="{TemplateBinding Foreground}" Opacity="0.9"/>
+                                    <TextBlock Text="{Binding TotalLiquidity, StringFormat='{}{0:N2} ₺'}"
+                                               Typography.NumeralAlignment="Tabular" FontSize="16" FontWeight="Bold"
+                                               Foreground="{TemplateBinding Foreground}" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+
+                <!-- Dinamik Hesap Kartları -->
+                <ItemsControl ItemsSource="{Binding Accounts}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Command="{Binding DataContext.SelectAccountFilterCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                    CommandParameter="{Binding}"
+                                    AutomationProperties.Name="{Binding Name}"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                    BorderThickness="1" Padding="12,7" Margin="0,0,8,0" Cursor="Hand">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="accBorder" Background="{TemplateBinding Background}"
+                                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                                CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                            <StackPanel MinWidth="136">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Name}" FontSize="11" FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextHeadingBrush}"/>
+                                                    <TextBlock FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="4,0,0,0">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock">
+                                                                <Setter Property="Text" Value="· Nakit"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding AccountType}" Value="Bank">
+                                                                        <Setter Property="Text" Value="· Banka"/>
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding AccountType}" Value="Pos">
+                                                                        <Setter Property="Text" Value="· POS"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <TextBlock Text="{Binding CurrentBalance, StringFormat='{}{0:N2} ₺'}"
+                                                           Typography.NumeralAlignment="Tabular" FontSize="15" FontWeight="Bold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,0"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="accBorder" Property="BorderBrush" Value="{DynamicResource ThemePrimary}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ROW 2: PERIOD KPI STRIP (6 Cards, High-Contrast Accent Left-Border, 3 Themes WCAG >=4.5:1) -->
+        <UniformGrid Grid.Row="2" Columns="6" Margin="0,0,0,8">
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                    BorderThickness="3,1,1,1" CornerRadius="8" Padding="10,6" Margin="0,0,6,0">
                 <StackPanel>
-                    <TextBlock Text="DEVREDEN BAKİYE" Style="{DynamicResource CardLabel}"/>
-                    <TextBlock Text="{Binding CarriedOverDisplay}" Style="{StaticResource BigAmount}"/>
-                    <TextBlock Text="🏛️ Geçmiş Net Toplam" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" Margin="0,8,0,0"/>
+                    <TextBlock Text="Dönem Devir" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBlock Text="{Binding OpeningBalance, StringFormat='{}{0:N2} ₺'}"
+                               Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                               Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
             </Border>
 
-            <!-- Nakit Gelir -->
-            <Border Style="{DynamicResource SummaryCard}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource StatusSuccessFg}"
+                    BorderThickness="3,1,1,1" CornerRadius="8" Padding="10,6" Margin="0,0,6,0">
                 <StackPanel>
-                    <TextBlock Text="NAKİT GELİR" Style="{DynamicResource CardLabel}"/>
-                    <TextBlock Text="{Binding CashIncome, StringFormat='₺{0:N2}'}" Style="{StaticResource BigAmount}" Foreground="{DynamicResource StatusSuccessFg}"/>
-                    <TextBlock Text="💵 Nakit Ödemeler" Foreground="{DynamicResource StatusSuccessFg}" FontSize="11" Margin="0,8,0,0"/>
+                    <TextBlock Text="Nakit Giriş" FontSize="10" Foreground="{DynamicResource StatusSuccessFg}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding CashIncomeTotal, StringFormat='{}{0:N2} ₺'}"
+                               Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                               Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
             </Border>
 
-            <!-- Kredi Kartı Gelir -->
-            <Border Style="{DynamicResource SummaryCard}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource ThemePrimary}"
+                    BorderThickness="3,1,1,1" CornerRadius="8" Padding="10,6" Margin="0,0,6,0">
                 <StackPanel>
-                    <TextBlock Text="KREDİ KARTI" Style="{DynamicResource CardLabel}"/>
-                    <TextBlock Text="{Binding CardIncome, StringFormat='₺{0:N2}'}" Style="{StaticResource BigAmount}" Foreground="{DynamicResource ThemePrimary}"/>
-                    <TextBlock Text="💳 Kart Ödemeleri" Foreground="{DynamicResource ThemePrimary}" FontSize="11" Margin="0,8,0,0"/>
+                    <TextBlock Text="Kart / POS Giriş" FontSize="10" Foreground="{DynamicResource ThemePrimary}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding CardIncomeTotal, StringFormat='{}{0:N2} ₺'}"
+                               Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                               Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
             </Border>
 
-            <!-- Giderler -->
-            <Border Style="{DynamicResource SummaryCard}" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource StatusInfoFg}"
+                    BorderThickness="3,1,1,1" CornerRadius="8" Padding="10,6" Margin="0,0,6,0">
                 <StackPanel>
-                    <TextBlock Text="GİDERLER" Style="{DynamicResource CardLabel}"/>
-                    <TextBlock Text="{Binding TotalExpense, StringFormat='₺{0:N2}'}" Style="{StaticResource BigAmount}" Foreground="{DynamicResource StatusErrorFg}"/>
-                    <TextBlock Text="📤 Masraflar" Foreground="{DynamicResource StatusErrorFg}" FontSize="11" Margin="0,8,0,0"/>
+                    <TextBlock Text="Havale / Banka" FontSize="10" Foreground="{DynamicResource StatusInfoFg}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding BankTransferIncomeTotal, StringFormat='{}{0:N2} ₺'}"
+                               Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                               Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
             </Border>
 
-            <!-- Net Kasa Mevcudu -->
-            <Border Style="{DynamicResource SummaryCard}" Background="{DynamicResource ThemePrimaryLight}" BorderBrush="{DynamicResource ThemePrimary}" BorderThickness="1.5">
+            <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource StatusErrorFg}"
+                    BorderThickness="3,1,1,1" CornerRadius="8" Padding="10,6" Margin="0,0,6,0">
                 <StackPanel>
-                    <TextBlock Text="TOPLAM KASA MEVCUDU" Style="{DynamicResource CardLabel}" Foreground="{DynamicResource ThemePrimaryDark}" FontWeight="Bold"/>
-                    <TextBlock Text="{Binding NetBalanceDisplay}" Style="{StaticResource BigAmount}" Foreground="{DynamicResource ThemePrimaryDark}"/>
-                    <TextBlock Text="📊 Gün Sonu Net Mevcut" Foreground="{DynamicResource ThemePrimaryDark}" FontSize="11" Margin="0,8,0,0"/>
+                    <TextBlock Text="İşletme Gideri" FontSize="10" Foreground="{DynamicResource StatusErrorFg}" FontWeight="SemiBold"/>
+                    <TextBlock Text="{Binding TotalOperatingExpense, StringFormat='{}{0:N2} ₺'}"
+                               Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                               Foreground="{DynamicResource StatusErrorFg}" Margin="0,2,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <Border Background="{DynamicResource ThemePrimary}" BorderBrush="{DynamicResource ThemePrimary}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,6">
+                <StackPanel>
+                    <TextBlock Text="Net Dönem Akışı" FontSize="10" Foreground="{DynamicResource TextOnPrimaryBrush}" Opacity="0.9"/>
+                    <TextBlock Text="{Binding NetPeriodCashFlow, StringFormat='{}{0:N2} ₺'}"
+                               Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                               Foreground="{DynamicResource TextOnPrimaryBrush}" Margin="0,2,0,0"/>
                 </StackPanel>
             </Border>
         </UniformGrid>
 
-        <!-- GİDER EKLEME BÖLÜMÜ -->
-        <Border Grid.Row="2" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="12" Padding="24" Margin="0,0,0,16"
-                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+        <!-- ROW 3: 4-TAB VIEW SWITCHER + COMPACT EXPORT BAR (1366x768 @ 125% DPI Safe) -->
+        <StackPanel Grid.Row="3" Margin="0,0,0,8">
             <Grid>
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="150"/>
-                    <ColumnDefinition Width="150"/>
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-
-                <TextBlock Grid.Column="0" Text="➖ GİDER EKLE:" 
-                           FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                           VerticalAlignment="Center" Margin="0,0,16,0"/>
-
-                <StackPanel Grid.Column="1" Margin="0,0,16,0">
-                    <TextBlock Text="Tutar (₺)" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" Margin="0,0,0,4"/>
-                    <TextBox Text="{Binding NewExpenseAmount, UpdateSourceTrigger=PropertyChanged}"
-                             Padding="8,8" FontSize="14"/>
-                </StackPanel>
-
-                <StackPanel Grid.Column="2" Margin="0,0,16,0">
-                    <TextBlock Text="Kategori" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" Margin="0,0,0,4"/>
-                    <ComboBox ItemsSource="{Binding ExpenseCategories}"
-                              SelectedItem="{Binding NewExpenseCategory}"
-                              Padding="8,8" FontSize="12"/>
-                </StackPanel>
-
-                <StackPanel Grid.Column="3" Margin="0,0,16,0">
-                    <TextBlock Text="Açıklama" Foreground="{DynamicResource TextFillColorSecondaryBrush}" FontSize="11" Margin="0,0,0,4"/>
-                    <TextBox Text="{Binding NewExpenseDescription, UpdateSourceTrigger=PropertyChanged}"
-                             Padding="8,8" FontSize="14" 
-                             ToolTip="Örn: Elektrik faturası, Malzeme alımı..."/>
-                </StackPanel>
-
-                <Button Grid.Column="4" Content="💾 KAYDET" 
-                        Command="{Binding AddExpenseCommand}"
-                        Style="{StaticResource BtnPrimary}"
-                        Padding="24,14" FontSize="14" FontWeight="Bold"
-                        VerticalAlignment="Bottom" Cursor="Hand"/>
+                <WrapPanel Grid.Column="0" Orientation="Horizontal">
+                    <Button Content="Kasa &amp; Banka Hareketleri"
+                            Command="{Binding SelectTabCommand}" CommandParameter="0"
+                            AutomationProperties.Name="Kasa ve Banka Hareketleri Sekmesi"
+                            Height="30" Padding="12,0" Margin="0,2,6,2" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsLedgerTabActive}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource ThemePrimary}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextOnPrimaryBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemePrimary}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Alacak / Borç &amp; 30g Nakit Akışı"
+                            Command="{Binding SelectTabCommand}" CommandParameter="1"
+                            AutomationProperties.Name="Alacak Borç ve 30 Günlük Nakit Akışı Sekmesi"
+                            Height="30" Padding="12,0" Margin="0,2,6,2" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAgingTabActive}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource ThemePrimary}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextOnPrimaryBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemePrimary}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Kâr / Zarar &amp; Gider Analizi"
+                            Command="{Binding SelectTabCommand}" CommandParameter="2"
+                            AutomationProperties.Name="Kâr Zarar ve Gider Analizi Sekmesi"
+                            Height="30" Padding="12,0" Margin="0,2,6,2" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsProfitLossTabActive}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource ThemePrimary}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextOnPrimaryBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemePrimary}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                    <Button Content="Gün Sonu Kapanışları (Z-Raporu)"
+                            Command="{Binding SelectTabCommand}" CommandParameter="3"
+                            AutomationProperties.Name="Gün Sonu Kapanışları ve Z-Raporu Sekmesi"
+                            Height="30" Padding="12,0" Margin="0,2,0,2" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsClosingsTabActive}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource ThemePrimary}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource TextOnPrimaryBrush}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource ThemePrimary}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                    </Button>
+                </WrapPanel>
             </Grid>
-        </Border>
 
-        <!-- İŞLEM LİSTESİ -->
-        <Border Grid.Row="3" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="12" Padding="16">
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-
-                <!-- Liste Header -->
-                <Grid Grid.Row="0" Margin="0,0,0,16">
+            <!-- Satır İçi Dışa Aktarım Hazır Bandı -->
+            <Border Background="{DynamicResource StatusSuccessBg}" BorderBrush="{DynamicResource StatusSuccessFg}"
+                    BorderThickness="1" CornerRadius="6" Padding="10,5" Margin="0,6,0,0"
+                    Visibility="{Binding HasLastExportedFile, Converter={StaticResource BoolToVis}}">
+                <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-
-                    <TextBlock Text="📋 KASA HAREKETLERİ" 
-                               FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                               VerticalAlignment="Center"/>
-
+                    <TextBlock Text="{Binding LastExportedLabel}" FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource StatusSuccessFg}" VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
-                        <TextBox Text="{Binding FilterText, UpdateSourceTrigger=PropertyChanged}"
-                                 Width="200" Margin="0,0,8,0"/>
-                        
-                        <Button Content="🔄" Command="{Binding RefreshCommand}"
-                                Width="36" Height="36" FontSize="16"
-                                Background="{DynamicResource ThemePrimaryDark}" Foreground="{DynamicResource TextOnPrimaryBrush}" BorderThickness="0"
-                                ToolTip="Yenile" Cursor="Hand"/>
+                        <Button Content="Dosyayı Aç" Command="{Binding OpenLastExportedFileCommand}"
+                                AutomationProperties.Name="Oluşturulan Rapor Dosyasını Aç"
+                                Style="{DynamicResource BtnPrimary}" Height="24" Padding="10,0" FontSize="10.5" Margin="0,0,6,0"/>
+                        <Button Content="Kapat" Command="{Binding DismissExportBannerCommand}"
+                                AutomationProperties.Name="Rapor Bildirim Bandını Kapat"
+                                Style="{DynamicResource SecondaryButton}" Height="24" Padding="8,0" FontSize="10.5"/>
                     </StackPanel>
                 </Grid>
+            </Border>
+        </StackPanel>
 
-                <!-- DataGrid -->
-                <DataGrid Grid.Row="1"
-                          x:Name="TransactionsDataGrid"
-                          ItemsSource="{Binding FilteredTransactions}"
+        <!-- ROW 4: COMPACT FILTER BAR (Tab 0 Only, Height=36 Aligned, 1366x768 @ 125% DPI Safe) -->
+        <Border Grid.Row="4" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                CornerRadius="8" Padding="10,6" Margin="0,0,0,8"
+                Visibility="{Binding IsLedgerTabActive, Converter={StaticResource BoolToVis}}">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="Bugün" Command="{Binding SetRangeTodayCommand}"
+                        AutomationProperties.Name="Bugün Filtresi"
+                        Style="{DynamicResource SecondaryButton}" Height="36" Padding="10,0" Margin="0,2,4,2" FontSize="11.5"/>
+                <Button Content="Bu Hafta" Command="{Binding SetRangeThisWeekCommand}"
+                        AutomationProperties.Name="Bu Hafta Filtresi"
+                        Style="{DynamicResource SecondaryButton}" Height="36" Padding="10,0" Margin="0,2,4,2" FontSize="11.5"/>
+                <Button Content="Bu Ay" Command="{Binding SetRangeThisMonthCommand}"
+                        AutomationProperties.Name="Bu Ay Filtresi"
+                        Style="{DynamicResource SecondaryButton}" Height="36" Padding="10,0" Margin="0,2,8,2" FontSize="11.5"/>
+
+                <DatePicker SelectedDate="{Binding StartDate}" Width="122" Height="36" Margin="0,2,4,2"
+                            Foreground="{DynamicResource TextPrimaryBrush}"
+                            AutomationProperties.Name="Başlangıç Tarihi"/>
+                <TextBlock Text="-" VerticalAlignment="Center" Margin="2,0,4,0" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                <DatePicker SelectedDate="{Binding EndDate}" Width="122" Height="36" Margin="0,2,8,2"
+                            Foreground="{DynamicResource TextPrimaryBrush}"
+                            AutomationProperties.Name="Bitiş Tarihi"/>
+
+                <ComboBox ItemsSource="{Binding FilterCategories}"
+                          SelectedItem="{Binding SelectedCategoryFilter}"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
+                          Width="140" Height="36" Margin="0,2,8,2"
+                          AutomationProperties.Name="Kategori Filtresi"/>
+
+                <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                         Foreground="{DynamicResource TextPrimaryBrush}"
+                         Width="190" Height="36" Padding="8,6" Margin="0,2,8,2" FontSize="12"
+                         VerticalContentAlignment="Center"
+                         ToolTip="Açıklama, kategori, referans veya müşteri ara..."
+                         AutomationProperties.Name="Kasa Hareketi Arama Kutusu"/>
+
+                <CheckBox Content="Storno Edilenleri Göster"
+                          IsChecked="{Binding IncludeReversed}"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
+                          AutomationProperties.Name="Storno Edilen Kayıtları Göster"
+                          VerticalAlignment="Center" FontSize="11.5" Margin="0,2,8,2"/>
+
+                <Border Background="{DynamicResource ThemePrimary}" CornerRadius="6" Padding="9,5" Margin="0,2,0,2"
+                        Visibility="{Binding HasAccountFilter, Converter={StaticResource BoolToVis}}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding ActiveAccountFilterLabel}" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextOnPrimaryBrush}" VerticalAlignment="Center"/>
+                        <Button Content="Temizle" Command="{Binding ClearAccountFilterCommand}"
+                                AutomationProperties.Name="Hesap Filtresini Temizle"
+                                Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextOnPrimaryBrush}"
+                                FontSize="10.5" FontWeight="Bold" Margin="8,0,0,0" Cursor="Hand"/>
+                    </StackPanel>
+                </Border>
+            </WrapPanel>
+        </Border>
+
+        <!-- ROW 5 (TAB 0): PAGED CASH LEDGER DATAGRID (Take <= 50, Append-Only Storno + Source Deep-Link) -->
+        <Border Grid.Row="5" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                CornerRadius="8"
+                Visibility="{Binding IsLedgerTabActive, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <DataGrid ItemsSource="{Binding Transactions}"
+                          AutomationProperties.Name="Kasa ve Banka Hareket Defteri"
                           AutoGenerateColumns="False"
+                          CanUserAddRows="False"
+                          CanUserDeleteRows="False"
                           IsReadOnly="True"
-                          Background="Transparent"
-                          RowBackground="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                          AlternatingRowBackground="{DynamicResource SurfacePageBrush}"
-                          BorderThickness="0"
-                          GridLinesVisibility="Horizontal"
-                          HorizontalGridLinesBrush="{DynamicResource BorderDefaultBrush}"
                           SelectionMode="Single"
                           HeadersVisibility="Column"
-                          RowHeight="40"
-                          VerticalScrollBarVisibility="Auto"
-                          ScrollViewer.CanContentScroll="True"
-                          VirtualizingPanel.ScrollUnit="Pixel"
-                          CanUserAddRows="False">
+                          GridLinesVisibility="Horizontal"
+                          BorderThickness="0"
+                          Background="Transparent"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
+                          RowHeight="42"
+                          ColumnHeaderHeight="36"
+                          ColumnHeaderStyle="{StaticResource FinanceGridHeaderStyle}"
+                          VirtualizingPanel.IsVirtualizing="True"
+                          VirtualizingPanel.VirtualizationMode="Recycling">
 
                     <DataGrid.Columns>
-                        <DataGridTextColumn Header="TARİH" Width="130"
-                                            Binding="{Binding Date, StringFormat='dd.MM.yyyy HH:mm'}"/>
+                        <DataGridTextColumn Header="Tarih" Binding="{Binding DateLocal, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Width="122">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="Margin" Value="8,0"/>
+                                    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    <Setter Property="FontSize" Value="11.5"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
 
-                        <DataGridTemplateColumn Header="TÜR" Width="120">
+                        <DataGridTextColumn Header="Hesap" Binding="{Binding AccountName}" Width="122">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                    <Setter Property="FontSize" Value="11.5"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+
+                        <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" Width="108">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="FontSize" Value="11.5"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+
+                        <DataGridTextColumn Header="Kaynak" Binding="{Binding SourceModule}" Width="92">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="FontSize" Value="11"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+
+                        <DataGridTextColumn Header="Açıklama" Binding="{Binding Description}" Width="*">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                    <Setter Property="FontSize" Value="11.5"/>
+                                    <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+                                    <Setter Property="ToolTip" Value="{Binding Description}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsReversed}" Value="True">
+                                            <Setter Property="TextDecorations" Value="Strikethrough"/>
+                                            <Setter Property="Opacity" Value="0.6"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+
+                        <DataGridTemplateColumn Header="Tutar" Width="116">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Border CornerRadius="4" Padding="8,4" HorizontalAlignment="Left">
-                                        <Border.Style>
-                                            <Style TargetType="Border">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsIncome}" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource ThemeSuccessDark}"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsExpense}" Value="True">
-                                                        <Setter Property="Background" Value="{DynamicResource ThemeErrorDark}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Border.Style>
-                                        <TextBlock Foreground="{DynamicResource TextFillColorPrimaryBrush}" FontSize="11" FontWeight="SemiBold">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding TransactionType}" Value="CashIncome">
-                                                            <Setter Property="Text" Value="💵 NAKİT"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding TransactionType}" Value="CardIncome">
-                                                            <Setter Property="Text" Value="💳 KART"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding TransactionType}" Value="Expense">
-                                                            <Setter Property="Text" Value="📤 GİDER"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding TransactionType}" Value="TransferIncome">
-                                                            <Setter Property="Text" Value="🏦 HAVALE+"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding TransactionType}" Value="TransferExpense">
-                                                            <Setter Property="Text" Value="🏦 HAVALE-"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </Border>
-                                </DataTemplate>
-                            </DataGridTemplateColumn.CellTemplate>
-                        </DataGridTemplateColumn>
-
-                        <DataGridTextColumn Header="KATEGORİ" Width="110"
-                                            Binding="{Binding Category}"/>
-
-                        <DataGridTextColumn Header="AÇIKLAMA" Width="*"
-                                            Binding="{Binding Description}"/>
-
-                        <DataGridTextColumn Header="MÜŞTERİ" Width="150"
-                                            Binding="{Binding Customer.FullName}"/>
-
-                        <DataGridTemplateColumn Header="TUTAR" Width="120">
-                            <DataGridTemplateColumn.CellTemplate>
-                                <DataTemplate>
-                                    <TextBlock FontWeight="Bold" FontSize="14" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Amount, StringFormat='{}{0:N2} ₺'}"
+                                               Typography.NumeralAlignment="Tabular"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               FontWeight="Bold" FontSize="12.5" Margin="0,0,8,0">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
-                                                <Setter Property="Text" Value="{Binding Amount, StringFormat='₺{0:N2}'}"/>
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
                                                 <Style.Triggers>
                                                     <DataTrigger Binding="{Binding IsIncome}" Value="True">
                                                         <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding IsExpense}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                                    <DataTrigger Binding="{Binding IsTransfer}" Value="True">
+                                                        <Setter Property="Foreground" Value="{DynamicResource ThemePrimary}"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsReversed}" Value="True">
+                                                        <Setter Property="Opacity" Value="0.5"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
@@ -309,29 +589,1180 @@
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <DataGridTemplateColumn Header="" Width="50">
+                        <DataGridTemplateColumn Header="Durum / İşlem" Width="172">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <Button Content="🗑️" 
-                                            Command="{Binding DataContext.DeleteTransactionCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
-                                            CommandParameter="{Binding}"
-                                            Background="Transparent" BorderThickness="0"
-                                            Foreground="{DynamicResource ThemeError}" FontSize="14" Cursor="Hand"
-                                            ToolTip="Sil (Sadece Admin)"/>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Button Content="Kaynağa Git"
+                                                Command="{Binding DataContext.NavigateToSourceCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                AutomationProperties.Name="Kaynak Modüle Git"
+                                                Background="{DynamicResource ThemePrimaryLight}" Foreground="{DynamicResource ThemePrimaryDark}"
+                                                BorderThickness="0" Padding="7,3" Margin="0,0,4,0" FontSize="10" FontWeight="SemiBold" Cursor="Hand">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CanNavigateToSource}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                        <Border Background="{DynamicResource StatusWarningBgLight}" CornerRadius="4" Padding="6,2"
+                                                Visibility="{Binding IsReversed, Converter={StaticResource BoolToVis}}">
+                                            <TextBlock Text="Storno Edildi" FontSize="10" FontWeight="Bold"
+                                                       Foreground="{DynamicResource StatusWarningFgDark}"/>
+                                        </Border>
+                                        <Button Content="Storno"
+                                                Command="{Binding DataContext.OpenStornoDrawerCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                CommandParameter="{Binding}"
+                                                IsEnabled="{Binding CanReverse}"
+                                                AutomationProperties.Name="Hareketi Storno Et"
+                                                Background="{DynamicResource StatusErrorBgLight}" Foreground="{DynamicResource ThemeError}"
+                                                BorderThickness="0" Padding="8,3" FontSize="10.5" FontWeight="Bold" Cursor="Hand">
+                                            <Button.Style>
+                                                <Style TargetType="Button">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding CanReverse}" Value="False">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Button.Style>
+                                        </Button>
+                                    </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
                     </DataGrid.Columns>
                 </DataGrid>
 
-                <components:KmEmptyState Grid.Row="1" Panel.ZIndex="1"
-                                         Icon="&#xE8A5;" Title="Hareket Bulunamadı"
-                                         Message="Seçili dönem ve filtrelerle eşleşen kasa hareketi yok."
-                                         AutomationProperties.Name="Kasa hareketleri listesi boş"
-                                         Visibility="{Binding HasItems, ElementName=TransactionsDataGrid, Converter={StaticResource InvertedBoolToVis}}"/>
+                <km:KmEmptyState Title="Seçili dönemde kasa hareketi bulunamadı"
+                                 Message="Tarih aralığını genişletebilir veya yeni gelir/gider kaydı ekleyebilirsiniz."
+                                 Visibility="{Binding IsTransactionsEmpty, Converter={StaticResource BoolToVis}}"
+                                 AutomationProperties.Name="Boş Kasa Hareketi Durumu"/>
             </Grid>
         </Border>
+
+        <!-- ROW 5 (TAB 1): UNIFIED AGING & 30-DAY CASH FLOW PROJECTION -->
+        <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Visibility="{Binding IsAgingTabActive, Converter={StaticResource BoolToVis}}">
+            <StackPanel Margin="0,0,4,6">
+                <!-- 30-Day Cash Flow Projection Summary Cards -->
+                <UniformGrid Columns="5" Margin="0,0,0,10">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="Anlık Likidite" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Text="{Binding AgingData.CurrentLiquidBalance, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                       Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="+ 30g Müşteri Alacağı" FontSize="10" Foreground="{DynamicResource StatusSuccessFg}"/>
+                            <TextBlock Text="{Binding AgingData.ExpectedReceivables30d, StringFormat='+{0:N2} ₺', FallbackValue='+0,00 ₺'}"
+                                       Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold"
+                                       Foreground="{DynamicResource StatusSuccessFg}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="- 30g Tedarikçi Borcu" FontSize="10" Foreground="{DynamicResource StatusErrorFg}"/>
+                            <TextBlock Text="{Binding AgingData.ScheduledPayables30d, StringFormat='-{0:N2} ₺', FallbackValue='-0,00 ₺'}"
+                                       Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold"
+                                       Foreground="{DynamicResource StatusErrorFg}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,6,0">
+                        <StackPanel>
+                            <TextBlock Text="- 30g Sabit Giderler" FontSize="10" Foreground="{DynamicResource StatusWarningFgDark}"/>
+                            <TextBlock Text="{Binding AgingData.UpcomingRecurringExpenses30d, StringFormat='-{0:N2} ₺', FallbackValue='-0,00 ₺'}"
+                                       Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold"
+                                       Foreground="{DynamicResource StatusWarningFgDark}" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <Border CornerRadius="8" Padding="10,8" BorderThickness="1.5">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Background" Value="{DynamicResource StatusSuccessBg}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource StatusSuccessFg}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsProjectedCashNegative}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource StatusErrorBg}"/>
+                                        <Setter Property="BorderBrush" Value="{DynamicResource StatusErrorFg}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel>
+                            <TextBlock Text="30g Tahmini Net Nakit" FontSize="10" FontWeight="SemiBold">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsProjectedCashNegative}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Text="{Binding AgingData.ProjectedNetCash30d, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                       Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold" Margin="0,2,0,0">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsProjectedCashNegative}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Border>
+                </UniformGrid>
+
+                <!-- 4-Bucket Aging Comparison (Receivables vs Payables) -->
+                <Grid Margin="0,0,0,10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="Müşteri Alacakları Yaşlandırma" FontSize="12.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                            <UniformGrid Columns="5">
+                                <Border Background="{DynamicResource StatusErrorBgLight}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Gecikmiş" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource StatusErrorFg}"/>
+                                        <TextBlock Text="{Binding AgingData.CustomerReceivables.Overdue, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource StatusErrorFg}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource StatusWarningBgLight}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="0-7 Gün" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource StatusWarningFgDark}"/>
+                                        <TextBlock Text="{Binding AgingData.CustomerReceivables.Due0To7Days, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource StatusWarningFgDark}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource SurfacePageBrush}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="8-30 Gün" FontSize="9.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding AgingData.CustomerReceivables.Due8To30Days, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource SurfacePageBrush}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="30+ Gün" FontSize="9.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding AgingData.CustomerReceivables.DueOver30Days, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource ThemePrimary}" CornerRadius="6" Padding="7,6">
+                                    <StackPanel>
+                                        <TextBlock Text="Toplam" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding AgingData.CustomerReceivables.Total, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextOnPrimaryBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10">
+                        <StackPanel>
+                            <TextBlock Text="Tedarikçi Borçları Yaşlandırma" FontSize="12.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                            <UniformGrid Columns="5">
+                                <Border Background="{DynamicResource StatusErrorBgLight}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Gecikmiş" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource StatusErrorFg}"/>
+                                        <TextBlock Text="{Binding AgingData.SupplierPayables.Overdue, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource StatusErrorFg}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource StatusWarningBgLight}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="0-7 Gün" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource StatusWarningFgDark}"/>
+                                        <TextBlock Text="{Binding AgingData.SupplierPayables.Due0To7Days, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource StatusWarningFgDark}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource SurfacePageBrush}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="8-30 Gün" FontSize="9.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding AgingData.SupplierPayables.Due8To30Days, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource SurfacePageBrush}" CornerRadius="6" Padding="7,6" Margin="0,0,5,0">
+                                    <StackPanel>
+                                        <TextBlock Text="30+ Gün" FontSize="9.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding AgingData.SupplierPayables.DueOver30Days, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource ThemePrimary}" CornerRadius="6" Padding="7,6">
+                                    <StackPanel>
+                                        <TextBlock Text="Toplam" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding AgingData.SupplierPayables.Total, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="11.5" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextOnPrimaryBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+
+                <!-- 4-Week Cash Flow Buckets -->
+                <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10" Margin="0,0,0,10">
+                    <StackPanel>
+                        <TextBlock Text="4 Haftalık Nakit Akışı Projeksiyonu" FontSize="12.5" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                        <ItemsControl ItemsSource="{Binding WeeklyForecast}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="4"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource SurfacePageBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="6" Padding="9,7" Margin="0,0,6,0">
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Label}" FontSize="11" FontWeight="Bold"
+                                                       Foreground="{DynamicResource TextHeadingBrush}"/>
+                                            <TextBlock Text="{Binding ExpectedInflow, StringFormat='Giriş: +{0:N2} ₺'}"
+                                                       Typography.NumeralAlignment="Tabular" FontSize="11"
+                                                       Foreground="{DynamicResource StatusSuccessFg}" Margin="0,3,0,0"/>
+                                            <TextBlock Text="{Binding ExpectedOutflow, StringFormat='Çıkış: -{0:N2} ₺'}"
+                                                       Typography.NumeralAlignment="Tabular" FontSize="11"
+                                                       Foreground="{DynamicResource StatusErrorFg}" Margin="0,1,0,0"/>
+                                            <TextBlock Text="{Binding NetCashFlow, StringFormat='Net: {0:N2} ₺'}"
+                                                       Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="Bold"
+                                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <!-- Top 10 Debtors & Top 10 Creditors -->
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="10"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <StackPanel>
+                            <TextBlock Text="En Yüksek Alacaklı Olduğumuz 10 Müşteri" FontSize="12.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                            <DataGrid ItemsSource="{Binding TopDebtorCustomers}" AutoGenerateColumns="False" IsReadOnly="True"
+                                      CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}"
+                                      RowHeight="36" ColumnHeaderHeight="36" ColumnHeaderStyle="{StaticResource FinanceGridHeaderStyle}"
+                                      AutomationProperties.Name="En Yüksek Borçlu Müşteriler Listesi">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Müşteri" Binding="{Binding PartyName}" Width="*"/>
+                                    <DataGridTemplateColumn Header="Açık Bakiye" Width="110">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding OpenBalance, StringFormat='{}{0:N2} ₺'}"
+                                                           Typography.NumeralAlignment="Tabular" FontWeight="Bold"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Gecikmiş" Width="100">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding OverdueAmount, StringFormat='{}{0:N2} ₺'}"
+                                                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusErrorFg}"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Cari" Width="64">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="Aç"
+                                                        Command="{Binding DataContext.OpenCustomerFromAgingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="Müşteri Kartını Aç"
+                                                        Style="{DynamicResource SecondaryButton}" Height="24" Padding="8,0" FontSize="10.5"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Column="2" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <StackPanel>
+                            <TextBlock Text="En Yüksek Borçlu Olduğumuz 10 Tedarikçi" FontSize="12.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                            <DataGrid ItemsSource="{Binding TopCreditorSuppliers}" AutoGenerateColumns="False" IsReadOnly="True"
+                                      CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                      BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}"
+                                      RowHeight="36" ColumnHeaderHeight="36" ColumnHeaderStyle="{StaticResource FinanceGridHeaderStyle}"
+                                      AutomationProperties.Name="En Yüksek Alacaklı Tedarikçiler Listesi">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Tedarikçi" Binding="{Binding PartyName}" Width="*"/>
+                                    <DataGridTemplateColumn Header="Açık Borç" Width="110">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding OpenBalance, StringFormat='{}{0:N2} ₺'}"
+                                                           Typography.NumeralAlignment="Tabular" FontWeight="Bold"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Gecikmiş" Width="100">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding OverdueAmount, StringFormat='{}{0:N2} ₺'}"
+                                                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusErrorFg}"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTemplateColumn Header="Cari" Width="64">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <Button Content="Aç"
+                                                        Command="{Binding DataContext.OpenSupplierFromAgingCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="Tedarikçi Kartını Aç"
+                                                        Style="{DynamicResource SecondaryButton}" Height="24" Padding="8,0" FontSize="10.5"/>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- ROW 5 (TAB 2): PROFIT & LOSS (COGS - ViewCosts Protected) & EXPENSE ANALYSIS -->
+        <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Visibility="{Binding IsProfitLossTabActive, Converter={StaticResource BoolToVis}}">
+            <Grid Margin="0,0,4,6">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.25*"/>
+                    <ColumnDefinition Width="12"/>
+                    <ColumnDefinition Width="1*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: COGS P&L Statement (Only Visible When CanViewCost == True) -->
+                <StackPanel Grid.Column="0">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12"
+                            Visibility="{Binding CanViewCost, Converter={StaticResource BoolToVis}}">
+                        <StackPanel>
+                            <TextBlock Text="Dönemlik Kâr / Zarar Özeti (COGS)" FontSize="14" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,10"/>
+
+                            <UniformGrid Columns="3" Margin="0,0,0,10">
+                                <Border Background="{DynamicResource SurfacePageBrush}" CornerRadius="6" Padding="9,7" Margin="0,0,6,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Net Satış Geliri" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                        <TextBlock Text="{Binding ProfitLossData.NetSalesRevenue, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource StatusSuccessBg}" CornerRadius="6" Padding="9,7" Margin="0,0,6,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Brüt Kâr / Marj" FontSize="10" Foreground="{DynamicResource StatusSuccessFg}"/>
+                                        <TextBlock Text="{Binding ProfitLossData.GrossProfit, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold"
+                                                   Foreground="{DynamicResource StatusSuccessFg}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding ProfitLossData.GrossMarginPercent, StringFormat='Marj: %{0:N1}', FallbackValue='Marj: %0,0'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="10.5"
+                                                   Foreground="{DynamicResource StatusSuccessFg}"/>
+                                    </StackPanel>
+                                </Border>
+                                <Border Background="{DynamicResource ThemePrimary}" CornerRadius="6" Padding="9,7">
+                                    <StackPanel>
+                                        <TextBlock Text="Net Kâr / Marj" FontSize="10" Foreground="{DynamicResource TextOnPrimaryBrush}" Opacity="0.9"/>
+                                        <TextBlock Text="{Binding ProfitLossData.NetProfit, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="14" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextOnPrimaryBrush}" Margin="0,2,0,0"/>
+                                        <TextBlock Text="{Binding ProfitLossData.NetMarginPercent, StringFormat='Marj: %{0:N1}', FallbackValue='Marj: %0,0'}"
+                                                   Typography.NumeralAlignment="Tabular" FontSize="10.5"
+                                                   Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                                    </StackPanel>
+                                </Border>
+                            </UniformGrid>
+
+                            <Grid Margin="0,4,0,4">
+                                <TextBlock Text="Brüt Satış Geliri" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{Binding ProfitLossData.GrossSalesRevenue, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Grid Margin="0,4,0,4">
+                                <TextBlock Text="Satış İadeleri (-)" FontSize="12" Foreground="{DynamicResource StatusErrorFg}"/>
+                                <TextBlock Text="{Binding ProfitLossData.SalesReturnsTotal, StringFormat='-{0:N2} ₺', FallbackValue='-0,00 ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource StatusErrorFg}" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Grid Margin="0,4,0,4">
+                                <TextBlock Text="Net Satılan Mal Maliyeti (COGS, İade Düşülmüş)" FontSize="12" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{Binding ProfitLossData.NetCogs, StringFormat='-{0:N2} ₺', FallbackValue='-0,00 ₺'}"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Grid Margin="0,4,0,4">
+                                <TextBlock Text="Diğer İşletme Gelirleri (+)" FontSize="12" Foreground="{DynamicResource StatusSuccessFg}"/>
+                                <TextBlock Text="{Binding ProfitLossData.OtherOperatingIncome, StringFormat='+{0:N2} ₺', FallbackValue='+0,00 ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource StatusSuccessFg}" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Grid Margin="0,4,0,4">
+                                <TextBlock Text="Toplam İşletme Giderleri (-)" FontSize="12" Foreground="{DynamicResource StatusErrorFg}"/>
+                                <TextBlock Text="{Binding ProfitLossData.OperatingExpensesTotal, StringFormat='-{0:N2} ₺', FallbackValue='-0,00 ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource StatusErrorFg}" HorizontalAlignment="Right"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource StatusWarningBgLight}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="8" Padding="14,12">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CanViewCost}" Value="False">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <StackPanel>
+                            <TextBlock Text="Maliyet ve Kâr/Zarar Detayı Kısıtlı" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource StatusWarningFgDark}"/>
+                            <TextBlock Text="Satılan mal maliyeti (COGS), brüt kâr ve net kâr verileri yalnızca Maliyet Görüntüleme (ViewCosts) yetkisine sahip kullanıcılara gösterilir."
+                                       TextWrapping="Wrap" FontSize="11.5" Foreground="{DynamicResource StatusWarningFgDark}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Right: Expense Category Breakdown -->
+                <Border Grid.Column="2" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="14,12">
+                    <StackPanel>
+                        <TextBlock Text="Kategori Bazlı İşletme Giderleri" FontSize="14" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,8"/>
+                        <DataGrid ItemsSource="{Binding ProfitLossExpenseCategories}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  CanUserAddRows="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                                  BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}"
+                                  RowHeight="36" ColumnHeaderHeight="36" ColumnHeaderStyle="{StaticResource FinanceGridHeaderStyle}"
+                                  AutomationProperties.Name="Kategori Bazlı İşletme Giderleri">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" Width="*"/>
+                                <DataGridTemplateColumn Header="Adet" Width="64">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding TransactionCount}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       Typography.NumeralAlignment="Tabular"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Toplam" Width="120">
+                                    <DataGridTemplateColumn.CellTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding TotalAmount, StringFormat='{}{0:N2} ₺'}"
+                                                       Typography.NumeralAlignment="Tabular" FontWeight="Bold"
+                                                       Foreground="{DynamicResource StatusErrorFg}"
+                                                       HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                        </DataTemplate>
+                                    </DataGridTemplateColumn.CellTemplate>
+                                </DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </ScrollViewer>
+
+        <!-- ROW 5 (TAB 3): DAY CLOSINGS (Z-REPORT HISTORY) -->
+        <Border Grid.Row="5" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="12,10"
+                Visibility="{Binding IsClosingsTabActive, Converter={StaticResource BoolToVis}}">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Gün Sonu Kasa Kapanışları (Z-Raporu)" FontSize="14" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextHeadingBrush}"/>
+                        <TextBlock Text="Kilitli günlere geriye dönük manuel kayıt veya storno yalnızca yönetici onayı ile eklenebilir."
+                                   FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Content="Gün Sonu Sayımı Yap"
+                            Command="{Binding OpenDayClosingDrawerCommand}"
+                            AutomationProperties.Name="Yeni Gün Sonu Sayımı Başlat"
+                            Style="{DynamicResource BtnPrimary}" Height="32" Padding="14,0" FontSize="12"/>
+                </Grid>
+
+                <DataGrid Grid.Row="1" ItemsSource="{Binding RecentDayClosings}"
+                          AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False"
+                          HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                          BorderThickness="0" Background="Transparent" Foreground="{DynamicResource TextPrimaryBrush}"
+                          RowHeight="38" ColumnHeaderHeight="36" ColumnHeaderStyle="{StaticResource FinanceGridHeaderStyle}"
+                          AutomationProperties.Name="Gün Sonu Kapanış Geçmişi">
+                    <DataGrid.Columns>
+                        <DataGridTemplateColumn Header="Tarih" Width="104">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ClosingDateLocal, StringFormat='dd.MM.yyyy'}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Typography.NumeralAlignment="Tabular" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" Margin="6,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Hesap" Binding="{Binding AccountName}" Width="140"/>
+                        <DataGridTemplateColumn Header="Açılış" Width="105">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding OpeningBalance, StringFormat='{}{0:N2} ₺'}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Beklenen" Width="105">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ExpectedCash, StringFormat='{}{0:N2} ₺'}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Typography.NumeralAlignment="Tabular" FontWeight="SemiBold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Sayılan" Width="105">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding CountedCash, StringFormat='{}{0:N2} ₺'}"
+                                               Foreground="{DynamicResource TextHeadingBrush}"
+                                               Typography.NumeralAlignment="Tabular" FontWeight="Bold" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Fark" Width="100">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding Variance, StringFormat='{}{0:+0.00;-0.00;0.00} ₺'}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Typography.NumeralAlignment="Tabular" FontWeight="Bold"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Durum" Width="84">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource StatusSuccessBg}" CornerRadius="4" Padding="6,2"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="Kilitli" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource StatusSuccessFg}"/>
+                                    </Border>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Kapatan" Binding="{Binding ClosedBy}" Width="110"/>
+                        <DataGridTextColumn Header="Not" Binding="{Binding Notes}" Width="*"/>
+                        <DataGridTemplateColumn Header="PDF" Width="106">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="Z-Raporu PDF"
+                                            Command="{Binding DataContext.ExportDayClosingZReportPdfCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                            CommandParameter="{Binding}"
+                                            AutomationProperties.Name="Gün Sonu Z-Raporu PDF Oluştur"
+                                            Style="{DynamicResource SecondaryButton}" Height="24" Padding="8,0" FontSize="10.5"
+                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </Grid>
+        </Border>
+
+        <!-- ROW 6: PAGINATION BAR (Tab 0 Only) -->
+        <Grid Grid.Row="6" Margin="0,8,0,0"
+              Visibility="{Binding IsLedgerTabActive, Converter={StaticResource BoolToVis}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <TextBlock Grid.Column="0" Text="{Binding PaginationSummary}"
+                       Typography.NumeralAlignment="Tabular" FontSize="11.5"
+                       Foreground="{DynamicResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <Button Content="Önceki" Command="{Binding PreviousPageCommand}"
+                        AutomationProperties.Name="Önceki Sayfa"
+                        Style="{DynamicResource SecondaryButton}" Height="28" Padding="12,0" Margin="0,0,6,0" FontSize="11"/>
+                <Button Content="Sonraki" Command="{Binding NextPageCommand}"
+                        AutomationProperties.Name="Sonraki Sayfa"
+                        Style="{DynamicResource SecondaryButton}" Height="28" Padding="12,0" FontSize="11"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- ========================= INLINE OVERLAY DRAWERS (Esc Closes) ========================= -->
+        <Grid Grid.RowSpan="7" Panel.ZIndex="100"
+              TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+              Visibility="{Binding HasAnyDrawerOpen, Converter={StaticResource BoolToVis}}">
+            <Border Background="{DynamicResource AppBackgroundBrush}" Opacity="0.72"/>
+
+            <!-- DRAWER 1: Manuel Gelir / Gider Ekle -->
+            <Border Width="440" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,8,0"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="16"
+                    Visibility="{Binding IsEntryDrawerOpen, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{Binding EntryDrawerTitle}" FontSize="16" FontWeight="Bold"
+                                   Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Kapat (Esc)" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="Gelir Gider Çekmecesini Kapat"
+                                Style="{DynamicResource SecondaryButton}" Height="28" Padding="10,0"/>
+                    </Grid>
+
+                    <CheckBox Content="Gelir Kaydı (İşaretli değilse Gider olarak işlenir)"
+                              IsChecked="{Binding EntryIsIncome}"
+                              AutomationProperties.Name="Gelir veya Gider Yönü"
+                              FontSize="12" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                    <TextBlock Text="Hesap *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding EntryAccount}"
+                              DisplayMemberPath="Name" Height="32" Margin="0,0,0,8"
+                              AutomationProperties.Name="İşlem Hesabı"/>
+
+                    <TextBlock Text="Ödeme Kanalı *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding EntryPaymentMethodOptions}"
+                              DisplayMemberPath="DisplayName" SelectedValuePath="Method"
+                              SelectedValue="{Binding EntryPaymentMethod}"
+                              Height="32" Margin="0,0,0,8"
+                              AutomationProperties.Name="Ödeme Kanalı"/>
+
+                    <TextBlock Text="Kategori *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding ExpenseCategories}" SelectedItem="{Binding EntryCategory}"
+                              Height="32" Margin="0,0,0,8"
+                              AutomationProperties.Name="Hareket Kategorisi"/>
+
+                    <TextBlock Text="Tutar (₺) *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding EntryAmount, UpdateSourceTrigger=LostFocus, StringFormat='N2'}"
+                             Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                             Padding="8,5" Margin="0,0,0,8"
+                             AutomationProperties.Name="İşlem Tutarı"/>
+
+                    <TextBlock Text="Açıklama *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding EntryDescription, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="12" Padding="8,5" Margin="0,0,0,8"
+                             AutomationProperties.Name="İşlem Açıklaması"/>
+
+                    <TextBlock Text="Belge / Referans No (Opsiyonel)" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding EntryReference, UpdateSourceTrigger=PropertyChanged}"
+                             Typography.NumeralAlignment="Tabular" FontSize="12" Padding="8,5" Margin="0,0,0,14"
+                             AutomationProperties.Name="Referans Numarası"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="İptal" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="İptal"
+                                Style="{DynamicResource SecondaryButton}" Height="32" Padding="14,0" Margin="0,0,8,0"/>
+                        <Button Content="Kaydet" Command="{Binding SaveManualEntryCommand}"
+                                AutomationProperties.Name="Gelir veya Gider Kaydını Kaydet"
+                                Style="{DynamicResource BtnPrimary}" Height="32" Padding="16,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- DRAWER 2: Hesaplar Arası Virman -->
+            <Border Width="440" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,8,0"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="16"
+                    Visibility="{Binding IsTransferDrawerOpen, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Hesaplar Arası Virman" FontSize="16" FontWeight="Bold"
+                                   Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Kapat (Esc)" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="Virman Çekmecesini Kapat"
+                                Style="{DynamicResource SecondaryButton}" Height="28" Padding="10,0"/>
+                    </Grid>
+
+                    <TextBlock Text="Kaynak Hesap (Çıkış) *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding TransferSourceAccount}"
+                              DisplayMemberPath="Name" Height="32" Margin="0,0,0,8"
+                              AutomationProperties.Name="Virman Kaynak Hesabı"/>
+
+                    <TextBlock Text="Hedef Hesap (Giriş) *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding TransferTargetAccount}"
+                              DisplayMemberPath="Name" Height="32" Margin="0,0,0,8"
+                              AutomationProperties.Name="Virman Hedef Hesabı"/>
+
+                    <TextBlock Text="Virman Tutarı (₺) *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding TransferAmount, UpdateSourceTrigger=LostFocus, StringFormat='N2'}"
+                             Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                             Padding="8,5" Margin="0,0,0,8"
+                             AutomationProperties.Name="Virman Tutarı"/>
+
+                    <TextBlock Text="Açıklama (Opsiyonel)" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding TransferDescription, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="12" Padding="8,5" Margin="0,0,0,12"
+                             AutomationProperties.Name="Virman Açıklaması"/>
+
+                    <TextBlock Text="Virman hareketleri işletme gelir ve gider toplamlarını şişirmez."
+                               FontSize="10.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,12"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="İptal" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="Virman İptal"
+                                Style="{DynamicResource SecondaryButton}" Height="32" Padding="14,0" Margin="0,0,8,0"/>
+                        <Button Content="Virmanı Onayla" Command="{Binding ExecuteTransferCommand}"
+                                AutomationProperties.Name="Hesaplar Arası Virmanı Onayla"
+                                Style="{DynamicResource BtnPrimary}" Height="32" Padding="16,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- DRAWER 3: Storno (Append-Only Ters Kayıt) -->
+            <Border Width="440" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,8,0"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="16"
+                    Visibility="{Binding IsStornoDrawerOpen, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Storno (Append-Only Ters Kayıt)" FontSize="16" FontWeight="Bold"
+                                   Foreground="{DynamicResource ThemeError}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Kapat (Esc)" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="Storno Çekmecesini Kapat"
+                                Style="{DynamicResource SecondaryButton}" Height="28" Padding="10,0"/>
+                    </Grid>
+
+                    <Border Background="{DynamicResource ApplicationBackgroundBrush}" CornerRadius="6" Padding="10,8" Margin="0,0,0,10">
+                        <StackPanel>
+                            <TextBlock Text="{Binding StornoTargetTransaction.Description}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding StornoTargetTransaction.Amount, StringFormat='Tutar: {0:N2} ₺'}"
+                                       Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource ThemePrimary}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                    </Border>
+
+                    <TextBlock Text="Storno Gerekçesi (Zorunlu, en az 3 karakter) *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding StornoReason, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="12" Padding="8,6" Margin="0,0,0,10"
+                             AutomationProperties.Name="Storno Gerekçesi"/>
+
+                    <TextBlock Text="Kayıt fiziksel olarak silinmez; ters yönlü denetlenebilir storno satırı eklenir."
+                               FontSize="10.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,14"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="İptal" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="Storno İptal"
+                                Style="{DynamicResource SecondaryButton}" Height="32" Padding="14,0" Margin="0,0,8,0"/>
+                        <Button Content="Stornoyu Onayla" Command="{Binding ConfirmStornoCommand}"
+                                AutomationProperties.Name="Storno Ters Kaydını Onayla"
+                                Background="{DynamicResource ThemeError}" Foreground="{DynamicResource TextOnPrimaryBrush}"
+                                BorderThickness="0" Height="32" Padding="16,0" FontSize="12" FontWeight="Bold" Cursor="Hand"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- DRAWER 4: Yeni Finansal Hesap -->
+            <Border Width="420" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,8,0"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="16"
+                    Visibility="{Binding IsAccountDrawerOpen, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="Yeni Finansal Hesap" FontSize="16" FontWeight="Bold"
+                                   Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center"/>
+                        <Button Grid.Column="1" Content="Kapat (Esc)" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="Yeni Hesap Çekmecesini Kapat"
+                                Style="{DynamicResource SecondaryButton}" Height="28" Padding="10,0"/>
+                    </Grid>
+
+                    <TextBlock Text="Hesap Adı *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding NewAccountName, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="12" Padding="8,5" Margin="0,0,0,8"
+                             AutomationProperties.Name="Yeni Hesap Adı"/>
+
+                    <TextBlock Text="Hesap Türü *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding AccountTypeOptions}"
+                              DisplayMemberPath="DisplayName" SelectedValuePath="Code"
+                              SelectedValue="{Binding NewAccountType}"
+                              Height="32" Margin="0,0,0,8"
+                              AutomationProperties.Name="Yeni Hesap Türü"/>
+
+                    <TextBlock Text="Para Birimi *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <ComboBox ItemsSource="{Binding CurrencyOptions}" SelectedItem="{Binding NewAccountCurrency}"
+                              Height="32" Margin="0,0,0,8"
+                              AutomationProperties.Name="Para Birimi"/>
+
+                    <TextBlock Text="Açılış Bakiyesi" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                    <TextBox Text="{Binding NewAccountOpeningBalance, UpdateSourceTrigger=LostFocus, StringFormat='N2'}"
+                             Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                             Padding="8,5" Margin="0,0,0,8"
+                             AutomationProperties.Name="Açılış Bakiyesi"/>
+
+                    <CheckBox Content="Varsayılan Hesap Yap" IsChecked="{Binding NewAccountIsDefault}"
+                              AutomationProperties.Name="Varsayılan Hesap Seçeneği"
+                              FontSize="12" Margin="0,2,0,14"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Content="İptal" Command="{Binding CloseActiveDrawerCommand}"
+                                AutomationProperties.Name="Yeni Hesap İptal"
+                                Style="{DynamicResource SecondaryButton}" Height="32" Padding="14,0" Margin="0,0,8,0"/>
+                        <Button Content="Hesabı Oluştur" Command="{Binding SaveNewAccountCommand}"
+                                AutomationProperties.Name="Yeni Hesabı Oluştur"
+                                Style="{DynamicResource BtnPrimary}" Height="32" Padding="16,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- DRAWER 5: Gün Sonu Kasa Sayımı (Z-Raporu) -->
+            <Border Width="470" MaxHeight="620" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,8,0"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="16"
+                    Visibility="{Binding IsDayClosingDrawerOpen, Converter={StaticResource BoolToVis}}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Gün Sonu Kasa Sayımı (Z-Raporu)" FontSize="15.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="Kapat (Esc)" Command="{Binding CloseActiveDrawerCommand}"
+                                    AutomationProperties.Name="Gün Sonu Sayımı Çekmecesini Kapat"
+                                    Style="{DynamicResource SecondaryButton}" Height="28" Padding="10,0"/>
+                        </Grid>
+
+                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                            <StackPanel Margin="0,0,6,0">
+                                <TextBlock Text="Kapanış Tarihi" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                                <DatePicker SelectedDate="{Binding ClosingDate}" Height="36"
+                                            Foreground="{DynamicResource TextPrimaryBrush}"
+                                            AutomationProperties.Name="Gün Sonu Kapanış Tarihi"/>
+                            </StackPanel>
+                            <StackPanel Margin="6,0,0,0">
+                                <TextBlock Text="Hesap" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                                <ComboBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding ClosingAccount}"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          DisplayMemberPath="Name" Height="36"
+                                          AutomationProperties.Name="Gün Sonu Kapanış Hesabı"/>
+                            </StackPanel>
+                        </UniformGrid>
+
+                        <Border Background="{DynamicResource SurfacePageBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,10">
+                            <StackPanel>
+                                <Grid Margin="0,2">
+                                    <TextBlock Text="Açılış Bakiyesi (Devir)" FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding ClosingPreview.OpeningBalance, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Typography.NumeralAlignment="Tabular" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Grid Margin="0,2">
+                                    <TextBlock Text="Beklenen Fiziksel Nakit" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                                    <TextBlock Text="{Binding ClosingPreview.ExpectedCash, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                               Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                               Foreground="{DynamicResource ThemePrimary}" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Grid Margin="0,2">
+                                    <TextBlock Text="Gün İçi Kart / POS" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding ClosingPreview.CardTotal, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Typography.NumeralAlignment="Tabular" FontSize="11.5" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Grid Margin="0,2">
+                                    <TextBlock Text="Gün İçi Havale / Banka" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBlock Text="{Binding ClosingPreview.BankTotal, StringFormat='{}{0:N2} ₺', FallbackValue='0,00 ₺'}"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               Typography.NumeralAlignment="Tabular" FontSize="11.5" HorizontalAlignment="Right"/>
+                                </Grid>
+                                <Grid Margin="0,2">
+                                    <TextBlock Text="Gün İçi Giderler" FontSize="11" Foreground="{DynamicResource StatusErrorFg}"/>
+                                    <TextBlock Text="{Binding ClosingPreview.ExpenseTotal, StringFormat='-{0:N2} ₺', FallbackValue='-0,00 ₺'}"
+                                               Typography.NumeralAlignment="Tabular" FontSize="11.5"
+                                               Foreground="{DynamicResource StatusErrorFg}" HorizontalAlignment="Right"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Background="{DynamicResource StatusWarningBgLight}" CornerRadius="6" Padding="8,6" Margin="0,0,0,10"
+                                Visibility="{Binding ClosingPreview.IsAlreadyClosed, Converter={StaticResource BoolToVis}, FallbackValue=Collapsed}">
+                            <TextBlock Text="Bu tarih ve hesap için gün sonu kapanışı zaten kilitlenmiştir."
+                                       FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource StatusWarningFgDark}"/>
+                        </Border>
+
+                        <TextBlock Text="Sayılan Fiziksel Nakit (₺) *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                        <TextBox Text="{Binding CountedCashInput, UpdateSourceTrigger=PropertyChanged, StringFormat='N2'}"
+                                 Typography.NumeralAlignment="Tabular" FontSize="15" FontWeight="Bold"
+                                 Padding="8,6" Margin="0,0,0,8"
+                                 AutomationProperties.Name="Sayılan Fiziksel Nakit Tutarı"/>
+
+                        <Border CornerRadius="6" Padding="10,7" Margin="0,0,0,10">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource StatusWarningBgLight}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsClosingVarianceZero}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource StatusSuccessBg}"/>
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsClosingVarianceShort}" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource StatusErrorBg}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <TextBlock Text="{Binding ClosingVarianceLabel}" Typography.NumeralAlignment="Tabular"
+                                       FontSize="12.5" FontWeight="Bold" HorizontalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource StatusWarningFgDark}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsClosingVarianceZero}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsClosingVarianceShort}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Border>
+
+                        <TextBlock Text="Kapanış / Fark Açıklaması (Fark varsa zorunlu)" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                        <TextBox Text="{Binding ClosingNotes, UpdateSourceTrigger=PropertyChanged}"
+                                 Height="56" TextWrapping="Wrap" AcceptsReturn="True" Padding="8,5" Margin="0,0,0,12"
+                                 AutomationProperties.Name="Gün Sonu Fark Açıklaması"/>
+
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="İptal" Command="{Binding CloseActiveDrawerCommand}"
+                                    AutomationProperties.Name="Gün Sonu Sayımı İptal"
+                                    Style="{DynamicResource SecondaryButton}" Height="32" Padding="14,0" Margin="0,0,8,0"/>
+                            <Button Content="Günü Kapat &amp; Kilitle" Command="{Binding ConfirmCloseCashDayCommand}"
+                                    AutomationProperties.Name="Günü Kapat ve Kilitle"
+                                    Style="{DynamicResource BtnPrimary}" Height="32" Padding="16,0"/>
+                        </StackPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- DRAWER 6: Tekrarlayan Sabit Giderler -->
+            <Border Width="540" MaxHeight="620" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,8,0"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    CornerRadius="10" Padding="16"
+                    Visibility="{Binding IsRecurringDrawerOpen, Converter={StaticResource BoolToVis}}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Tekrarlayan Sabit Giderler" FontSize="15.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center"/>
+                            <Button Grid.Column="1" Content="Kapat (Esc)" Command="{Binding CloseActiveDrawerCommand}"
+                                    AutomationProperties.Name="Tekrarlayan Sabit Giderler Çekmecesini Kapat"
+                                    Style="{DynamicResource SecondaryButton}" Height="28" Padding="10,0"/>
+                        </Grid>
+
+                        <!-- Yeni Sabit Gider Şablonu Formu -->
+                        <Border Background="{DynamicResource SurfacePageBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                BorderThickness="1" CornerRadius="8" Padding="10" Margin="0,0,0,10">
+                            <StackPanel>
+                                <TextBlock Text="Yeni Aylık Sabit Gider Şablonu" FontSize="12" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                                <Grid Margin="0,0,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.4*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="1*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Başlık *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                                        <TextBox Text="{Binding NewRecurringTitle, UpdateSourceTrigger=PropertyChanged}"
+                                                 Padding="7,4" FontSize="12" AutomationProperties.Name="Sabit Gider Başlığı"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Kategori" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                                        <ComboBox ItemsSource="{Binding ExpenseCategories}" SelectedItem="{Binding NewRecurringCategory}"
+                                                  Height="28" AutomationProperties.Name="Sabit Gider Kategorisi"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="0.7*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="1.2*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Tutar (₺) *" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                                        <TextBox Text="{Binding NewRecurringAmount, UpdateSourceTrigger=LostFocus, StringFormat='N2'}"
+                                                 Typography.NumeralAlignment="Tabular" Padding="7,4" FontSize="12" FontWeight="Bold"
+                                                 AutomationProperties.Name="Sabit Gider Tutarı"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Ayın Günü (1-28)" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                                        <TextBox Text="{Binding NewRecurringDayOfMonth, UpdateSourceTrigger=PropertyChanged}"
+                                                 Typography.NumeralAlignment="Tabular" Padding="7,4" FontSize="12"
+                                                 AutomationProperties.Name="Sabit Gider Ayın Günü"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="Hesap" Style="{StaticResource FinanceFieldLabelStyle}"/>
+                                        <ComboBox ItemsSource="{Binding Accounts}" SelectedItem="{Binding NewRecurringAccount}"
+                                                  DisplayMemberPath="Name" Height="28" AutomationProperties.Name="Sabit Gider Hesabı"/>
+                                    </StackPanel>
+                                </Grid>
+                                <Button Content="+ Şablonu Kaydet" Command="{Binding SaveRecurringExpenseCommand}"
+                                        AutomationProperties.Name="Yeni Sabit Gider Şablonunu Kaydet"
+                                        Style="{DynamicResource BtnPrimary}" Height="30" Padding="14,0" HorizontalAlignment="Right"/>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Mevcut Sabit Giderler Listesi -->
+                        <ItemsControl ItemsSource="{Binding RecurringExpenses}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource SurfacePageBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                            BorderThickness="1" CornerRadius="7" Padding="10,8" Margin="0,0,0,6">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Title}" FontSize="12.5" FontWeight="Bold"
+                                                               Foreground="{DynamicResource TextHeadingBrush}"/>
+                                                    <Border Background="{DynamicResource StatusSuccessBg}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0"
+                                                            Visibility="{Binding IsPostedThisMonth, Converter={StaticResource BoolToVis}}">
+                                                        <TextBlock Text="Bu Ay İşlendi" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource StatusSuccessFg}"/>
+                                                    </Border>
+                                                    <Border Background="{DynamicResource StatusWarningBgLight}" CornerRadius="4" Padding="6,1" Margin="8,0,0,0">
+                                                        <Border.Style>
+                                                            <Style TargetType="Border">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding IsPostedThisMonth}" Value="False">
+                                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Border.Style>
+                                                        <TextBlock Text="Bekliyor" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource StatusWarningFgDark}"/>
+                                                    </Border>
+                                                </StackPanel>
+                                                <TextBlock FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,2,0,0">
+                                                    <Run Text="{Binding Category, Mode=OneWay}"/>
+                                                    <Run Text=" | "/>
+                                                    <Run Text="{Binding AccountName, Mode=OneWay}"/>
+                                                    <Run Text=" | Vade: "/>
+                                                    <Run Text="{Binding NextDueDateLocal, Mode=OneWay, StringFormat='dd.MM.yyyy'}"/>
+                                                </TextBlock>
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding Amount, StringFormat='{}{0:N2} ₺'}"
+                                                           Typography.NumeralAlignment="Tabular" FontSize="12.5" FontWeight="Bold"
+                                                           Foreground="{DynamicResource StatusErrorFg}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                                <Button Content="Bu Ayı Tahakkuk Et"
+                                                        Command="{Binding DataContext.PostRecurringExpenseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="Sabit Gideri Bu Ay Tahakkuk Et"
+                                                        Style="{DynamicResource BtnPrimary}" Height="26" Padding="8,0" FontSize="10.5" Margin="0,0,4,0"/>
+                                                <Button Content="Aktif/Pasif"
+                                                        Command="{Binding DataContext.ToggleRecurringExpenseCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}"
+                                                        AutomationProperties.Name="Sabit Gider Aktif Pasif Değiştir"
+                                                        Style="{DynamicResource SecondaryButton}" Height="26" Padding="7,0" FontSize="10.5"/>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>
-
-

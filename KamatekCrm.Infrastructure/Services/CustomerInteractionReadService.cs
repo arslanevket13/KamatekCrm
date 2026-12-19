@@ -519,18 +519,34 @@ namespace KamatekCrm.Infrastructure.Services
 
             var cleanDigits = new string(phoneOrQuery.Where(char.IsDigit).ToArray());
             var queryLower = phoneOrQuery.Trim().ToLower();
+            var normalized = PhoneNormalizationHelper.NormalizePhoneNumber(phoneOrQuery);
 
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-            // 1. Müşteri Arama (Telefonun son 4+ hanesi veya tam adı)
+            // @anchor: caller-lookup-exact-phone-match
+            // Yanlış müşteri eşleştirmesini önlemek için önce TAM eşleşme, sonra
+            // yalnızca tek aday dönen son-10-hane eşleşmesi kullanılır. Son 7 hane
+            // Contains araması kaldırıldı (0212 123 45 67 != 0532 123 45 67).
             Customer? customer = null;
-            if (cleanDigits.Length >= 4)
+            if (cleanDigits.Length >= 10)
             {
-                var lastDigits = cleanDigits.Length > 7 ? cleanDigits[^7..] : cleanDigits;
                 customer = await context.Customers
                     .AsNoTracking()
-                    .FirstOrDefaultAsync(c => c.PhoneNumber.Contains(lastDigits) ||
-                                              c.FullName.ToLower().Contains(queryLower), cancellationToken);
+                    .FirstOrDefaultAsync(c => c.PhoneDigits == cleanDigits ||
+                                              c.PhoneNumber == phoneOrQuery.Trim(), cancellationToken);
+
+                if (customer is null)
+                {
+                    var lastTen = cleanDigits[^10..];
+                    var candidates = await context.Customers
+                        .AsNoTracking()
+                        .Where(c => c.PhoneDigits.EndsWith(lastTen))
+                        .Take(2)
+                        .ToListAsync(cancellationToken);
+
+                    // Birden fazla aday varsa otomatik bağlama yapılmaz.
+                    customer = candidates.Count == 1 ? candidates[0] : null;
+                }
             }
             else if (queryLower.Length >= 2)
             {
@@ -604,13 +620,15 @@ namespace KamatekCrm.Infrastructure.Services
 
                 result.RecentInteractions = recent;
             }
-            else if (cleanDigits.Length >= 4)
+            else if (cleanDigits.Length >= 10)
             {
-                // Kayıtlı müşteri yoksa, numara bazlı geçmiş görüşme özetleri
-                var lastDigits = cleanDigits.Length > 7 ? cleanDigits[^7..] : cleanDigits;
+                // Kayıtlı müşteri yoksa, numara bazlı geçmiş görüşme özetleri (tam/son-10 eşleşme)
+                var lastTen = cleanDigits[^10..];
                 var pastInteractions = await context.CustomerInteractions
                     .AsNoTracking()
-                    .Where(i => i.NormalizedPhone.Contains(lastDigits) || i.CallerPhone.Contains(lastDigits))
+                    .Where(i => (normalized != "" && i.NormalizedPhone == normalized) ||
+                                i.NormalizedPhone.EndsWith(lastTen) ||
+                                i.CallerPhone.EndsWith(lastTen))
                     .OrderByDescending(i => i.CreatedDate)
                     .Take(3)
                     .Select(i => new CallerRecentInteractionDto
@@ -629,7 +647,9 @@ namespace KamatekCrm.Infrastructure.Services
                 result.RecentInteractions = pastInteractions;
                 result.PendingInteractionsCount = await context.CustomerInteractions
                     .AsNoTracking()
-                    .CountAsync(i => (i.NormalizedPhone.Contains(lastDigits) || i.CallerPhone.Contains(lastDigits)) &&
+                    .CountAsync(i => ((normalized != "" && i.NormalizedPhone == normalized) ||
+                                      i.NormalizedPhone.EndsWith(lastTen) ||
+                                      i.CallerPhone.EndsWith(lastTen)) &&
                                      i.Status != InteractionStatus.Completed &&
                                      i.Status != InteractionStatus.Cancelled, cancellationToken);
             }
@@ -765,12 +785,15 @@ namespace KamatekCrm.Infrastructure.Services
                 ManagerNotes = entity.ManagerNotes,
                 CompletedDate = entity.CompletedDate,
                 ResolutionNotes = entity.ResolutionNotes,
-                RelatedEntityType = entity.RelatedEntityType,
-                RelatedEntityId = entity.RelatedEntityId,
-                RelatedEntityNumber = entity.RelatedEntityNumber,
+                RelatedEntityType = entity.RelatedEntityType ?? entity.ConvertedEntityType ?? entity.LinkedEntityType,
+                RelatedEntityId = entity.RelatedEntityId ?? entity.ConvertedEntityId ?? entity.LinkedEntityId,
+                RelatedEntityNumber = entity.RelatedEntityNumber ?? entity.ConvertedEntityNumber,
                 Direction = entity.Direction,
                 BallInCourt = entity.BallInCourt,
                 SnoozedUntilUtc = entity.SnoozedUntilUtc,
+                SlaDueAtUtc = entity.SlaDueAtUtc,
+                SlaWarnedAtUtc = entity.SlaWarnedAtUtc,
+                SlaEscalatedAtUtc = entity.SlaEscalatedAtUtc,
                 LinkedEntityType = entity.LinkedEntityType,
                 LinkedEntityId = entity.LinkedEntityId,
                 EntriesJson = entity.EntriesJson,
@@ -780,6 +803,385 @@ namespace KamatekCrm.Infrastructure.Services
                 IsDraft = entity.IsDraft,
                 CreatedDate = entity.CreatedDate
             };
+        }
+
+        // @anchor: interaction-smart-priority-queue-read
+        public async Task<Result<SmartPriorityQueuePageDto>> GetSmartPriorityQueueAsync(
+            string? queueFilter = "Open",
+            string? search = null,
+            int? currentUserId = null,
+            int page = 1,
+            int pageSize = 40,
+            CancellationToken cancellationToken = default)
+        {
+            var safePage = Math.Max(1, page);
+            var safePageSize = Math.Clamp(pageSize, 1, 50);
+            var nowUtc = DateTime.UtcNow;
+            var todayStartUtc = nowUtc.Date;
+            var tomorrowStartUtc = todayStartUtc.AddDays(1);
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            var activeBase = context.CustomerInteractions.AsNoTracking()
+                .Where(i => i.IsActive && !i.IsArchived);
+
+            var openBase = activeBase
+                .Where(i => i.Status != InteractionStatus.Completed && i.Status != InteractionStatus.Cancelled);
+
+            // SQL aggregate badge counts (0 in-memory ToList)
+            var totalOpen = await openBase.CountAsync(cancellationToken);
+            var overdueCount = await openBase.CountAsync(i =>
+                (i.SlaDueAtUtc != null && i.SlaDueAtUtc < nowUtc) ||
+                (i.RequiresFollowUp && i.FollowUpDate != null && i.FollowUpDate < nowUtc), cancellationToken);
+            var dueTodayCount = await openBase.CountAsync(i =>
+                (i.FollowUpDate != null && i.FollowUpDate >= todayStartUtc && i.FollowUpDate < tomorrowStartUtc) ||
+                (i.SlaDueAtUtc != null && i.SlaDueAtUtc >= todayStartUtc && i.SlaDueAtUtc < tomorrowStartUtc), cancellationToken);
+            var unassignedCount = await openBase.CountAsync(i => i.AssignedToUserId == null, cancellationToken);
+            var mineCount = currentUserId.HasValue && currentUserId.Value > 0
+                ? await openBase.CountAsync(i => i.AssignedToUserId == currentUserId.Value, cancellationToken)
+                : 0;
+            var closedCount = await activeBase.CountAsync(i =>
+                i.Status == InteractionStatus.Completed || i.Status == InteractionStatus.Cancelled, cancellationToken);
+
+            var badges = new SmartQueueBadgesDto(totalOpen, overdueCount, dueTodayCount, unassignedCount, mineCount, closedCount);
+
+            var filter = string.IsNullOrWhiteSpace(queueFilter) ? "Open" : queueFilter.Trim();
+            IQueryable<CustomerInteraction> query = filter.ToLowerInvariant() switch
+            {
+                "overdue" or "geciken" => openBase.Where(i =>
+                    (i.SlaDueAtUtc != null && i.SlaDueAtUtc < nowUtc) ||
+                    (i.RequiresFollowUp && i.FollowUpDate != null && i.FollowUpDate < nowUtc)),
+                "duetoday" or "today" or "bugün" or "bugun" => openBase.Where(i =>
+                    (i.FollowUpDate != null && i.FollowUpDate >= todayStartUtc && i.FollowUpDate < tomorrowStartUtc) ||
+                    (i.SlaDueAtUtc != null && i.SlaDueAtUtc >= todayStartUtc && i.SlaDueAtUtc < tomorrowStartUtc)),
+                "unassigned" or "sahipsiz" or "atanmamış" => openBase.Where(i => i.AssignedToUserId == null),
+                "mine" or "bana atanan" => currentUserId.HasValue && currentUserId.Value > 0
+                    ? openBase.Where(i => i.AssignedToUserId == currentUserId.Value)
+                    : openBase.Where(i => false),
+                "closed" or "kapandı" or "tamamlanan" => activeBase.Where(i =>
+                    i.Status == InteractionStatus.Completed || i.Status == InteractionStatus.Cancelled),
+                "all" or "tümü" => activeBase,
+                _ => openBase
+            };
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToLowerInvariant();
+                query = query.Where(i =>
+                    i.CallerName.ToLower().Contains(term) ||
+                    i.CallerPhone.ToLower().Contains(term) ||
+                    i.CustomerName.ToLower().Contains(term) ||
+                    i.Subject.ToLower().Contains(term) ||
+                    i.Summary.ToLower().Contains(term) ||
+                    i.InteractionNumber.ToLower().Contains(term));
+            }
+
+            var totalFiltered = await query.CountAsync(cancellationToken);
+
+            var rows = await query
+                .OrderByDescending(i =>
+                    i.Status != InteractionStatus.Completed &&
+                    i.Status != InteractionStatus.Cancelled &&
+                    ((i.SlaDueAtUtc != null && i.SlaDueAtUtc < nowUtc) ||
+                     (i.RequiresFollowUp && i.FollowUpDate != null && i.FollowUpDate < nowUtc)))
+                .ThenByDescending(i => (int)i.Priority)
+                .ThenByDescending(i => i.FollowUpDate != null && i.FollowUpDate >= todayStartUtc && i.FollowUpDate < tomorrowStartUtc)
+                .ThenByDescending(i => i.AssignedToUserId == null)
+                .ThenByDescending(i => i.CreatedDate)
+                .Skip((safePage - 1) * safePageSize)
+                .Take(safePageSize)
+                .Select(i => new
+                {
+                    i.Id,
+                    i.InteractionNumber,
+                    i.CustomerId,
+                    i.CustomerName,
+                    i.CallerName,
+                    i.CallerPhone,
+                    i.Channel,
+                    i.RequestType,
+                    i.Subject,
+                    i.Summary,
+                    i.Priority,
+                    i.Status,
+                    i.AssignedToUserId,
+                    i.AssignedToUsername,
+                    i.SlaDueAtUtc,
+                    i.FollowUpDate,
+                    i.RequiresFollowUp,
+                    i.CreatedDate,
+                    ConvertedType = i.ConvertedEntityType ?? i.RelatedEntityType,
+                    ConvertedId = i.ConvertedEntityId ?? i.RelatedEntityId,
+                    ConvertedNo = i.ConvertedEntityNumber ?? i.RelatedEntityNumber
+                })
+                .ToListAsync(cancellationToken);
+
+            var items = rows.Select(r =>
+            {
+                var isClosed = r.Status == InteractionStatus.Completed || r.Status == InteractionStatus.Cancelled;
+                var targetDueUtc = r.FollowUpDate ?? r.SlaDueAtUtc;
+                var isOverdue = !isClosed && targetDueUtc.HasValue && targetDueUtc.Value < nowUtc;
+                var remainingLabel = FormatSlaRemainingLabel(targetDueUtc, nowUtc, isClosed);
+
+                return new SmartQueueItemDto(
+                    r.Id,
+                    r.InteractionNumber,
+                    r.CustomerId,
+                    r.CustomerName,
+                    r.CallerName,
+                    r.CallerPhone,
+                    r.Channel,
+                    r.RequestType,
+                    r.Subject,
+                    r.Summary,
+                    r.Priority,
+                    r.Status,
+                    r.AssignedToUserId,
+                    r.AssignedToUsername,
+                    r.SlaDueAtUtc,
+                    r.FollowUpDate,
+                    r.CreatedDate,
+                    isOverdue,
+                    remainingLabel,
+                    !r.AssignedToUserId.HasValue,
+                    r.ConvertedId.HasValue,
+                    r.ConvertedType,
+                    r.ConvertedNo);
+            }).ToList();
+
+            return Result.Success(new SmartPriorityQueuePageDto(items, totalFiltered, safePage, safePageSize, badges));
+        }
+
+        private static string FormatSlaRemainingLabel(DateTime? targetDueUtc, DateTime nowUtc, bool isClosed)
+        {
+            if (isClosed) return "Kapandı";
+            if (!targetDueUtc.HasValue) return "-";
+
+            var diff = targetDueUtc.Value - nowUtc;
+            if (diff.TotalMinutes < 0)
+            {
+                var abs = diff.Duration();
+                if (abs.TotalDays >= 1) return $"{(int)abs.TotalDays}g Gecikti";
+                if (abs.TotalHours >= 1) return $"{(int)abs.TotalHours}s Gecikti";
+                return $"{Math.Max(1, (int)abs.TotalMinutes)}dk Gecikti";
+            }
+
+            var localDue = targetDueUtc.Value.ToLocalTime();
+            var localToday = nowUtc.ToLocalTime().Date;
+            if (localDue.Date == localToday) return $"Bugün {localDue:HH:mm}";
+            if (localDue.Date == localToday.AddDays(1)) return $"Yarın {localDue:HH:mm}";
+            return localDue.ToString("dd.MM HH:mm");
+        }
+
+        public async Task<Result<IReadOnlyList<InteractionAttachmentDto>>> GetAttachmentsAsync(
+            int interactionId,
+            CancellationToken cancellationToken = default)
+        {
+            if (interactionId <= 0)
+                return Result.Success<IReadOnlyList<InteractionAttachmentDto>>(Array.Empty<InteractionAttachmentDto>());
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var list = await context.CustomerInteractionAttachments.AsNoTracking()
+                .Where(a => a.InteractionId == interactionId && !a.IsDeleted)
+                .OrderByDescending(a => a.UploadedAtUtc)
+                .Take(100)
+                .Select(a => new InteractionAttachmentDto(
+                    a.Id,
+                    a.InteractionId,
+                    a.FileName,
+                    a.RelativePath,
+                    a.MimeType,
+                    a.SizeBytes,
+                    a.Sha256,
+                    a.UploadedBy,
+                    a.UploadedAtUtc))
+                .ToListAsync(cancellationToken);
+
+            return Result.Success<IReadOnlyList<InteractionAttachmentDto>>(list);
+        }
+
+        // @anchor: interaction-agenda-dashboard-pulse
+        public async Task<Result<InteractionAgendaPulseDto>> GetInteractionPulseForAgendaAsync(
+            int? currentUserId,
+            int topUrgentTake = 8,
+            CancellationToken cancellationToken = default)
+        {
+            var safeTake = Math.Clamp(topUrgentTake, 1, 20);
+            var nowUtc = DateTime.UtcNow;
+            var localToday = nowUtc.ToLocalTime().Date;
+            var localDayStartUtc = DateTime.SpecifyKind(localToday, DateTimeKind.Local).ToUniversalTime();
+            var localDayEndUtc = DateTime.SpecifyKind(localToday.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            var openBase = context.CustomerInteractions.AsNoTracking()
+                .Where(i => i.IsActive && !i.IsArchived &&
+                            i.Status != InteractionStatus.Completed &&
+                            i.Status != InteractionStatus.Cancelled);
+
+            var overdueCount = await openBase.CountAsync(i =>
+                (i.SlaDueAtUtc != null && i.SlaDueAtUtc < nowUtc) ||
+                (i.RequiresFollowUp && i.FollowUpDate != null && i.FollowUpDate < nowUtc), cancellationToken);
+
+            var dueTodayCount = await openBase.CountAsync(i =>
+                (i.FollowUpDate != null && i.FollowUpDate >= localDayStartUtc && i.FollowUpDate < localDayEndUtc) ||
+                (i.SlaDueAtUtc != null && i.SlaDueAtUtc >= localDayStartUtc && i.SlaDueAtUtc < localDayEndUtc), cancellationToken);
+
+            var unassignedCount = await openBase.CountAsync(i => i.AssignedToUserId == null, cancellationToken);
+
+            var mineOpenCount = currentUserId.HasValue && currentUserId.Value > 0
+                ? await openBase.CountAsync(i => i.AssignedToUserId == currentUserId.Value, cancellationToken)
+                : 0;
+
+            var urgentRows = await openBase
+                .Where(i =>
+                    (i.SlaDueAtUtc != null && i.SlaDueAtUtc < nowUtc) ||
+                    (i.RequiresFollowUp && i.FollowUpDate != null && i.FollowUpDate < nowUtc) ||
+                    i.Priority == InteractionPriority.Critical ||
+                    i.Priority == InteractionPriority.High ||
+                    i.AssignedToUserId == null)
+                .OrderByDescending(i =>
+                    (i.SlaDueAtUtc != null && i.SlaDueAtUtc < nowUtc) ||
+                    (i.RequiresFollowUp && i.FollowUpDate != null && i.FollowUpDate < nowUtc))
+                .ThenByDescending(i => (int)i.Priority)
+                .ThenByDescending(i => i.AssignedToUserId == null)
+                .ThenByDescending(i => i.CreatedDate)
+                .Take(safeTake)
+                .Select(i => new
+                {
+                    i.Id,
+                    i.InteractionNumber,
+                    i.Subject,
+                    i.CallerName,
+                    i.Priority,
+                    TargetDue = i.FollowUpDate ?? i.SlaDueAtUtc,
+                    i.AssignedToUserId,
+                    i.Channel
+                })
+                .ToListAsync(cancellationToken);
+
+            var urgentItems = urgentRows.Select(r => new UrgentInteractionPulseItemDto(
+                r.Id,
+                r.InteractionNumber,
+                r.Subject,
+                r.CallerName,
+                r.Priority,
+                r.TargetDue,
+                r.TargetDue.HasValue && r.TargetDue.Value < nowUtc,
+                !r.AssignedToUserId.HasValue,
+                r.Channel)).ToList();
+
+            return Result.Success(new InteractionAgendaPulseDto(
+                overdueCount,
+                dueTodayCount,
+                unassignedCount,
+                mineOpenCount,
+                urgentItems));
+        }
+
+        public async Task<Result<InteractionExportResultDto>> GetInteractionsForExportAsync(
+            InteractionExportFilter filter,
+            CancellationToken cancellationToken = default)
+        {
+            filter ??= new InteractionExportFilter();
+            if (filter.StartUtc.HasValue && filter.EndUtc.HasValue &&
+                (filter.EndUtc.Value - filter.StartUtc.Value).TotalDays > 366)
+            {
+                return Result.Failure<InteractionExportResultDto>("Dışa aktarım tarih aralığı en fazla 366 gün olabilir.");
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var todayStartUtc = nowUtc.Date;
+            var tomorrowStartUtc = todayStartUtc.AddDays(1);
+            const int maxExportCap = 10_000;
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            var activeBase = context.CustomerInteractions.AsNoTracking()
+                .Where(i => i.IsActive && !i.IsArchived);
+
+            var openBase = activeBase
+                .Where(i => i.Status != InteractionStatus.Completed && i.Status != InteractionStatus.Cancelled);
+
+            var queueKey = string.IsNullOrWhiteSpace(filter.QueueFilter) ? "All" : filter.QueueFilter.Trim();
+            IQueryable<CustomerInteraction> query = queueKey.ToLowerInvariant() switch
+            {
+                "overdue" or "geciken" => openBase.Where(i =>
+                    (i.SlaDueAtUtc != null && i.SlaDueAtUtc < nowUtc) ||
+                    (i.RequiresFollowUp && i.FollowUpDate != null && i.FollowUpDate < nowUtc)),
+                "duetoday" or "today" or "bugün" => openBase.Where(i =>
+                    (i.FollowUpDate != null && i.FollowUpDate >= todayStartUtc && i.FollowUpDate < tomorrowStartUtc) ||
+                    (i.SlaDueAtUtc != null && i.SlaDueAtUtc >= todayStartUtc && i.SlaDueAtUtc < tomorrowStartUtc)),
+                "unassigned" or "sahipsiz" => openBase.Where(i => i.AssignedToUserId == null),
+                "mine" or "bana atanan" => filter.CurrentUserId.HasValue && filter.CurrentUserId.Value > 0
+                    ? openBase.Where(i => i.AssignedToUserId == filter.CurrentUserId.Value)
+                    : openBase.Where(i => false),
+                "open" or "açık" => openBase,
+                "closed" or "kapandı" => activeBase.Where(i =>
+                    i.Status == InteractionStatus.Completed || i.Status == InteractionStatus.Cancelled),
+                _ => activeBase
+            };
+
+            if (filter.StartUtc.HasValue)
+                query = query.Where(i => i.CreatedDate >= filter.StartUtc.Value);
+            if (filter.EndUtc.HasValue)
+                query = query.Where(i => i.CreatedDate <= filter.EndUtc.Value);
+
+            if (!string.IsNullOrWhiteSpace(filter.Search))
+            {
+                var term = filter.Search.Trim().ToLowerInvariant();
+                query = query.Where(i =>
+                    i.CallerName.ToLower().Contains(term) ||
+                    i.CallerPhone.ToLower().Contains(term) ||
+                    i.CustomerName.ToLower().Contains(term) ||
+                    i.Subject.ToLower().Contains(term) ||
+                    i.Summary.ToLower().Contains(term) ||
+                    i.InteractionNumber.ToLower().Contains(term));
+            }
+
+            var totalMatched = await query.CountAsync(cancellationToken);
+            var rows = await query
+                .OrderByDescending(i => i.CreatedDate)
+                .Take(maxExportCap)
+                .Select(i => new
+                {
+                    i.Id,
+                    i.InteractionNumber,
+                    i.CustomerId,
+                    i.CustomerName,
+                    i.CallerName,
+                    i.CallerPhone,
+                    i.Channel,
+                    i.RequestType,
+                    i.Subject,
+                    i.Summary,
+                    i.Priority,
+                    i.Status,
+                    i.AssignedToUserId,
+                    i.AssignedToUsername,
+                    i.SlaDueAtUtc,
+                    i.FollowUpDate,
+                    i.CreatedDate,
+                    ConvertedType = i.ConvertedEntityType ?? i.RelatedEntityType,
+                    ConvertedId = i.ConvertedEntityId ?? i.RelatedEntityId,
+                    ConvertedNo = i.ConvertedEntityNumber ?? i.RelatedEntityNumber
+                })
+                .ToListAsync(cancellationToken);
+
+            var items = rows.Select(r =>
+            {
+                var isClosed = r.Status == InteractionStatus.Completed || r.Status == InteractionStatus.Cancelled;
+                var targetDueUtc = r.FollowUpDate ?? r.SlaDueAtUtc;
+                var isOverdue = !isClosed && targetDueUtc.HasValue && targetDueUtc.Value < nowUtc;
+                return new SmartQueueItemDto(
+                    r.Id, r.InteractionNumber, r.CustomerId, r.CustomerName, r.CallerName, r.CallerPhone,
+                    r.Channel, r.RequestType, r.Subject, r.Summary, r.Priority, r.Status,
+                    r.AssignedToUserId, r.AssignedToUsername, r.SlaDueAtUtc, r.FollowUpDate, r.CreatedDate,
+                    isOverdue, FormatSlaRemainingLabel(targetDueUtc, nowUtc, isClosed),
+                    !r.AssignedToUserId.HasValue, r.ConvertedId.HasValue, r.ConvertedType, r.ConvertedNo);
+            }).ToList();
+
+            return Result.Success(new InteractionExportResultDto(items, totalMatched > maxExportCap, totalMatched));
         }
     }
 }

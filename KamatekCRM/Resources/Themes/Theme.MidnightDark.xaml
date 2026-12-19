@@ -326,7 +326,7 @@
     <!-- Solid High-Contrast Boxy Filter Button Tokens (Phase 12B) -->
     <SolidColorBrush x:Key="DsFilterActiveNeutralBgBrush" Color="#475569"/>
     <SolidColorBrush x:Key="DsFilterActiveAccentBgBrush" Color="#2563EB"/>
-    <SolidColorBrush x:Key="DsFilterActiveSuccessBgBrush" Color="#16A34A"/>
+    <SolidColorBrush x:Key="DsFilterActiveSuccessBgBrush" Color="#15803D"/>
     <SolidColorBrush x:Key="DsFilterActiveWarningBgBrush" Color="#D97706"/>
     <SolidColorBrush x:Key="DsFilterActiveCriticalBgBrush" Color="#DC2626"/>
     <SolidColorBrush x:Key="DsFilterActiveInfoBgBrush" Color="#0284C7"/>

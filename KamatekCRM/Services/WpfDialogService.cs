@@ -138,5 +138,36 @@ namespace KamatekCrm.Services
             });
             return Task.FromResult(filePath);
         }
+
+        /// <summary>
+        /// Yardımcı modül pencerelerini aktif sahip pencereye bağlayarak merkezi olarak açar (G08 uyumlu).
+        /// </summary>
+        public static bool? ShowModalWindow(Window window)
+        {
+            if (window == null) return null;
+
+            bool? result = null;
+            void Open()
+            {
+                if (window.Owner == null)
+                {
+                    var owner = GetActiveOwnerWindow();
+                    if (owner != null && !ReferenceEquals(owner, window))
+                        window.Owner = owner;
+                }
+                result = window.ShowDialog();
+            }
+
+            if (Application.Current?.Dispatcher != null && !Application.Current.Dispatcher.CheckAccess())
+            {
+                Application.Current.Dispatcher.Invoke(Open);
+            }
+            else
+            {
+                Open();
+            }
+
+            return result;
+        }
     }
 }

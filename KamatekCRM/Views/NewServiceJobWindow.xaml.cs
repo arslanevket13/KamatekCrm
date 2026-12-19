@@ -66,7 +66,7 @@ namespace KamatekCrm.Views
 
         private async void OnCancelRequested()
         {
-            if (_isClosePromptOpen)
+            if (_isClosePromptOpen || _isClosed)
             {
                 return;
             }
@@ -80,8 +80,7 @@ namespace KamatekCrm.Views
                 }
 
                 _isCloseConfirmed = true;
-                TrySetDialogResult(false);
-                Close();
+                CloseWindowSafely(dialogResult: false);
             }
             catch (Exception ex)
             {
@@ -95,15 +94,19 @@ namespace KamatekCrm.Views
 
         private void OnSaveCompleted()
         {
+            if (_isClosed)
+            {
+                return;
+            }
+
             _isSaving = true;
             _isCloseConfirmed = true;
-            TrySetDialogResult(true);
-            Close();
+            CloseWindowSafely(dialogResult: true);
         }
 
         private void OnWindowClosing(object? sender, CancelEventArgs e)
         {
-            if (_isSaving || _isCloseConfirmed)
+            if (_isSaving || _isCloseConfirmed || _isClosed)
             {
                 return;
             }
@@ -128,8 +131,7 @@ namespace KamatekCrm.Views
                     if (await ConfirmDiscardIfDirtyAsync())
                     {
                         _isCloseConfirmed = true;
-                        TrySetDialogResult(false);
-                        Close();
+                        CloseWindowSafely(dialogResult: false);
                     }
                 }
                 catch (Exception ex)
@@ -166,16 +168,40 @@ namespace KamatekCrm.Views
             return true;
         }
 
+        private bool _isClosed;
+
         /// <summary>
-        /// Pencere modal olarak açılmadıysa DialogResult ataması hata verir; yutulur.
+        /// Pencereyi Closing/modal çakışması (VerifyNotClosing / DialogResult) oluşturmadan güvenli kapatır.
         /// </summary>
-        private void TrySetDialogResult(bool value)
+        private void CloseWindowSafely(bool dialogResult)
         {
-            try { DialogResult = value; } catch (Exception catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "NewServiceJobWindow.xaml.cs"); }
+            _ = Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (_isClosed || !IsLoaded)
+                {
+                    return;
+                }
+
+                if (System.Windows.Interop.ComponentDispatcher.IsThreadModal)
+                {
+                    try
+                    {
+                        DialogResult = dialogResult;
+                        return;
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        // Pencere modal değilse veya kapanış aşamasındaysa Close() ile devam et.
+                    }
+                }
+
+                Close();
+            }));
         }
 
         private void OnWindowClosed(object? sender, EventArgs e)
         {
+            _isClosed = true;
             _viewModel.CancelRequested -= OnCancelRequested;
             _viewModel.SaveCompleted -= OnSaveCompleted;
             Closed -= OnWindowClosed;

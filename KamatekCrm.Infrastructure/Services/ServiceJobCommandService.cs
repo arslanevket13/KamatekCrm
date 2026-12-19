@@ -10,6 +10,7 @@ using KamatekCrm.Shared.Models.WorkOrders;
 using KamatekCrm.Shared.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 
 namespace KamatekCrm.Infrastructure.Services;
 
@@ -20,18 +21,22 @@ namespace KamatekCrm.Infrastructure.Services;
 public sealed class ServiceJobCommandService : IServiceJobCommandService
 {
     private const string ReservationReferenceType = "ServiceJob";
+    private const string ConcurrencyConflictMessage = "Bu iş emri başka bir bilgisayarda güncellendi; ekranı yenileyip tekrar deneyin.";
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly IServiceJobStatusPolicy _statusPolicy;
     private readonly IApplicationAuthorizationService _authorizationService;
+    private readonly ILogger<ServiceJobCommandService>? _logger;
 
     public ServiceJobCommandService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         IServiceJobStatusPolicy statusPolicy,
-        IApplicationAuthorizationService authorizationService)
+        IApplicationAuthorizationService authorizationService,
+        ILogger<ServiceJobCommandService>? logger = null)
     {
         _dbContextFactory = dbContextFactory;
         _statusPolicy = statusPolicy;
         _authorizationService = authorizationService;
+        _logger = logger;
     }
 
     public async Task<Result<ServiceJobSaveResult>> SaveAsync(
@@ -153,8 +158,115 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                 trackedJob.CustomerId = customerId;
                 trackedJob.CustomerAssetId = customerAssetId;
 
+                // Tek doğruluk kaynağı: AssignedTechnicianId, AssignedUserId ve AssignedTechnician birlikte senkronize edilir
+                int? effectiveAssigneeId = trackedJob.AssignedTechnicianId ?? trackedJob.AssignedUserId;
+                if (!effectiveAssigneeId.HasValue && !string.IsNullOrWhiteSpace(trackedJob.AssignedTechnician))
+                {
+                    var techNameNorm = trackedJob.AssignedTechnician.Trim();
+                    effectiveAssigneeId = await context.Users.AsNoTracking()
+                        .Where(u => u.IsActive && ((u.Ad + " " + u.Soyad).Trim() == techNameNorm || u.Username == techNameNorm))
+                        .Select(u => (int?)u.Id)
+                        .FirstOrDefaultAsync(cancellationToken);
+                }
+                if (effectiveAssigneeId.HasValue)
+                {
+                    trackedJob.AssignedTechnicianId = effectiveAssigneeId;
+                    trackedJob.AssignedUserId = effectiveAssigneeId;
+                    if (string.IsNullOrWhiteSpace(trackedJob.AssignedTechnician))
+                    {
+                        var userInfo = await context.Users.AsNoTracking()
+                            .Where(u => u.Id == effectiveAssigneeId.Value)
+                            .Select(u => new { u.Ad, u.Soyad, u.Username })
+                            .FirstOrDefaultAsync(cancellationToken);
+                        if (userInfo is not null)
+                        {
+                            var fullName = (userInfo.Ad + " " + userInfo.Soyad).Trim();
+                            trackedJob.AssignedTechnician = string.IsNullOrEmpty(fullName) ? userInfo.Username : fullName;
+                        }
+                    }
+                }
+
                 trackedJob.ModifiedDate = DateTime.UtcNow;
                 await context.SaveChangesAsync(cancellationToken);
+
+                // K1A: Keşif Talebi -> Proje & Fiyat Teklifi otomatik bağlantısı (aynı transaction)
+                if (trackedJob.WorkOrderType == WorkOrderType.Discovery)
+                {
+                    var discoveryInput = request.DiscoveryProject;
+                    var nowUtc = DateTime.UtcNow;
+                    int? targetProjectId = discoveryInput?.ExistingProjectId ?? trackedJob.ServiceProjectId;
+
+                    if (targetProjectId.HasValue && targetProjectId.Value > 0)
+                    {
+                        var existingProject = await context.ServiceProjects
+                            .SingleOrDefaultAsync(p => p.Id == targetProjectId.Value, cancellationToken);
+                        if (existingProject is not null)
+                        {
+                            trackedJob.ServiceProjectId = existingProject.Id;
+                            existingProject.DiscoveryJobId ??= trackedJob.Id;
+                            if (discoveryInput?.StructureType is not null)
+                                existingProject.StructureType = discoveryInput.StructureType;
+                            if (discoveryInput?.BlockCount is > 0)
+                                existingProject.EstimatedBlockCount = discoveryInput.BlockCount;
+                            if (discoveryInput?.FloorCount is > 0)
+                                existingProject.EstimatedFloorCount = discoveryInput.FloorCount;
+                            if (discoveryInput?.UnitCount is > 0)
+                            {
+                                existingProject.EstimatedUnitCount = discoveryInput.UnitCount;
+                                if (existingProject.TotalUnitCount <= 0)
+                                    existingProject.TotalUnitCount = discoveryInput.UnitCount.Value;
+                            }
+                            if (!string.IsNullOrWhiteSpace(discoveryInput?.DiscoverySummary))
+                            {
+                                var trimmedSummary = discoveryInput.DiscoverySummary.Trim();
+                                existingProject.DiscoverySummary = string.IsNullOrWhiteSpace(existingProject.DiscoverySummary)
+                                    ? trimmedSummary
+                                    : existingProject.DiscoverySummary.Contains(trimmedSummary, StringComparison.Ordinal)
+                                        ? existingProject.DiscoverySummary
+                                        : $"{existingProject.DiscoverySummary}\n{trimmedSummary}";
+                            }
+                            existingProject.UpdatedAtUtc = nowUtc;
+                        }
+                    }
+                    else
+                    {
+                        var customerName = await context.Customers.AsNoTracking()
+                            .Where(c => c.Id == customerId)
+                            .Select(c => c.FullName)
+                            .FirstOrDefaultAsync(cancellationToken) ?? $"Müşteri #{customerId}";
+                        var title = !string.IsNullOrWhiteSpace(discoveryInput?.ProjectTitle)
+                            ? discoveryInput.ProjectTitle.Trim()
+                            : $"{customerName} - Keşif Projesi";
+                        var summary = !string.IsNullOrWhiteSpace(discoveryInput?.DiscoverySummary)
+                            ? discoveryInput.DiscoverySummary.Trim()
+                            : trackedJob.Description?.Trim();
+                        var suffix = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+                        var newProject = new ServiceProject
+                        {
+                            Title = title,
+                            Name = title,
+                            CustomerId = customerId,
+                            ProjectCode = $"PRJ-{nowUtc:yyyyMMdd}-{suffix}",
+                            QuoteNumber = $"TEK-{nowUtc:yyyyMMdd}-{suffix}",
+                            QuoteStatus = QuoteStatus.Draft,
+                            Status = ProjectStatus.Draft,
+                            PipelineStage = PipelineStage.Qualification,
+                            DiscoveryJobId = trackedJob.Id,
+                            StructureType = discoveryInput?.StructureType,
+                            DiscoverySummary = summary,
+                            SurveyNotes = summary ?? string.Empty,
+                            EstimatedBlockCount = discoveryInput?.BlockCount is > 0 ? discoveryInput.BlockCount : null,
+                            EstimatedFloorCount = discoveryInput?.FloorCount is > 0 ? discoveryInput.FloorCount : null,
+                            EstimatedUnitCount = discoveryInput?.UnitCount is > 0 ? discoveryInput.UnitCount : null,
+                            TotalUnitCount = discoveryInput?.UnitCount is > 0 ? discoveryInput.UnitCount.Value : 1,
+                            CreatedDate = nowUtc,
+                            UpdatedAtUtc = nowUtc
+                        };
+                        context.ServiceProjects.Add(newProject);
+                        await context.SaveChangesAsync(cancellationToken);
+                        trackedJob.ServiceProjectId = newProject.Id;
+                    }
+                }
 
                 // Montaj emri planlanmış işlerde stok kalemlerinin kaynağı montaj malzemeleridir
                 // (SaveInstallationAsync). Genel editör bu kalemleri ezmemeli; aksi halde montaj
@@ -163,10 +275,23 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                     .AnyAsync(i => i.ServiceJobId == trackedJob.Id, cancellationToken);
                 if (request.IsEditing && !hasInstallation)
                 {
+                    if (trackedJob.Status == JobStatus.Completed || trackedJob.IsStockDeducted)
+                    {
+                        await RollbackIfPresentAsync(transaction, cancellationToken);
+                        return Result.Failure<ServiceJobSaveResult>("Tamamlanmış veya stoğu düşülmüş iş emrinde parça ekleme/çıkarma yapılamaz.");
+                    }
+
                     var oldItems = await context.ServiceJobItems
                         .Where(item => item.ServiceJobId == trackedJob.Id)
                         .ToListAsync(cancellationToken);
                     context.ServiceJobItems.RemoveRange(oldItems);
+                }
+
+                if (!hasInstallation)
+                {
+                    var repairItemsSum = validItems.Sum(i => i.UnitPrice * i.QuantityUsed);
+                    trackedJob.TotalAmount = FinancialCalculator.RoundMoney(
+                        Math.Max(0m, repairItemsSum + trackedJob.LaborCost + trackedJob.TaxAmount - trackedJob.DiscountAmount));
                 }
 
                 context.ServiceJobHistories.Add(new ServiceJobHistory
@@ -213,7 +338,13 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                     trackedJob.IsStockReserved,
                     reservationResult.Value,
                     customerId,
-                    customerAssetId));
+                    customerAssetId,
+                    trackedJob.ServiceProjectId));
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJobSaveResult>(ConcurrencyConflictMessage);
             }
             catch (Exception ex)
             {
@@ -230,6 +361,1254 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
         CancellationToken cancellationToken = default) =>
         await ChangeStatusCoreAsync(
             jobId, requestedStatus, null, null, null, changedBy, cancellationToken);
+
+    public async Task<Result<ServiceJobStatusChangeResult>> ChangeRepairStatusAsync(
+        int jobId,
+        RepairStatus requestedStatus,
+        string changedBy,
+        string? note = null,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJobStatusChangeResult>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<ServiceJobStatusChangeResult>("Geçerli bir tamir kaydı seçilmelidir.");
+        }
+
+        if (requestedStatus == RepairStatus.Delivered)
+        {
+            return await CompleteAsync(jobId, null, null, note, changedBy, cancellationToken);
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs
+                    .FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<ServiceJobStatusChangeResult>($"Tamir kaydı bulunamadı (ID: {jobId}).");
+                }
+
+                var previousJobStatus = job.Status;
+                var previousRepairStatus = job.RepairStatus;
+                var mappedJobStatus = requestedStatus switch
+                {
+                    RepairStatus.WaitingForParts => JobStatus.WaitingForParts,
+                    RepairStatus.Unrepairable or RepairStatus.Cancelled => JobStatus.Cancelled,
+                    RepairStatus.Delivered or RepairStatus.Completed => JobStatus.Completed,
+                    _ => JobStatus.InProgress
+                };
+
+                var actor = NormalizeUser(changedBy);
+                var nowUtc = DateTime.UtcNow;
+
+                if (mappedJobStatus == JobStatus.Cancelled)
+                {
+                    string referenceId = job.Id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    var activeReservations = await context.StockReservations
+                        .Where(r => r.ReferenceType == ReservationReferenceType &&
+                                    r.ReferenceId == referenceId &&
+                                    r.IsActive)
+                        .ToListAsync(cancellationToken);
+                    foreach (var res in activeReservations)
+                    {
+                        res.IsActive = false;
+                    }
+                    job.IsStockReserved = false;
+                }
+
+                job.RepairStatus = requestedStatus;
+                job.Status = mappedJobStatus;
+                job.ModifiedBy = actor;
+                job.ModifiedDate = nowUtc;
+
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = job.Id,
+                    Date = nowUtc,
+                    StatusChange = requestedStatus,
+                    JobStatusChange = mappedJobStatus,
+                    Action = "RepairStatusChanged",
+                    TechnicianNote = !string.IsNullOrWhiteSpace(note)
+                        ? note.Trim()
+                        : $"Durum değişikliği: {previousRepairStatus} → {requestedStatus}",
+                    Notes = $"Önceki tamir durumu: {previousRepairStatus}",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                var customer = await context.Customers.FindAsync([job.CustomerId], cancellationToken);
+                if (customer is not null)
+                {
+                    customer.LastInteractionDate = nowUtc;
+                }
+
+                context.CustomerActivities.Add(new CustomerActivity
+                {
+                    CustomerId = job.CustomerId,
+                    Type = mappedJobStatus == JobStatus.Completed ? ActivityType.ServiceJobCompleted : ActivityType.Updated,
+                    Description = $"Tamir durumu güncellendi: {previousRepairStatus} → {requestedStatus} (#{job.Id})",
+                    RelatedId = job.Id,
+                    RelatedType = "ServiceJob",
+                    CreatedBy = actor
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+
+                return Result.Success(new ServiceJobStatusChangeResult(
+                    job.Id,
+                    previousJobStatus,
+                    job.Status,
+                    job.CompletedDate));
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJobStatusChangeResult>(ConcurrencyConflictMessage);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJobStatusChangeResult>($"Tamir durumu güncellenemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<bool>> AddJobNoteAsync(
+        int jobId,
+        string note,
+        string performedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<bool>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<bool>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        var trimmed = note?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmed))
+        {
+            return Result.Failure<bool>("Not metni boş olamaz.");
+        }
+
+        if (trimmed.Length > 500)
+        {
+            return Result.Failure<bool>("Not metni en fazla 500 karakter olabilir.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var exists = await context.ServiceJobs.AnyAsync(j => j.Id == jobId, cancellationToken);
+                if (!exists)
+                {
+                    return Result.Failure<bool>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(performedBy);
+                var nowUtc = DateTime.UtcNow;
+
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "NoteAdded",
+                    TechnicianNote = trimmed,
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(true);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<bool>($"Not eklenemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<bool>> UpdateBenchCheckpointAsync(
+        int jobId,
+        string? benchLocation,
+        string? checkpointNote,
+        bool isPaused,
+        string updatedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<bool>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<bool>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<bool>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(updatedBy);
+                var nowUtc = DateTime.UtcNow;
+
+                var loc = string.IsNullOrWhiteSpace(benchLocation) ? null : benchLocation.Trim();
+                if (loc is { Length: > 80 }) loc = loc[..80];
+
+                var note = string.IsNullOrWhiteSpace(checkpointNote) ? null : checkpointNote.Trim();
+                if (note is { Length: > 500 }) note = note[..500];
+
+                job.BenchLocation = loc;
+                job.BenchCheckpointNote = note;
+                job.BenchPausedAtUtc = isPaused ? nowUtc : null;
+                job.ModifiedDate = nowUtc;
+
+                var summary = $"Raf/Tezgâh güncellendi: {(loc ?? "Belirtilmedi")} | {(isPaused ? "Beklemede" : "Aktif")}";
+                if (!string.IsNullOrWhiteSpace(note))
+                {
+                    summary += $" — Not: {note}";
+                }
+
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "BenchCheckpointUpdated",
+                    TechnicianNote = summary,
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(true);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<bool>($"Tezgâh/raf bilgisi güncellenemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<bool>> UpdateRepairMetadataAsync(
+        int jobId,
+        string? deviceProfileJson,
+        string? accessories,
+        string? physicalCondition,
+        int? partWarrantyMonths,
+        string? warrantyScopeNote,
+        bool? isRepeatRepair,
+        int? previousRelatedJobId,
+        string updatedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<bool>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<bool>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<bool>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(updatedBy);
+                var nowUtc = DateTime.UtcNow;
+
+                job.DeviceProfileJson = string.IsNullOrWhiteSpace(deviceProfileJson) ? null : deviceProfileJson;
+                job.Accessories = string.IsNullOrWhiteSpace(accessories) ? null : accessories.Trim();
+                job.PhysicalCondition = string.IsNullOrWhiteSpace(physicalCondition) ? null : physicalCondition.Trim();
+                job.PartWarrantyMonths = partWarrantyMonths is > 0 ? partWarrantyMonths : null;
+
+                var scopeNote = string.IsNullOrWhiteSpace(warrantyScopeNote) ? null : warrantyScopeNote.Trim();
+                if (scopeNote is { Length: > 300 }) scopeNote = scopeNote[..300];
+                job.WarrantyScopeNote = scopeNote;
+
+                if (job.CompletedDate.HasValue)
+                {
+                    var baseUtc = job.CompletedDate.Value.Kind == DateTimeKind.Utc
+                        ? job.CompletedDate.Value
+                        : DateTime.SpecifyKind(job.CompletedDate.Value, DateTimeKind.Utc);
+                    job.WarrantyEndDateUtc = job.PartWarrantyMonths is > 0
+                        ? baseUtc.AddMonths(job.PartWarrantyMonths.Value)
+                        : null;
+                }
+
+                if (isRepeatRepair.HasValue)
+                {
+                    job.IsRepeatRepair = isRepeatRepair.Value;
+                    job.PreviousRelatedJobId = isRepeatRepair.Value ? previousRelatedJobId : null;
+                }
+
+                job.ModifiedDate = nowUtc;
+
+                var warrantyText = job.PartWarrantyMonths is > 0 ? $"{job.PartWarrantyMonths} ay garanti" : "Garantisiz";
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "RepairMetadataUpdated",
+                    TechnicianNote = $"Cihaz teknik profili ve garanti güncellendi ({warrantyText}{(scopeNote != null ? $" — {scopeNote}" : "")})",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(true);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<bool>($"Cihaz profili/garanti güncellenemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<ServiceJobEvidence>> AddJobEvidenceAsync(
+        int jobId,
+        string kind,
+        byte[] contentBytes,
+        string originalFileName,
+        int? width,
+        int? height,
+        string? notes,
+        string capturedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJobEvidence>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<ServiceJobEvidence>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        if (contentBytes is null || contentBytes.Length == 0)
+        {
+            return Result.Failure<ServiceJobEvidence>("Kanıt dosyası boş olamaz.");
+        }
+
+        var sha256 = EvidenceStorageHelper.ComputeSha256Hex(contentBytes);
+        var safeKind = string.IsNullOrWhiteSpace(kind) ? ServiceJobEvidenceKind.IntakePhoto : kind.Trim();
+        if (safeKind.Length > 32) safeKind = safeKind[..32];
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var jobExists = await context.ServiceJobs.AnyAsync(j => j.Id == jobId, cancellationToken);
+                if (!jobExists)
+                {
+                    return Result.Failure<ServiceJobEvidence>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var duplicate = await context.ServiceJobEvidence
+                    .AnyAsync(e => e.ServiceJobId == jobId && e.Sha256 == sha256, cancellationToken);
+                if (duplicate)
+                {
+                    return Result.Failure<ServiceJobEvidence>("Bu kanıt dosyası bu kayda zaten ekli");
+                }
+
+                var relativePath = EvidenceStorageHelper.SaveJobEvidenceBytes(jobId, contentBytes, originalFileName);
+                var actor = NormalizeUser(capturedBy);
+                var nowUtc = DateTime.UtcNow;
+                var cleanNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+                if (cleanNotes is { Length: > 500 }) cleanNotes = cleanNotes[..500];
+
+                var evidence = new ServiceJobEvidence
+                {
+                    ServiceJobId = jobId,
+                    Kind = safeKind,
+                    RelativePath = relativePath,
+                    Sha256 = sha256,
+                    CapturedAtUtc = nowUtc,
+                    CapturedBy = actor,
+                    Width = width,
+                    Height = height,
+                    Notes = cleanNotes,
+                    IsDeleted = false
+                };
+
+                context.ServiceJobEvidence.Add(evidence);
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "EvidenceAdded",
+                    TechnicianNote = $"Kanıt eklendi ({ServiceJobEvidenceKind.GetDisplayName(safeKind)}) — SHA256: {sha256[..8]}",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(evidence);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJobEvidence>($"Kanıt kaydedilemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<bool>> DeleteJobEvidenceAsync(
+        int evidenceId,
+        string deletedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<bool>(authorization.Error);
+        }
+
+        if (evidenceId <= 0)
+        {
+            return Result.Failure<bool>("Geçerli bir kanıt kaydı seçilmelidir.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var evidence = await context.ServiceJobEvidence
+                    .FirstOrDefaultAsync(e => e.Id == evidenceId, cancellationToken);
+                if (evidence is null)
+                {
+                    return Result.Failure<bool>("Kanıt kaydı bulunamadı.");
+                }
+
+                var actor = NormalizeUser(deletedBy);
+                var nowUtc = DateTime.UtcNow;
+
+                evidence.IsDeleted = true;
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = evidence.ServiceJobId,
+                    Date = nowUtc,
+                    Action = "EvidenceDeleted",
+                    TechnicianNote = $"Kanıt silindi ({ServiceJobEvidenceKind.GetDisplayName(evidence.Kind)}) — SHA256: {evidence.Sha256[..Math.Min(8, evidence.Sha256.Length)]}",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(true);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<bool>($"Kanıt silinemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<bool>> UpdateFollowUpAndApprovalAsync(
+        int jobId,
+        DateTime? nextFollowUpUtc,
+        string? followUpNote,
+        bool? isCustomerApproved,
+        string? blockReason,
+        string updatedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<bool>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<bool>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<bool>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(updatedBy);
+                var nowUtc = DateTime.UtcNow;
+                var changes = new List<string>();
+
+                if (nextFollowUpUtc.HasValue)
+                {
+                    var utc = nextFollowUpUtc.Value.Kind == DateTimeKind.Utc
+                        ? nextFollowUpUtc.Value
+                        : nextFollowUpUtc.Value.ToUniversalTime();
+                    job.NextFollowUpUtc = utc;
+                    changes.Add($"Takip: {utc.ToLocalTime():dd.MM.yyyy HH:mm}");
+                }
+                else if (followUpNote != null && string.IsNullOrWhiteSpace(followUpNote))
+                {
+                    job.NextFollowUpUtc = null;
+                    job.FollowUpNote = null;
+                    changes.Add("Takip hatırlatması temizlendi");
+                }
+
+                if (!string.IsNullOrWhiteSpace(followUpNote))
+                {
+                    var trimmedNote = followUpNote.Trim();
+                    if (trimmedNote.Length > 400) trimmedNote = trimmedNote[..400];
+                    job.FollowUpNote = trimmedNote;
+                    changes.Add($"Not: {trimmedNote}");
+                }
+
+                if (isCustomerApproved.HasValue)
+                {
+                    job.IsCustomerApproved = isCustomerApproved.Value;
+                    job.ApprovalDate = isCustomerApproved.Value ? nowUtc : null;
+                    changes.Add(isCustomerApproved.Value ? "Müşteri onayı işaretlendi" : "Müşteri onayı kaldırıldı");
+                }
+
+                if (blockReason != null)
+                {
+                    var trimmedBlock = string.IsNullOrWhiteSpace(blockReason) ? null : blockReason.Trim();
+                    if (trimmedBlock is { Length: > 500 }) trimmedBlock = trimmedBlock[..500];
+                    job.BlockReason = trimmedBlock;
+                    changes.Add(trimmedBlock != null ? $"Bekleme nedeni: {trimmedBlock}" : "Bekleme nedeni temizlendi");
+                }
+
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+
+                if (changes.Count > 0)
+                {
+                    context.ServiceJobHistories.Add(new ServiceJobHistory
+                    {
+                        ServiceJobId = jobId,
+                        Date = nowUtc,
+                        Action = "FollowUpOrApprovalUpdated",
+                        TechnicianNote = string.Join(" | ", changes),
+                        UserId = actor,
+                        PerformedAt = nowUtc
+                    });
+                }
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(true);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<bool>($"Takip/onay güncellenemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    // @anchor: repair-in-place-edit-financial-lock
+    public async Task<Result<ServiceJob>> UpdateRepairDetailsAsync(
+        RepairDetailsUpdateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJob>(authorization.Error);
+        }
+
+        if (request is null || request.JobId <= 0)
+        {
+            return Result.Failure<ServiceJob>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        if (request.LaborCost < 0m || request.DiscountAmount < 0m)
+        {
+            return Result.Failure<ServiceJob>("İşçilik ve iskonto tutarları negatif olamaz.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs
+                    .Include(j => j.ServiceJobItems)
+                    .FirstOrDefaultAsync(j => j.Id == request.JobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<ServiceJob>($"İş emri bulunamadı (ID: {request.JobId}).");
+                }
+
+                var roundedLabor = FinancialCalculator.RoundMoney(request.LaborCost);
+                var roundedDiscount = FinancialCalculator.RoundMoney(request.DiscountAmount);
+                var isFinanciallyLocked = job.Status == JobStatus.Completed
+                    || job.RepairStatus == RepairStatus.Delivered
+                    || job.IsStockDeducted;
+
+                if (isFinanciallyLocked &&
+                    (Math.Abs(job.LaborCost - roundedLabor) > 0.001m || Math.Abs(job.DiscountAmount - roundedDiscount) > 0.001m))
+                {
+                    return Result.Failure<ServiceJob>(
+                        "Tamamlanmış, teslim edilmiş veya stok düşülmüş iş emrinde işçilik/iskonto değiştirilemez (finansal bütünlük kilidi).");
+                }
+
+                var actor = NormalizeUser(request.ChangedBy);
+                var nowUtc = DateTime.UtcNow;
+                var diffs = new List<string>();
+
+                var newBrand = string.IsNullOrWhiteSpace(request.DeviceBrand) ? null : request.DeviceBrand.Trim();
+                if (!string.Equals(job.DeviceBrand, newBrand, StringComparison.Ordinal))
+                {
+                    diffs.Add($"Marka: '{job.DeviceBrand ?? "-"}' -> '{newBrand ?? "-"}'");
+                    job.DeviceBrand = newBrand;
+                }
+
+                var newModel = string.IsNullOrWhiteSpace(request.DeviceModel) ? null : request.DeviceModel.Trim();
+                if (!string.Equals(job.DeviceModel, newModel, StringComparison.Ordinal))
+                {
+                    diffs.Add($"Model: '{job.DeviceModel ?? "-"}' -> '{newModel ?? "-"}'");
+                    job.DeviceModel = newModel;
+                }
+
+                var newSerial = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim();
+                if (!string.Equals(job.SerialNumber, newSerial, StringComparison.Ordinal))
+                {
+                    diffs.Add($"Seri No: '{job.SerialNumber ?? "-"}' -> '{newSerial ?? "-"}'");
+                    job.SerialNumber = newSerial;
+                }
+
+                var newDesc = (request.Description ?? string.Empty).Trim();
+                if (!string.Equals(job.Description, newDesc, StringComparison.Ordinal))
+                {
+                    diffs.Add("Arıza açıklaması güncellendi");
+                    job.Description = newDesc;
+                }
+
+                var newAccessories = string.IsNullOrWhiteSpace(request.Accessories) ? null : request.Accessories.Trim();
+                if (!string.Equals(job.Accessories, newAccessories, StringComparison.Ordinal))
+                {
+                    diffs.Add("Aksesuar bilgisi güncellendi");
+                    job.Accessories = newAccessories;
+                }
+
+                if (request.RepairDeviceCategoryId.HasValue)
+                    job.RepairDeviceCategoryId = request.RepairDeviceCategoryId;
+                if (request.RepairDeviceTypeId.HasValue)
+                    job.RepairDeviceTypeId = request.RepairDeviceTypeId;
+                if (request.CustomCategoryName is not null)
+                    job.CustomCategoryName = string.IsNullOrWhiteSpace(request.CustomCategoryName) ? null : request.CustomCategoryName.Trim();
+                if (request.CustomDeviceTypeName is not null)
+                    job.CustomDeviceTypeName = string.IsNullOrWhiteSpace(request.CustomDeviceTypeName) ? null : request.CustomDeviceTypeName.Trim();
+                if (request.DynamicSpecsJson is not null)
+                    job.DynamicSpecsJson = string.IsNullOrWhiteSpace(request.DynamicSpecsJson) ? null : request.DynamicSpecsJson.Trim();
+                if (request.ReceivedAccessoriesJson is not null)
+                    job.ReceivedAccessoriesJson = string.IsNullOrWhiteSpace(request.ReceivedAccessoriesJson) ? null : request.ReceivedAccessoriesJson.Trim();
+
+                if (!isFinanciallyLocked)
+                {
+                    if (Math.Abs(job.LaborCost - roundedLabor) > 0.001m)
+                    {
+                        diffs.Add($"İşçilik: {job.LaborCost:N2} -> {roundedLabor:N2} TL");
+                        job.LaborCost = roundedLabor;
+                    }
+
+                    if (Math.Abs(job.DiscountAmount - roundedDiscount) > 0.001m)
+                    {
+                        diffs.Add($"İskonto: {job.DiscountAmount:N2} -> {roundedDiscount:N2} TL");
+                        job.DiscountAmount = roundedDiscount;
+                    }
+
+                    var materialTotal = job.ServiceJobItems?.Sum(i => i.UnitPrice * i.QuantityUsed) ?? 0m;
+                    var computedTotal = FinancialCalculator.RoundMoney(
+                        Math.Max(0m, materialTotal + job.LaborCost + job.TaxAmount - job.DiscountAmount));
+                    job.TotalAmount = computedTotal;
+                    job.Price = computedTotal;
+                }
+
+                if (diffs.Count > 0)
+                {
+                    job.ModifiedDate = nowUtc;
+                    job.ModifiedBy = actor;
+                    context.ServiceJobHistories.Add(new ServiceJobHistory
+                    {
+                        ServiceJobId = job.Id,
+                        Date = nowUtc,
+                        Action = "RepairDetailsUpdated",
+                        TechnicianNote = string.Join(" | ", diffs),
+                        UserId = actor,
+                        PerformedAt = nowUtc
+                    });
+
+                    await context.SaveChangesAsync(cancellationToken);
+                }
+
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(job);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJob>($"Tamir kaydı güncellenemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    // @anchor: repair-diagnosis-quote-trail
+    public async Task<Result<ServiceJob>> RecordDiagnosisQuoteAsync(
+        int jobId,
+        string diagnosisSummary,
+        decimal quotedPrice,
+        string changedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJob>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<ServiceJob>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        if (string.IsNullOrWhiteSpace(diagnosisSummary))
+        {
+            return Result.Failure<ServiceJob>("Arıza tespit özeti boş olamaz.");
+        }
+
+        if (quotedPrice < 0m)
+        {
+            return Result.Failure<ServiceJob>("Tahmini teklif tutarı negatif olamaz.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<ServiceJob>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(changedBy);
+                var nowUtc = DateTime.UtcNow;
+                var cleanDiagnosis = diagnosisSummary.Trim();
+                if (cleanDiagnosis.Length > 1000) cleanDiagnosis = cleanDiagnosis[..1000];
+                var roundedQuote = FinancialCalculator.RoundMoney(quotedPrice);
+
+                job.DiagnosisSummary = cleanDiagnosis;
+                job.QuotedPrice = roundedQuote;
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "DiagnosisQuoteRecorded",
+                    TechnicianNote = $"Teşhis & Teklif: {roundedQuote:N2} TL — {(cleanDiagnosis.Length > 180 ? cleanDiagnosis[..180] + "..." : cleanDiagnosis)}",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(job);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJob>($"Teşhis/teklif kaydedilemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<ServiceJob>> RecordCustomerQuoteApprovalAsync(
+        int jobId,
+        decimal approvedAmount,
+        string channel,
+        string? note,
+        string changedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJob>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<ServiceJob>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        if (approvedAmount < 0m)
+        {
+            return Result.Failure<ServiceJob>("Onaylanan tutar negatif olamaz.");
+        }
+
+        var safeChannel = (channel ?? string.Empty).Trim() switch
+        {
+            "WhatsApp" => "WhatsApp",
+            "Telefon" => "Telefon",
+            "YuzYuze" or "Yüz Yüze" => "YuzYuze",
+            _ => "WhatsApp"
+        };
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<ServiceJob>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(changedBy);
+                var nowUtc = DateTime.UtcNow;
+                var roundedApproved = FinancialCalculator.RoundMoney(approvedAmount);
+
+                job.IsCustomerApproved = true;
+                job.ApprovalDate = nowUtc;
+                job.QuoteApprovedAtUtc = nowUtc;
+                job.QuoteApprovedAmount = roundedApproved;
+                job.QuoteApprovalChannel = safeChannel;
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+
+                var channelDisplay = safeChannel == "YuzYuze" ? "Yüz Yüze" : safeChannel;
+                var noteSuffix = string.IsNullOrWhiteSpace(note) ? string.Empty : $" | Not: {note.Trim()}";
+
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "CustomerQuoteApproved",
+                    TechnicianNote = $"Müşteri fiyat onayı kaydedildi: {roundedApproved:N2} TL ({channelDisplay}){noteSuffix}",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(job);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJob>($"Müşteri onayı kaydedilemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    // @anchor: repair-bench-timer-burnin
+    public async Task<Result<ServiceJob>> ToggleBenchWorkSessionAsync(
+        int jobId,
+        bool startWork,
+        string? pauseNote,
+        string changedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJob>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<ServiceJob>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<ServiceJob>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(changedBy);
+                var nowUtc = DateTime.UtcNow;
+                string action;
+                string historyNote;
+
+                if (startWork)
+                {
+                    job.StartedAt = nowUtc;
+                    job.BenchPausedAtUtc = null;
+                    action = "BenchWorkStarted";
+                    historyNote = "Tezgâha alındı";
+                }
+                else
+                {
+                    int elapsedMinutes = 0;
+                    if (job.StartedAt.HasValue)
+                    {
+                        var startUtc = job.StartedAt.Value.Kind == DateTimeKind.Utc
+                            ? job.StartedAt.Value
+                            : job.StartedAt.Value.ToUniversalTime();
+                        var rawMinutes = (int)Math.Round((nowUtc - startUtc).TotalMinutes);
+                        elapsedMinutes = Math.Clamp(Math.Max(1, rawMinutes), 1, 1440);
+                        job.ActualDuration = (job.ActualDuration ?? 0) + elapsedMinutes;
+                    }
+
+                    job.StartedAt = null;
+                    job.BenchPausedAtUtc = nowUtc;
+                    if (!string.IsNullOrWhiteSpace(pauseNote))
+                    {
+                        var cleanNote = pauseNote.Trim();
+                        if (cleanNote.Length > 500) cleanNote = cleanNote[..500];
+                        job.BenchCheckpointNote = cleanNote;
+                    }
+
+                    action = "BenchWorkPaused";
+                    historyNote = elapsedMinutes > 0
+                        ? $"Tezgâh duraklatıldı (+{elapsedMinutes} dk)"
+                        : "Tezgâh duraklatıldı";
+                }
+
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = action,
+                    TechnicianNote = historyNote,
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(job);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJob>($"Tezgâh oturumu güncellenemedi: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<ServiceJob>> StartBurnInTestAsync(
+        int jobId,
+        int durationHours,
+        string changedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJob>(authorization.Error);
+        }
+
+        if (jobId <= 0)
+        {
+            return Result.Failure<ServiceJob>("Geçerli bir iş emri seçilmelidir.");
+        }
+
+        if (durationHours is not (4 or 12 or 24))
+        {
+            return Result.Failure<ServiceJob>("Burn-in test süresi 4, 12 veya 24 saat olmalıdır.");
+        }
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<ServiceJob>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var actor = NormalizeUser(changedBy);
+                var nowUtc = DateTime.UtcNow;
+
+                job.BurnInStartedAtUtc = nowUtc;
+                job.BurnInTargetEndUtc = nowUtc.AddHours(durationHours);
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "BurnInTestStarted",
+                    TechnicianNote = $"Burn-in testi başlatıldı ({durationHours}s)",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(job);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJob>($"Burn-in testi başlatılamadı: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
+
+    // @anchor: repair-safe-part-return-reversal
+    public async Task<Result<ServiceJob>> ReturnOrAdjustJobPartAsync(
+        int jobId,
+        int serviceJobItemId,
+        decimal returnQuantity,
+        string reason,
+        string changedBy,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+        {
+            return Result.Failure<ServiceJob>(authorization.Error);
+        }
+
+        if (jobId <= 0 || serviceJobItemId <= 0)
+        {
+            return Result.Failure<ServiceJob>("Geçerli bir iş emri ve parça satırı seçilmelidir.");
+        }
+
+        if (returnQuantity <= 0m || returnQuantity != Math.Truncate(returnQuantity))
+        {
+            return Result.Failure<ServiceJob>("İade miktarı pozitif tam sayı olmalıdır.");
+        }
+
+        var cleanReason = (reason ?? string.Empty).Trim();
+        if (cleanReason.Length < 5)
+        {
+            return Result.Failure<ServiceJob>("Parça iade/telafi gerekçesi en az 5 karakter olmalıdır.");
+        }
+
+        if (cleanReason.Length > 400)
+        {
+            cleanReason = cleanReason[..400];
+        }
+
+        var qtyToReturn = (int)returnQuantity;
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var job = await context.ServiceJobs
+                    .Include(j => j.ServiceJobItems)
+                        .ThenInclude(i => i.Product)
+                    .FirstOrDefaultAsync(j => j.Id == jobId, cancellationToken);
+                if (job is null)
+                {
+                    return Result.Failure<ServiceJob>($"İş emri bulunamadı (ID: {jobId}).");
+                }
+
+                var existingItem = job.ServiceJobItems.FirstOrDefault(i => i.Id == serviceJobItemId);
+                if (existingItem is null)
+                {
+                    return Result.Failure<ServiceJob>("İade edilecek parça satırı bulunamadı.");
+                }
+
+                if (qtyToReturn > existingItem.QuantityUsed)
+                {
+                    return Result.Failure<ServiceJob>(
+                        $"İade miktarı kullanılan miktardan ({existingItem.QuantityUsed}) büyük olamaz.");
+                }
+
+                var actor = NormalizeUser(changedBy);
+                var nowUtc = DateTime.UtcNow;
+                var productName = existingItem.Product?.ProductName ?? $"Ürün #{existingItem.ProductId}";
+                var reversalAmount = FinancialCalculator.RoundMoney(existingItem.UnitPrice * qtyToReturn);
+                var productId = existingItem.ProductId;
+                var unitCost = existingItem.UnitCost;
+
+                // 1) Parça satırını güncelle veya kaldır
+                existingItem.QuantityUsed -= qtyToReturn;
+                if (existingItem.QuantityUsed <= 0)
+                {
+                    job.ServiceJobItems.Remove(existingItem);
+                    context.ServiceJobItems.Remove(existingItem);
+                }
+
+                // 2) Stok düşülmüşse stoğu ve StockTransaction hareketini geri yükle
+                if (job.IsStockDeducted && productId.HasValue)
+                {
+                    var originalRef = $"SERVICE-JOB-{jobId}";
+                    var priorWarehouseId = await context.StockTransactions.AsNoTracking()
+                        .Where(st => st.ReferenceId == originalRef && st.ProductId == productId.Value && st.SourceWarehouseId != null)
+                        .OrderByDescending(st => st.Date)
+                        .Select(st => st.SourceWarehouseId)
+                        .FirstOrDefaultAsync(cancellationToken);
+
+                    Inventory? targetInventory = null;
+                    if (priorWarehouseId.HasValue)
+                    {
+                        targetInventory = await context.Inventories
+                            .FirstOrDefaultAsync(inv => inv.ProductId == productId.Value && inv.WarehouseId == priorWarehouseId.Value, cancellationToken);
+                    }
+
+                    targetInventory ??= await context.Inventories
+                        .FirstOrDefaultAsync(inv => inv.ProductId == productId.Value, cancellationToken);
+
+                    int? resolvedWarehouseId = targetInventory?.WarehouseId ?? priorWarehouseId;
+                    if (targetInventory is not null)
+                    {
+                        targetInventory.Quantity += qtyToReturn;
+                    }
+                    else
+                    {
+                        var fallbackWarehouseId = await context.Warehouses.AsNoTracking()
+                            .OrderBy(w => w.Id)
+                            .Select(w => (int?)w.Id)
+                            .FirstOrDefaultAsync(cancellationToken);
+                        if (fallbackWarehouseId.HasValue)
+                        {
+                            resolvedWarehouseId = fallbackWarehouseId.Value;
+                            context.Inventories.Add(new Inventory
+                            {
+                                ProductId = productId.Value,
+                                WarehouseId = fallbackWarehouseId.Value,
+                                Quantity = qtyToReturn
+                            });
+                        }
+                    }
+
+                    var product = await context.Products.FirstOrDefaultAsync(p => p.Id == productId.Value, cancellationToken);
+                    if (product is not null)
+                    {
+                        product.TotalStockQuantity += qtyToReturn;
+                    }
+
+                    context.StockTransactions.Add(new StockTransaction
+                    {
+                        ProductId = productId.Value,
+                        TargetWarehouseId = resolvedWarehouseId,
+                        Quantity = qtyToReturn,
+                        UnitCost = unitCost,
+                        TransactionType = StockTransactionType.ReturnFromCustomer,
+                        Description = $"İş Emri #{jobId} parça iade/telafi: {cleanReason}",
+                        ReferenceId = $"SERVICE-JOB-{jobId}-RET",
+                        Date = nowUtc,
+                        UserId = actor
+                    });
+                }
+
+                // 3) İş emri toplam tutarını yeniden hesapla ve cariye ters alacak/mahsup kaydı ekle (silme YOK)
+                var materialTotal = job.ServiceJobItems.Sum(i => i.UnitPrice * i.QuantityUsed);
+                var recomputedTotal = FinancialCalculator.RoundMoney(
+                    Math.Max(0m, materialTotal + job.LaborCost + job.TaxAmount - job.DiscountAmount));
+                job.TotalAmount = recomputedTotal;
+                job.Price = recomputedTotal;
+
+                var existingDebit = await context.Transactions
+                    .Where(t => t.ServiceJobId == jobId && t.Type == TransactionType.Debt)
+                    .OrderByDescending(t => t.Date)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (existingDebit is not null && reversalAmount > 0m)
+                {
+                    existingDebit.RemainingAmount = FinancialCalculator.RoundMoney(
+                        Math.Max(0m, existingDebit.RemainingAmount - reversalAmount));
+
+                    context.Transactions.Add(new Transaction
+                    {
+                        CustomerId = job.CustomerId,
+                        ServiceJobId = jobId,
+                        Amount = reversalAmount,
+                        RemainingAmount = 0m,
+                        Date = nowUtc,
+                        Type = TransactionType.CreditNote,
+                        Description = $"İş Emri #{jobId} Parça İade/Telafi Mahsubu ({productName} x{qtyToReturn})",
+                        DetailedNote = cleanReason,
+                        RecordedByUser = actor
+                    });
+                }
+
+                // 4) Zorunlu denetim izi
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+                context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = jobId,
+                    Date = nowUtc,
+                    Action = "PartReturnedOrAdjusted",
+                    TechnicianNote = $"Parça İade/Telafi: {productName} x{qtyToReturn} — Gerekçe: {cleanReason}",
+                    UserId = actor,
+                    PerformedAt = nowUtc
+                });
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitIfPresentAsync(transaction, cancellationToken);
+                return Result.Success(job);
+            }
+            catch (Exception ex)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJob>($"Parça iade/telafi işlemi tamamlanamadı: {ex.Message}");
+            }
+        }, cancellationToken: cancellationToken);
+    }
 
     public async Task<Result<ServiceJobStatusChangeResult>> CompleteAsync(
         int jobId,
@@ -1198,6 +2577,7 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                 installation.Notes = request.Notes;
 
                 job.AssignedTechnicianId = installation.TechnicianId;
+                job.AssignedUserId = installation.TechnicianId ?? job.AssignedUserId;
                 job.AssignedTechnician = installation.TechnicianName;
                 job.Status = JobStatus.InstallationPlanned;
                 job.ModifiedDate = now;
@@ -1270,6 +2650,7 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                 installation.LaborHours = Math.Max(0m, request.LaborHours);
 
                 job.AssignedTechnicianId = installation.TechnicianId;
+                job.AssignedUserId = installation.TechnicianId ?? job.AssignedUserId;
                 job.AssignedTechnician = installation.TechnicianName;
                 job.ModifiedDate = now;
 
@@ -1695,6 +3076,11 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                 return Result.Success(new ServiceJobStatusChangeResult(
                     job.Id, previousStatus, job.Status, job.CompletedDate));
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJobStatusChangeResult>(ConcurrencyConflictMessage);
+            }
             catch (Exception ex)
             {
                 await RollbackIfPresentAsync(transaction, cancellationToken);
@@ -1775,6 +3161,11 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                 await context.SaveChangesAsync(cancellationToken);
                 await CommitIfPresentAsync(transaction, cancellationToken);
                 return Result.Success(new ServiceJobDeleteResult(jobId));
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                await RollbackIfPresentAsync(transaction, cancellationToken);
+                return Result.Failure<ServiceJobDeleteResult>(ConcurrencyConflictMessage);
             }
             catch (Exception ex)
             {
@@ -1859,6 +3250,17 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
 
                 if (requestedStatus == JobStatus.Completed || requestedStatus == JobStatus.InstallationCompleted)
                 {
+                    var repairItemsSum = await context.ServiceJobItems
+                        .AsNoTracking()
+                        .Where(i => i.ServiceJobId == job.Id)
+                        .SumAsync(i => (decimal?)(i.UnitPrice * i.QuantityUsed), cancellationToken) ?? 0m;
+                    var computedTotal = FinancialCalculator.RoundMoney(
+                        Math.Max(0m, repairItemsSum + job.LaborCost + job.TaxAmount - job.DiscountAmount));
+                    if (computedTotal > 0m || job.TotalAmount <= 0m)
+                    {
+                        job.TotalAmount = computedTotal;
+                    }
+
                     var completion = await ApplyStockCompletionAsync(context, job, cancellationToken);
                     if (completion.IsFailure)
                     {
@@ -1868,6 +3270,11 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
 
                     job.CompletedDate = DateTime.UtcNow;
                     job.RepairStatus = RepairStatus.Delivered;
+                    job.BenchPausedAtUtc = null;
+                    if (job.PartWarrantyMonths is > 0)
+                    {
+                        job.WarrantyEndDateUtc = job.CompletedDate.Value.AddMonths(job.PartWarrantyMonths.Value);
+                    }
                     await ApplyCustomerCompletionAsync(context, job, NormalizeUser(changedBy), cancellationToken);
                 }
 
@@ -2337,16 +3744,81 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
             }
             else
             {
-                existingPayment.Amount = paidAmount.Value;
-                existingPayment.Description = $"İş Emri #{job.Id} Teslimat Tahsilatı ({PaymentMethodLabels.Map(method)})";
+                // Append-only: mevcut finansal kaydı yerinde ezme; yalnız tutar farkı varsa ek tahsilat/ters düzeltme yaz
+                var totalRecordedPayments = await context.Transactions.AsNoTracking()
+                    .Where(t => t.CustomerId == job.CustomerId && t.ServiceJobId == job.Id && t.Type == TransactionType.Payment)
+                    .SumAsync(t => t.Amount, cancellationToken);
+                var delta = Math.Round(paidAmount.Value - totalRecordedPayments, 2, MidpointRounding.AwayFromZero);
 
-                var existingCash = await context.CashTransactions
-                    .FirstOrDefaultAsync(c => c.ReferenceNumber == $"JOB-{job.Id}", cancellationToken);
-                if (existingCash is not null)
+                if (delta > 0m)
                 {
-                    existingCash.Amount = paidAmount.Value;
-                    existingCash.PaymentMethod = method;
-                    existingCash.TransactionType = cashType;
+                    var nowUtc = DateTime.UtcNow;
+                    context.Transactions.Add(new Transaction
+                    {
+                        CustomerId = job.CustomerId,
+                        ServiceJobId = job.Id,
+                        Amount = delta,
+                        RemainingAmount = 0m,
+                        Date = nowUtc,
+                        PaymentMethod = method,
+                        Type = TransactionType.Payment,
+                        Description = $"İş Emri #{job.Id} Ek Teslimat Tahsilatı ({PaymentMethodLabels.Map(method)})",
+                        RecordedByUser = changedBy,
+                        ReconciliationKey = $"{paymentKey}_ADJ_{nowUtc:yyyyMMddHHmmssfff}"
+                    });
+
+                    context.CashTransactions.Add(new CashTransaction
+                    {
+                        CustomerId = job.CustomerId,
+                        Amount = delta,
+                        Date = nowUtc,
+                        TransactionType = cashType,
+                        PaymentMethod = method,
+                        Description = $"İş Emri #{job.Id} Ek Teslimat Tahsilatı",
+                        Category = "Servis Geliri",
+                        ReferenceNumber = $"JOB-{job.Id}-ADJ",
+                        CreatedBy = changedBy,
+                        CreatedAt = nowUtc
+                    });
+                }
+                else if (delta < 0m)
+                {
+                    var refundAbs = Math.Abs(delta);
+                    var nowUtc = DateTime.UtcNow;
+                    var reverseCashType = method switch
+                    {
+                        PaymentMethod.CreditCard => CashTransactionType.CardExpense,
+                        PaymentMethod.BankTransfer => CashTransactionType.TransferExpense,
+                        _ => CashTransactionType.CashExpense
+                    };
+
+                    context.Transactions.Add(new Transaction
+                    {
+                        CustomerId = job.CustomerId,
+                        ServiceJobId = job.Id,
+                        Amount = refundAbs,
+                        RemainingAmount = 0m,
+                        Date = nowUtc,
+                        PaymentMethod = method,
+                        Type = TransactionType.Debt,
+                        Description = $"İş Emri #{job.Id} Tahsilat Düzeltme / Storno ({PaymentMethodLabels.Map(method)})",
+                        RecordedByUser = changedBy,
+                        ReconciliationKey = $"{paymentKey}_REV_{nowUtc:yyyyMMddHHmmssfff}"
+                    });
+
+                    context.CashTransactions.Add(new CashTransaction
+                    {
+                        CustomerId = job.CustomerId,
+                        Amount = refundAbs,
+                        Date = nowUtc,
+                        TransactionType = reverseCashType,
+                        PaymentMethod = method,
+                        Description = $"İş Emri #{job.Id} Tahsilat Düzeltme / Storno",
+                        Category = "Servis İade",
+                        ReferenceNumber = $"JOB-{job.Id}-REV",
+                        CreatedBy = changedBy,
+                        CreatedAt = nowUtc
+                    });
                 }
             }
         }
@@ -2591,5 +4063,414 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
             await context.SaveChangesAsync(cancellationToken);
             return Result.Success();
         }, cancellationToken: cancellationToken);
+    }
+
+    public async Task<Result<RepairRepeatCheckResult?>> FindRepeatRepairAsync(
+        int customerId,
+        string? serialNumber,
+        string? deviceBrand,
+        string? deviceModel,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(ct);
+            var match = await FindRepeatRepairCoreAsync(
+                context,
+                customerId,
+                serialNumber,
+                deviceBrand,
+                deviceModel,
+                DateTime.UtcNow,
+                ct);
+            return Result.Success(match);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Tekrar-arıza geçmişi kontrol edilirken hata oluştu. CustomerId={CustomerId}", customerId);
+            return Result.Failure<RepairRepeatCheckResult?>("Tekrar-arıza geçmişi kontrol edilirken bir sorun oluştu.");
+        }
+    }
+
+    public async Task<Result<IReadOnlyList<CustomerAsset>>> GetCustomerAssetsAsync(
+        int customerId,
+        CancellationToken ct = default)
+    {
+        if (customerId <= 0)
+            return Result.Success<IReadOnlyList<CustomerAsset>>(Array.Empty<CustomerAsset>());
+
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(ct);
+            var assets = await context.CustomerAssets
+                .AsNoTracking()
+                .Where(a => a.CustomerId == customerId)
+                .OrderBy(a => a.Category)
+                .ThenBy(a => a.Brand)
+                .ToListAsync(ct);
+
+            return Result.Success<IReadOnlyList<CustomerAsset>>(assets);
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(ex, "Müşteri cihazları yüklenirken hata oluştu. CustomerId={CustomerId}", customerId);
+            return Result.Failure<IReadOnlyList<CustomerAsset>>("Müşteri cihazları yüklenirken bir sorun oluştu.");
+        }
+    }
+
+    public async Task<Result<RepairIntakeResult>> CreateRepairIntakeAsync(
+        RepairIntakeRequest request,
+        CancellationToken ct = default)
+    {
+        var authorization = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (authorization.IsFailure)
+            return Result.Failure<RepairIntakeResult>(authorization.Error);
+
+        if (request is null)
+            return Result.Failure<RepairIntakeResult>("Arıza kabul isteği boş olamaz.");
+
+        if (request.CustomerId <= 0)
+            return Result.Failure<RepairIntakeResult>("Geçerli bir müşteri seçilmelidir.");
+
+        if (request.IsNewAsset && (string.IsNullOrWhiteSpace(request.DeviceBrand) || string.IsNullOrWhiteSpace(request.DeviceModel)))
+            return Result.Failure<RepairIntakeResult>("Yeni cihaz için Marka ve Model zorunludur.");
+
+        if (!request.IsNewAsset && (!request.ExistingAssetId.HasValue || request.ExistingAssetId.Value <= 0))
+            return Result.Failure<RepairIntakeResult>("Lütfen kayıtlı bir cihaz seçin veya yeni cihaz ekleyin.");
+
+        if (string.IsNullOrWhiteSpace(request.FaultSymptom))
+            return Result.Failure<RepairIntakeResult>("Arıza / şikayet bilgisi zorunludur.");
+
+        // 1) Fotoğraf kopyalama + SHA-256 hesabı ExecuteInTransactionAsync DIŞINDA yapılır (retry anında yetim dosya = 0)
+        var preparedPhotos = new List<(string RelativePath, string Sha256)>();
+        string? photoPathsJson = null;
+        if (request.SourcePhotoPaths is { Count: > 0 })
+        {
+            var seenHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var root = EvidenceStorageHelper.GetPortableRoot();
+
+            foreach (var src in request.SourcePhotoPaths)
+            {
+                if (string.IsNullOrWhiteSpace(src) || !File.Exists(src))
+                    continue;
+
+                try
+                {
+                    var bytes = await File.ReadAllBytesAsync(src, ct);
+                    if (bytes.Length == 0)
+                        continue;
+
+                    var sha256 = EvidenceStorageHelper.ComputeSha256Hex(bytes);
+                    if (!seenHashes.Add(sha256))
+                        continue;
+
+                    var ext = Path.GetExtension(src);
+                    if (string.IsNullOrWhiteSpace(ext) || ext.Length > 10)
+                        ext = ".jpg";
+                    ext = ext.ToLowerInvariant();
+
+                    var prefix = sha256.Length >= 2 ? sha256[..2] : "00";
+                    var relativePath = $"Storage/Evidence/Intake/{prefix}/{sha256}{ext}";
+                    var fullPath = Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar));
+                    var dir = Path.GetDirectoryName(fullPath);
+                    if (!string.IsNullOrEmpty(dir))
+                        Directory.CreateDirectory(dir);
+
+                    if (!File.Exists(fullPath))
+                        await File.WriteAllBytesAsync(fullPath, bytes, ct);
+
+                    preparedPhotos.Add((relativePath, sha256));
+                }
+                catch (IOException)
+                {
+                    // Okunamayan tekil fotoğraf kaydı engellemez; geçerli fotoğraflar korunur.
+                }
+            }
+
+            if (preparedPhotos.Count > 0)
+            {
+                photoPathsJson = System.Text.Json.JsonSerializer.Serialize(
+                    preparedPhotos.Select(p => p.RelativePath).ToList());
+            }
+        }
+
+        try
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(ct);
+
+            return await context.ExecuteInTransactionAsync(async transaction =>
+            {
+                try
+                {
+                    var nowUtc = DateTime.UtcNow;
+                    var actor = string.IsNullOrWhiteSpace(request.CreatedBy) ? "System" : request.CreatedBy.Trim();
+
+                    var customerInDb = await context.Customers.FindAsync(new object[] { request.CustomerId }, ct);
+                    if (customerInDb is null || customerInDb.IsDeleted)
+                    {
+                        if (transaction is not null)
+                            await transaction.RollbackAsync(ct);
+                        return Result.Failure<RepairIntakeResult>("Seçilen müşteri veritabanında bulunamadı.");
+                    }
+
+                    int? assetId = null;
+                    string? effectiveBrand = request.DeviceBrand?.Trim();
+                    string? effectiveModel = request.DeviceModel?.Trim();
+                    string? effectiveSerial = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim();
+
+                    // 2) Cihaz varlığı: (CustomerId, normalized SerialNumber) ile tekilleştir
+                    if (request.IsNewAsset)
+                    {
+                        CustomerAsset? existingBySerial = null;
+                        if (!string.IsNullOrEmpty(effectiveSerial))
+                        {
+                            existingBySerial = await context.CustomerAssets
+                                .FirstOrDefaultAsync(
+                                    a => a.CustomerId == request.CustomerId &&
+                                         a.SerialNumber != null &&
+                                         EF.Functions.ILike(a.SerialNumber, effectiveSerial),
+                                    ct);
+                        }
+
+                        if (existingBySerial is not null)
+                        {
+                            existingBySerial.Status = AssetStatus.NeedsRepair;
+                            if (!string.IsNullOrWhiteSpace(request.AssetLocation))
+                                existingBySerial.Location = request.AssetLocation.Trim();
+                            assetId = existingBySerial.Id;
+                            effectiveBrand = string.IsNullOrWhiteSpace(effectiveBrand) ? existingBySerial.Brand : effectiveBrand;
+                            effectiveModel = string.IsNullOrWhiteSpace(effectiveModel) ? existingBySerial.Model : effectiveModel;
+                        }
+                        else
+                        {
+                            var newAsset = new CustomerAsset
+                            {
+                                CustomerId = request.CustomerId,
+                                Category = request.Category,
+                                Brand = effectiveBrand ?? string.Empty,
+                                Model = effectiveModel ?? string.Empty,
+                                SerialNumber = effectiveSerial,
+                                Location = string.IsNullOrWhiteSpace(request.AssetLocation) ? null : request.AssetLocation.Trim(),
+                                Status = AssetStatus.NeedsRepair,
+                                CreatedDate = nowUtc
+                            };
+                            context.CustomerAssets.Add(newAsset);
+                            await context.SaveChangesAsync(ct);
+                            assetId = newAsset.Id;
+                        }
+                    }
+                    else if (request.ExistingAssetId.HasValue)
+                    {
+                        var assetInDb = await context.CustomerAssets.FindAsync(new object[] { request.ExistingAssetId.Value }, ct);
+                        if (assetInDb is not null)
+                        {
+                            assetInDb.Status = AssetStatus.NeedsRepair;
+                            assetId = assetInDb.Id;
+                            effectiveBrand = string.IsNullOrWhiteSpace(effectiveBrand) ? assetInDb.Brand : effectiveBrand;
+                            effectiveModel = string.IsNullOrWhiteSpace(effectiveModel) ? assetInDb.Model : effectiveModel;
+                            effectiveSerial = string.IsNullOrWhiteSpace(effectiveSerial) ? assetInDb.SerialNumber?.Trim() : effectiveSerial;
+                        }
+                        else
+                        {
+                            assetId = request.ExistingAssetId.Value;
+                        }
+                    }
+
+                    // 3) Tekrar-arıza / garanti kontrolü (önizleme ile tek ortak yardımcı)
+                    var repeatMatch = await FindRepeatRepairCoreAsync(
+                        context,
+                        request.CustomerId,
+                        effectiveSerial,
+                        effectiveBrand,
+                        effectiveModel,
+                        nowUtc,
+                        ct);
+
+                    var rawIssue = !string.IsNullOrWhiteSpace(request.FaultSymptom)
+                        ? request.FaultSymptom.Trim()
+                        : (request.Description ?? string.Empty).Trim();
+                    var shortIssue = rawIssue.Length > 60 ? rawIssue[..60].Trim() : rawIssue;
+                    var titleParts = $"{effectiveBrand} {effectiveModel}".Trim();
+                    var ticketTitle = string.IsNullOrWhiteSpace(titleParts)
+                        ? (string.IsNullOrWhiteSpace(shortIssue) ? "Arıza / Tamir Kaydı" : shortIssue)
+                        : (string.IsNullOrWhiteSpace(shortIssue) ? titleParts : $"{titleParts} - {shortIssue}");
+
+                    var cleanAccessories = request.Accessories?
+                        .Where(a => !string.IsNullOrWhiteSpace(a))
+                        .Select(a => a.Trim())
+                        .ToList();
+
+                    var effectiveDeviceTypeName = !string.IsNullOrWhiteSpace(request.CustomDeviceTypeName)
+                        ? request.CustomDeviceTypeName.Trim()
+                        : (string.IsNullOrWhiteSpace(request.DeviceTypeName) ? null : request.DeviceTypeName.Trim());
+                    var effectiveCategoryName = string.IsNullOrWhiteSpace(request.CustomCategoryName)
+                        ? null
+                        : request.CustomCategoryName.Trim();
+                    var effectiveReceivedAccessoriesJson = !string.IsNullOrWhiteSpace(request.ReceivedAccessoriesJson)
+                        ? request.ReceivedAccessoriesJson.Trim()
+                        : (cleanAccessories is { Count: > 0 } ? System.Text.Json.JsonSerializer.Serialize(cleanAccessories) : null);
+
+                    var createdTicket = new ServiceJob
+                    {
+                        CustomerId = request.CustomerId,
+                        CustomerAssetId = assetId,
+                        Title = ticketTitle,
+                        ServiceJobType = ServiceJobType.Fault,
+                        WorkOrderType = WorkOrderType.Repair,
+                        WorkflowStatus = WorkflowStatus.Draft,
+                        JobCategory = request.Category,
+                        RepairDeviceCategoryId = request.RepairDeviceCategoryId,
+                        RepairDeviceTypeId = request.RepairDeviceTypeId,
+                        CustomCategoryName = effectiveCategoryName,
+                        CustomDeviceTypeName = effectiveDeviceTypeName,
+                        DynamicSpecsJson = string.IsNullOrWhiteSpace(request.DynamicSpecsJson) ? null : request.DynamicSpecsJson.Trim(),
+                        ReceivedAccessoriesJson = effectiveReceivedAccessoriesJson,
+                        Priority = request.Priority,
+                        Description = string.IsNullOrWhiteSpace(effectiveDeviceTypeName)
+                            ? $"ARIZA: {request.FaultSymptom.Trim()}\n\n{request.Description?.Trim()}"
+                            : $"CİHAZ TİPİ: {effectiveDeviceTypeName}\nARIZA: {request.FaultSymptom.Trim()}\n\n{request.Description?.Trim()}",
+                        PhysicalCondition = request.PhysicalCondition?.Trim(),
+                        Accessories = cleanAccessories is { Count: > 0 } ? string.Join(", ", cleanAccessories) : null,
+                        DeviceBrand = effectiveBrand,
+                        DeviceModel = effectiveModel,
+                        SerialNumber = effectiveSerial,
+                        DeviceProfileJson = request.DeviceProfileJson,
+                        IsRepeatRepair = repeatMatch is not null,
+                        PreviousRelatedJobId = repeatMatch?.PreviousJobId,
+                        Status = JobStatus.Pending,
+                        RepairStatus = RepairStatus.Registered,
+                        LaborCost = request.LaborCost,
+                        TotalAmount = FinancialCalculator.RoundMoney(Math.Max(0m, request.LaborCost)),
+                        CreatedDate = nowUtc,
+                        CreatedBy = actor,
+                        PhotoPathsJson = photoPathsJson
+                    };
+
+                    context.ServiceJobs.Add(createdTicket);
+                    await context.SaveChangesAsync(ct);
+
+                    // 4) Giriş kanıtlarını ServiceJobEvidence tablosuna kaydet
+                    foreach (var photo in preparedPhotos)
+                    {
+                        context.ServiceJobEvidence.Add(new ServiceJobEvidence
+                        {
+                            ServiceJobId = createdTicket.Id,
+                            Kind = ServiceJobEvidenceKind.IntakePhoto,
+                            RelativePath = photo.RelativePath,
+                            Sha256 = photo.Sha256,
+                            CapturedAtUtc = nowUtc,
+                            CapturedBy = actor,
+                            IsDeleted = false
+                        });
+                    }
+
+                    // 5) İlk tarihçe kaydı ("Created")
+                    context.ServiceJobHistories.Add(new ServiceJobHistory
+                    {
+                        ServiceJobId = createdTicket.Id,
+                        Date = nowUtc,
+                        StatusChange = RepairStatus.Registered,
+                        JobStatusChange = JobStatus.Pending,
+                        Action = "Created",
+                        TechnicianNote = "Cihaz Kabul Edildi",
+                        UserId = actor,
+                        PerformedAt = nowUtc
+                    });
+
+                    // 6) Müşteri son etkileşim tarihi + aktivite kaydı
+                    customerInDb.LastInteractionDate = nowUtc;
+                    createdTicket.Customer = customerInDb;
+
+                    context.CustomerActivities.Add(new CustomerActivity
+                    {
+                        CustomerId = request.CustomerId,
+                        Type = ActivityType.ServiceJobCreated,
+                        Description = $"Yeni tamir kaydı oluşturuldu: #{createdTicket.Id} - {createdTicket.DeviceBrand} {createdTicket.DeviceModel}",
+                        RelatedId = createdTicket.Id,
+                        RelatedType = "ServiceJob",
+                        CreatedBy = actor
+                    });
+
+                    await context.SaveChangesAsync(ct);
+                    if (transaction is not null)
+                        await transaction.CommitAsync(ct);
+
+                    var result = new RepairIntakeResult(
+                        createdTicket.Id,
+                        assetId,
+                        repeatMatch is not null,
+                        repeatMatch?.PreviousJobId,
+                        $"#{createdTicket.Id:D6}",
+                        createdTicket);
+
+                    return Result.Success(result);
+                }
+                catch
+                {
+                    if (transaction is not null)
+                        await transaction.RollbackAsync(ct);
+                    throw;
+                }
+            }, cancellationToken: ct);
+        }
+        catch (Exception)
+        {
+            return Result.Failure<RepairIntakeResult>("Arıza kaydı oluşturulurken veritabanı hatası oluştu. Lütfen tekrar deneyin.");
+        }
+    }
+
+    private static async Task<RepairRepeatCheckResult?> FindRepeatRepairCoreAsync(
+        AppDbContext context,
+        int customerId,
+        string? serialNumber,
+        string? deviceBrand,
+        string? deviceModel,
+        DateTime nowUtc,
+        CancellationToken ct)
+    {
+        var trimmedSerial = serialNumber?.Trim();
+        var trimmedBrand = deviceBrand?.Trim();
+        var trimmedModel = deviceModel?.Trim();
+
+        bool hasSerial = !string.IsNullOrWhiteSpace(trimmedSerial) && trimmedSerial.Length >= 3;
+        bool hasCustomerModel = customerId > 0 && !string.IsNullOrWhiteSpace(trimmedBrand) && !string.IsNullOrWhiteSpace(trimmedModel);
+
+        if (!hasSerial && !hasCustomerModel)
+            return null;
+
+        var cutoffUtc = nowUtc.AddDays(-90);
+        var query = context.ServiceJobs.AsNoTracking()
+            .Where(j => j.WorkOrderType == WorkOrderType.Repair);
+
+        if (hasSerial && hasCustomerModel)
+        {
+            query = query.Where(j =>
+                (j.SerialNumber != null && EF.Functions.ILike(j.SerialNumber, trimmedSerial!)) ||
+                (j.CustomerId == customerId &&
+                 j.DeviceBrand != null && EF.Functions.ILike(j.DeviceBrand, trimmedBrand!) &&
+                 j.DeviceModel != null && EF.Functions.ILike(j.DeviceModel, trimmedModel!) &&
+                 (j.CreatedDate >= cutoffUtc || (j.WarrantyEndDateUtc != null && j.WarrantyEndDateUtc >= nowUtc))));
+        }
+        else if (hasSerial)
+        {
+            query = query.Where(j => j.SerialNumber != null && EF.Functions.ILike(j.SerialNumber, trimmedSerial!));
+        }
+        else
+        {
+            query = query.Where(j =>
+                j.CustomerId == customerId &&
+                j.DeviceBrand != null && EF.Functions.ILike(j.DeviceBrand, trimmedBrand!) &&
+                j.DeviceModel != null && EF.Functions.ILike(j.DeviceModel, trimmedModel!) &&
+                (j.CreatedDate >= cutoffUtc || (j.WarrantyEndDateUtc != null && j.WarrantyEndDateUtc >= nowUtc)));
+        }
+
+        return await query
+            .OrderByDescending(j => j.CreatedDate)
+            .Select(j => new RepairRepeatCheckResult(
+                j.Id,
+                j.CreatedDate,
+                j.WarrantyEndDateUtc,
+                j.WarrantyScopeNote))
+            .FirstOrDefaultAsync(ct);
     }
 }

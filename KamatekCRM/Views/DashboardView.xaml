@@ -21,6 +21,10 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
             <!-- ═══════════════ ROW 0: HEADER ═══════════════ -->
@@ -387,6 +391,336 @@
                     </Border>
                 </Grid>
             </Grid>
+
+            <!-- ═══════════════ ROW 4: MALZEME REZERVE & EMANET + PROJE TEKLİF ÖZETİ ═══════════════ -->
+            <Border Grid.Row="4" Style="{DynamicResource CardPanel}" Padding="14,12" Margin="0,12,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Sol: Malzeme Rezerve & Mağaza Emanet -->
+                    <StackPanel Grid.Column="0">
+                        <DockPanel Margin="0,0,0,8">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+                                <Border Background="{DynamicResource StatusErrorBg}" CornerRadius="4" Padding="6,2" Margin="0,0,4,0">
+                                    <TextBlock Text="{Binding MaterialExpiredReservationCount, StringFormat='Süresi Dolan: {0}'}" FontSize="10" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusErrorFg}"/>
+                                </Border>
+                                <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="4" Padding="6,2" Margin="0,0,4,0">
+                                    <TextBlock Text="{Binding MaterialExpiringSoonReservationCount, StringFormat='48s Rezerve: {0}'}" FontSize="10" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusWarningFg}"/>
+                                </Border>
+                                <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="4" Padding="6,2">
+                                    <TextBlock Text="{Binding MaterialActiveCustodyCount, StringFormat='Emanet: {0}'}" FontSize="10" FontWeight="Bold"
+                                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusWarningFg}"/>
+                                </Border>
+                            </StackPanel>
+                            <TextBlock Text="Malzeme Rezerve &amp; Emanet" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                        </DockPanel>
+
+                        <TextBlock Text="Süresi yaklaşan rezervasyon veya 7+ gün bekleyen emanet satış yok"
+                                   FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   HorizontalAlignment="Center" Margin="0,8"
+                                   Visibility="{Binding IsMaterialQuoteAlertsEmpty, Converter={StaticResource BoolToVis}}"/>
+
+                        <ItemsControl ItemsSource="{Binding MaterialReservationAlerts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="8,6" Margin="0,0,0,5" CornerRadius="8" Background="{DynamicResource HoverOverlayBrush}">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Teklife Git"
+                                                    Command="{Binding DataContext.OpenMaterialQuoteFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding QuoteId}" Style="{DynamicResource BtnSecondary}"
+                                                    Height="24" Padding="8,0" FontSize="10" Cursor="Hand"
+                                                    AutomationProperties.Name="Rezerve malzeme teklifini aç"/>
+                                            <WrapPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding QuoteNumber}" FontWeight="SemiBold" FontSize="11" Typography.NumeralAlignment="Tabular"
+                                                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding CustomerName}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,6,0"/>
+                                                <Border Background="{DynamicResource StatusErrorBg}" CornerRadius="4" Padding="5,1"
+                                                        Visibility="{Binding IsExpired, Converter={StaticResource BoolToVis}}">
+                                                    <TextBlock Text="Süresi Doldu" FontSize="9.5" FontWeight="Bold" Foreground="{DynamicResource StatusErrorFg}"/>
+                                                </Border>
+                                                <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="4" Padding="5,1" Margin="4,0,0,0">
+                                                    <TextBlock Text="{Binding ReservationExpiresAtUtc, StringFormat='Bitiş: dd.MM HH:mm'}" FontSize="9.5" FontWeight="Bold"
+                                                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusWarningFg}"/>
+                                                </Border>
+                                            </WrapPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <ItemsControl ItemsSource="{Binding MaterialCustodyAlerts}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="8,6" Margin="0,0,0,5" CornerRadius="8" Background="{DynamicResource HoverOverlayBrush}">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Teslimata Git"
+                                                    Command="{Binding DataContext.OpenMaterialQuoteFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding QuoteId}" Style="{DynamicResource BtnSecondary}"
+                                                    Height="24" Padding="8,0" FontSize="10" Cursor="Hand"
+                                                    AutomationProperties.Name="Emanet satış teslimatına git"/>
+                                            <WrapPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding QuoteNumber}" FontWeight="SemiBold" FontSize="11" Typography.NumeralAlignment="Tabular"
+                                                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding CustomerName}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,6,0"/>
+                                                <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="4" Padding="5,1">
+                                                    <TextBlock FontSize="9.5" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusWarningFg}">
+                                                        <Run Text="Emanet: "/>
+                                                        <Run Text="{Binding RemainingQuantity}"/>
+                                                        <Run Text=" ad · "/>
+                                                        <Run Text="{Binding DaysWaiting}"/>
+                                                        <Run Text=" gün"/>
+                                                    </TextBlock>
+                                                </Border>
+                                            </WrapPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+
+                    <!-- Sağ: Proje Teklifi Pipeline -->
+                    <StackPanel Grid.Column="2">
+                        <DockPanel Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="Tüm Teklifler" Command="{Binding NavigateToQuoteListCommand}"
+                                    Style="{DynamicResource BtnSecondary}" Height="24" Padding="8,0" FontSize="10" Cursor="Hand"
+                                    AutomationProperties.Name="Tüm proje tekliflerine git"/>
+                            <TextBlock Text="Proje Teklifleri (Süresi Yaklaşanlar)" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                        </DockPanel>
+
+                        <TextBlock Text="Geçerliliği yaklaşan veya süresi dolmuş açık teklif yok"
+                                   FontSize="11.5" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   HorizontalAlignment="Center" Margin="0,8"
+                                   Visibility="{Binding IsExpiringQuotesEmpty, Converter={StaticResource BoolToVis}}"/>
+
+                        <ItemsControl ItemsSource="{Binding TopExpiringQuotes}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Padding="8,6" Margin="0,0,0,5" CornerRadius="8" Background="{DynamicResource HoverOverlayBrush}">
+                                        <DockPanel>
+                                            <Button DockPanel.Dock="Right" Content="Teklifi Aç"
+                                                    Command="{Binding DataContext.OpenExpiringQuoteFromDashboardCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}" Style="{DynamicResource BtnSecondary}"
+                                                    Height="24" Padding="8,0" FontSize="10" Cursor="Hand"
+                                                    AutomationProperties.Name="Proje teklifini aç"/>
+                                            <WrapPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding QuoteNumber}" FontWeight="SemiBold" FontSize="11" Typography.NumeralAlignment="Tabular"
+                                                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,6,0"/>
+                                                <TextBlock Text="{Binding CustomerName}" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,6,0"/>
+                                                <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="4" Padding="5,1">
+                                                    <TextBlock Text="{Binding ValidUntilUtc, StringFormat='dd.MM.yyyy'}" FontSize="9.5" FontWeight="Bold"
+                                                               Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusWarningFg}"/>
+                                                </Border>
+                                            </WrapPanel>
+                                        </DockPanel>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- ROW 5: GÜNLÜK POS & KASA ÖZETİ (DS3) -->
+            <Border Grid.Row="5" Style="{DynamicResource CardPanel}" Padding="14,10" Margin="0,12,0,0">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Direkt Satış (POS) Aç"
+                                Command="{Binding OpenDirectSalesCommand}"
+                                AutomationProperties.Name="Direkt Satış POS Ekranını Aç"
+                                Style="{DynamicResource BtnPrimary}"
+                                Height="28" Padding="12,0" FontSize="11" Cursor="Hand"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Günlük POS &amp; Kasa Özeti" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                            <Border Background="{DynamicResource ThemePrimaryLight}" CornerRadius="6" Padding="7,2" Margin="8,0,0,0">
+                                <TextBlock Text="{Binding PosDailySalesCount, StringFormat='{}{0} Fiş'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="10.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource ThemePrimaryDark}"/>
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <UniformGrid Columns="6">
+                        <Border Background="{DynamicResource StatusSuccessBg}" CornerRadius="6" Padding="8,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Nakit" FontSize="10" Foreground="{DynamicResource StatusSuccessFg}"/>
+                                <TextBlock Text="{Binding PosDailyCashTotal, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource StatusSuccessFg}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource HoverOverlayBrush}" CornerRadius="6" Padding="8,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Kredi Kartı" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{Binding PosDailyCardTotal, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextHeadingBrush}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource HoverOverlayBrush}" CornerRadius="6" Padding="8,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Havale / EFT" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{Binding PosDailyBankTransferTotal, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextHeadingBrush}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="6" Padding="8,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Vadeli Cari" FontSize="10" Foreground="{DynamicResource StatusWarningFg}"/>
+                                <TextBlock Text="{Binding PosDailyOnAccountTotal, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource StatusWarningFg}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource StatusErrorBg}" CornerRadius="6" Padding="8,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="İade" FontSize="10" Foreground="{DynamicResource StatusErrorFg}"/>
+                                <TextBlock Text="{Binding PosDailyReturnsTotal, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource StatusErrorFg}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource ThemePrimary}" CornerRadius="6" Padding="8,6">
+                            <StackPanel>
+                                <TextBlock Text="Net Kasa" FontSize="10" Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                                <TextBlock Text="{Binding PosDailyNetCashDrawerTotal, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- ROW 6: CANLI HAZİNE & KASA NABZI (F3) -->
+            <Border Grid.Row="6" Style="{DynamicResource CardPanel}" Padding="14,10" Margin="0,12,0,0">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Content="Finans &amp; Kasa Aç"
+                                Command="{Binding OpenFinanceFromDashboardCommand}"
+                                AutomationProperties.Name="Finans ve Kasa Modülünü Aç"
+                                Style="{DynamicResource SecondaryButton}"
+                                Height="28" Padding="12,0" FontSize="11" Cursor="Hand"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="Hazine &amp; Likidite Özeti" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextHeadingBrush}" VerticalAlignment="Center"/>
+                            <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="6" Padding="7,2" Margin="8,0,0,0"
+                                    Visibility="{Binding HasFinancePulseAlert, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding FinancePulseAlertBadgeText}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="10.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource StatusWarningFg}"/>
+                            </Border>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <UniformGrid Columns="4">
+                        <Border Background="{DynamicResource StatusSuccessBg}" CornerRadius="6" Padding="9,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Nakit Kasa" FontSize="10" Foreground="{DynamicResource StatusSuccessFg}"/>
+                                <TextBlock Text="{Binding FinancePulseCashBalance, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource StatusSuccessFg}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource HoverOverlayBrush}" CornerRadius="6" Padding="9,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="Banka Hesapları" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{Binding FinancePulseBankBalance, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextHeadingBrush}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource HoverOverlayBrush}" CornerRadius="6" Padding="9,6" Margin="0,0,6,0">
+                            <StackPanel>
+                                <TextBlock Text="POS Hesabı" FontSize="10" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
+                                <TextBlock Text="{Binding FinancePulsePosBalance, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextHeadingBrush}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Background="{DynamicResource ThemePrimary}" CornerRadius="6" Padding="9,6">
+                            <StackPanel>
+                                <TextBlock Text="Toplam Likidite" FontSize="10" Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                                <TextBlock Text="{Binding FinancePulseTotalLiquid, StringFormat='{}{0:N2} ₺'}"
+                                           Typography.NumeralAlignment="Tabular" FontSize="13.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                            </StackPanel>
+                        </Border>
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <!-- ═══════════════ ROW 7: TALEP & İLETİŞİM NABZI (C3B) ═══════════════ -->
+            <Border Grid.Row="7" Style="{DynamicResource CardPanel}" Padding="14,10" Margin="0,12,0,0"
+                    Visibility="{Binding HasInteractionPulseAlerts, Converter={StaticResource BoolToVis}}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <ui:Button DockPanel.Dock="Right" Content="Daralt / Genişlet"
+                                   Command="{Binding ToggleInteractionPulseExpandedCommand}"
+                                   Appearance="Secondary" Height="26" Padding="10,0" FontSize="11" Cursor="Hand"
+                                   AutomationProperties.Name="Talep ve iletişim nabzı şeridini daralt veya genişlet"/>
+                        <WrapPanel VerticalAlignment="Center">
+                            <ui:SymbolIcon Symbol="Chat24" FontSize="16" Foreground="{DynamicResource ThemePrimary}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="Talep &amp; İletişim Nabzı" FontSize="13" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <Border Background="{DynamicResource StatusWarningBg}" CornerRadius="6" Padding="7,2" Margin="0,0,6,0">
+                                <TextBlock Text="{Binding InteractionPulseOverdueCount, StringFormat='Geciken: {0}'}"
+                                           FontSize="11" FontWeight="Bold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource StatusWarningFgDark}"/>
+                            </Border>
+                            <Border Background="{DynamicResource StatusInfoBg}" CornerRadius="6" Padding="7,2" Margin="0,0,6,0">
+                                <TextBlock Text="{Binding InteractionPulseDueTodayCount, StringFormat='Bugün: {0}'}"
+                                           FontSize="11" FontWeight="Bold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource StatusInfoFg}"/>
+                            </Border>
+                            <Border Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" CornerRadius="6" Padding="7,2">
+                                <TextBlock Text="{Binding InteractionPulseUnassignedCount, StringFormat='Sahipsiz: {0}'}"
+                                           FontSize="11" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </Border>
+                        </WrapPanel>
+                    </DockPanel>
+
+                    <ItemsControl ItemsSource="{Binding UrgentInteractionPulseItems}"
+                                  Visibility="{Binding IsInteractionPulseExpanded, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <ui:Button Command="{Binding DataContext.OpenInteractionPulseItemCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                           CommandParameter="{Binding}"
+                                           Appearance="Secondary" Padding="10,6" Margin="0,0,8,6" Cursor="Hand"
+                                           AutomationProperties.Name="{Binding Title}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Border Width="4" Height="22" CornerRadius="2" Background="{DynamicResource ThemeWarning}" Margin="0,0,8,0"/>
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding CallerName}" FontSize="11.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                            <TextBlock FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}" Typography.NumeralAlignment="Tabular">
+                                                <Run Text="{Binding Title, Mode=OneWay}"/>
+                                                <Run Text=" • "/>
+                                                <Run Text="{Binding SlaLabel, Mode=OneWay}"/>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </ui:Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
         </Grid>
     </ScrollViewer>
 </UserControl>

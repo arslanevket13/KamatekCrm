@@ -2,6 +2,8 @@ using System;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
+using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.Infrastructure.Services;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Services;
 
@@ -12,7 +14,7 @@ namespace KamatekCrm.ViewModels
     /// </summary>
     public partial class PasswordResetViewModel : ViewModelBase
     {
-        private readonly Microsoft.EntityFrameworkCore.IDbContextFactory<KamatekCrm.Infrastructure.Data.AppDbContext> _dbContextFactory;
+        private readonly IUserManagementCommandService _userCommandService;
         private readonly IAuthService _authService;
         private readonly User _user;
         private readonly bool _isSelfServiceForcedChange;
@@ -129,11 +131,12 @@ namespace KamatekCrm.ViewModels
             User user,
             IAuthService authService,
             Microsoft.EntityFrameworkCore.IDbContextFactory<KamatekCrm.Infrastructure.Data.AppDbContext> dbContextFactory,
-            bool isSelfServiceForcedChange = false)
+            bool isSelfServiceForcedChange = false,
+            IUserManagementCommandService? userCommandService = null)
         {
             _user = user;
             _authService = authService;
-            _dbContextFactory = dbContextFactory;
+            _userCommandService = userCommandService ?? new UserManagementCommandService(dbContextFactory);
             _isSelfServiceForcedChange = isSelfServiceForcedChange;
         }
 
@@ -188,22 +191,17 @@ namespace KamatekCrm.ViewModels
                     return;
                 }
 
-                await using var context = await _dbContextFactory.CreateDbContextAsync();
-                var dbUser = await context.Users.FindAsync(_user.Id);
+                var actorName = _authService.CurrentUser?.Username ?? _user.Username;
+                var resetResult = await _userCommandService.ResetPasswordAsync(
+                    _user.Id,
+                    NewPassword,
+                    mustChangePassword: false,
+                    actorName: actorName,
+                    disallowSameAsCurrent: true);
 
-                if (dbUser != null)
+                if (resetResult.IsSuccess)
                 {
-                    if (AuthService.VerifyPassword(NewPassword, dbUser.PasswordHash))
-                    {
-                        IsSuccess = false;
-                        StatusMessage = "Yeni şifre mevcut (geçici) şifrenizle aynı olamaz. Lütfen farklı bir şifre belirleyin.";
-                        return;
-                    }
-
-                    dbUser.PasswordHash = AuthService.HashPassword(NewPassword);
-                    dbUser.MustChangePassword = false;
-                    await context.SaveChangesAsync();
-
+                    _user.MustChangePassword = false;
                     IsSuccess = true;
                     StatusMessage = "Şifre başarıyla güncellendi!";
                     SaveSuccessful?.Invoke();
@@ -211,7 +209,9 @@ namespace KamatekCrm.ViewModels
                 else
                 {
                     IsSuccess = false;
-                    StatusMessage = "Hata: Kullanıcı bulunamadı.";
+                    StatusMessage = string.IsNullOrWhiteSpace(resetResult.Error)
+                        ? "Hata: Parola güncellenemedi."
+                        : resetResult.Error;
                 }
             }
             catch (Exception ex)

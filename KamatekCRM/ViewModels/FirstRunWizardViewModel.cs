@@ -27,7 +27,9 @@ namespace KamatekCrm.ViewModels
     /// </summary>
     public partial class FirstRunWizardViewModel : ViewModelBase
     {
-        private readonly IManagedPostgresService _managedPostgresService;
+        private readonly ISystemPostgresDetector _systemPostgresDetector;
+        private readonly IPostgresProvisioningService _postgresProvisioningService;
+        private readonly IPostgresAutoInstallerService _postgresAutoInstallerService;
         private readonly IDatabaseInitializationService _databaseInitializationService;
         private readonly IDatabaseConnectionProvider _connectionProvider;
         private readonly NetworkDiscoveryService _discoveryService;
@@ -38,7 +40,9 @@ namespace KamatekCrm.ViewModels
         private readonly IServiceProvider _serviceProvider;
 
         public FirstRunWizardViewModel(
-            IManagedPostgresService managedPostgresService,
+            ISystemPostgresDetector systemPostgresDetector,
+            IPostgresProvisioningService postgresProvisioningService,
+            IPostgresAutoInstallerService postgresAutoInstallerService,
             IDatabaseInitializationService databaseInitializationService,
             IDatabaseConnectionProvider connectionProvider,
             NetworkDiscoveryService discoveryService,
@@ -48,7 +52,9 @@ namespace KamatekCrm.ViewModels
             IToastService toastService,
             IServiceProvider serviceProvider)
         {
-            _managedPostgresService = managedPostgresService;
+            _systemPostgresDetector = systemPostgresDetector;
+            _postgresProvisioningService = postgresProvisioningService;
+            _postgresAutoInstallerService = postgresAutoInstallerService;
             _databaseInitializationService = databaseInitializationService;
             _connectionProvider = connectionProvider;
             _discoveryService = discoveryService;
@@ -75,7 +81,7 @@ namespace KamatekCrm.ViewModels
         public bool IsStep1Done => CurrentStep > 1;
         public bool IsStep2Done => CurrentStep > 2;
 
-        // ===== ADIM 1: KURULUM TİPİ =====
+        // ===== ADIM 1: KURULUM TİPİ & BAĞIMSIZ SİSTEM POSTGRESQL =====
         [ObservableProperty]
         private bool _allowLanAccess;
 
@@ -85,6 +91,103 @@ namespace KamatekCrm.ViewModels
         private bool _isBusy;
 
         public bool IsNotBusy => !IsBusy;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowStateA))]
+        [NotifyPropertyChangedFor(nameof(ShowStateB))]
+        private bool _isDetectingPostgres;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasDetectedPostgres))]
+        [NotifyPropertyChangedFor(nameof(ShowStateA))]
+        [NotifyPropertyChangedFor(nameof(ShowStateB))]
+        [NotifyPropertyChangedFor(nameof(IsDetectedServiceStopped))]
+        [NotifyPropertyChangedFor(nameof(DetectedPostgresSummary))]
+        private DetectedPostgresInstance? _detectedPostgres;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowStateA))]
+        [NotifyPropertyChangedFor(nameof(ShowStateB))]
+        private bool _isManualPostgresOverride;
+
+        [ObservableProperty]
+        private bool _isAdvancedPostgresExpanded;
+
+        [ObservableProperty]
+        private string _postgresHost = "127.0.0.1";
+
+        [ObservableProperty]
+        private string _postgresPort = "5432";
+
+        [ObservableProperty]
+        private string _postgresSuperuser = "postgres";
+
+        [ObservableProperty]
+        private string _postgresBinDirectory = string.Empty;
+
+        // Superuser parolası yalnızca bellek içinde tutulur; asla diske yazılmaz veya loglanmaz
+        private string _postgresSuperPassword = string.Empty;
+        public string PostgresSuperPassword
+        {
+            get => _postgresSuperPassword;
+            set => SetProperty(ref _postgresSuperPassword, value);
+        }
+
+        // State B canlı kurulum ilerlemesi
+        [ObservableProperty]
+        private bool _isAutoInstalling;
+
+        [ObservableProperty]
+        private double _installProgressPercent;
+
+        [ObservableProperty]
+        private string _installStageText = string.Empty;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(IsStageDownloadActive))]
+        [NotifyPropertyChangedFor(nameof(IsStageInstallActive))]
+        [NotifyPropertyChangedFor(nameof(IsStageServiceActive))]
+        [NotifyPropertyChangedFor(nameof(IsStageProvisionActive))]
+        private int _installStageIndex;
+
+        public bool IsStageDownloadActive => InstallStageIndex >= 1;
+        public bool IsStageInstallActive => InstallStageIndex >= 2;
+        public bool IsStageServiceActive => InstallStageIndex >= 3;
+        public bool IsStageProvisionActive => InstallStageIndex >= 4;
+
+        // State B kurulum sonrası tek seferlik postgres parolası kartı (asla diske kaydedilmez)
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(ShowStateA))]
+        [NotifyPropertyChangedFor(nameof(ShowStateB))]
+        private bool _showPostInstallPasswordCard;
+
+        [ObservableProperty]
+        private string _oneTimeSuperuserPassword = string.Empty;
+
+        private bool _pendingPostInstallHasAnyUsers;
+
+        public bool HasDetectedPostgres => DetectedPostgres is not null;
+
+        public bool ShowStateA => !IsDetectingPostgres && !ShowPostInstallPasswordCard && (HasDetectedPostgres || IsManualPostgresOverride);
+
+        public bool ShowStateB => !IsDetectingPostgres && !ShowPostInstallPasswordCard && !HasDetectedPostgres && !IsManualPostgresOverride;
+
+        public bool IsDetectedServiceStopped => DetectedPostgres is not null && !DetectedPostgres.IsRunning;
+
+        public string DetectedPostgresSummary
+        {
+            get
+            {
+                if (DetectedPostgres is null)
+                    return "Elle PostgreSQL Bağlantı Bilgileri";
+
+                var ver = string.IsNullOrWhiteSpace(DetectedPostgres.Version)
+                    ? "PostgreSQL"
+                    : $"PostgreSQL {DetectedPostgres.Version}";
+                var state = DetectedPostgres.IsRunning ? "Çalışıyor" : "Durdurulmuş";
+                return $"{ver} · Port {DetectedPostgres.Port} · {state}";
+            }
+        }
 
         [ObservableProperty]
         private string _statusMessage = "Kurulum tipini seçerek başlayın.";
@@ -203,58 +306,259 @@ namespace KamatekCrm.ViewModels
         }
 
         [RelayCommand]
-        private async Task SetupLocalPostgresAsync()
+        public async Task DetectSystemPostgresAsync()
         {
-            if (IsBusy) return;
-            IsBusy = true;
+            if (IsDetectingPostgres || IsBusy) return;
+            IsDetectingPostgres = true;
             ClearError();
+            StatusMessage = "Sistemdeki bağımsız PostgreSQL kurulumları taranıyor...";
 
             try
             {
+                var detected = await _systemPostgresDetector.DetectPrimaryAsync(CancellationToken.None);
+                DetectedPostgres = detected;
+
+                if (detected is not null)
+                {
+                    IsManualPostgresOverride = false;
+                    PostgresHost = string.IsNullOrWhiteSpace(detected.Host) ? "127.0.0.1" : detected.Host;
+                    PostgresPort = (detected.Port > 0 ? detected.Port : 5432).ToString();
+                    PostgresBinDirectory = detected.BinDirectory ?? string.Empty;
+                    StatusMessage = $"PostgreSQL bulundu: {DetectedPostgresSummary}";
+                }
+                else
+                {
+                    StatusMessage = "Bu bilgisayarda kurulu PostgreSQL bulunamadı. Otomatik kurulumla tek tıkla kurabilirsiniz.";
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Sistem PostgreSQL tespiti sırasında hata oluştu.");
+                DetectedPostgres = null;
+                StatusMessage = "PostgreSQL tespiti tamamlanamadı. Otomatik kurulum veya elle giriş yapabilirsiniz.";
+            }
+            finally
+            {
+                IsDetectingPostgres = false;
+            }
+        }
+
+        [RelayCommand]
+        private void SwitchToManualPostgresEntry()
+        {
+            ClearError();
+            IsManualPostgresOverride = true;
+            IsAdvancedPostgresExpanded = true;
+            StatusMessage = "Mevcut PostgreSQL sunucusunun host, port ve klasör bilgilerini girin.";
+        }
+
+        [RelayCommand]
+        private async Task ProvisionSystemPostgresAsync()
+        {
+            if (IsBusy) return;
+            ClearError();
+
+            if (string.IsNullOrEmpty(PostgresSuperPassword))
+            {
+                SetError("Lütfen mevcut PostgreSQL yönetici (postgres) şifresini girin.");
+                return;
+            }
+
+            if (!int.TryParse(PostgresPort, out var port) || port <= 0 || port > 65535)
+            {
+                SetError("Geçerli bir PostgreSQL port numarası girin (ör. 5432).");
+                return;
+            }
+
+            IsBusy = true;
+            try
+            {
+                var host = string.IsNullOrWhiteSpace(PostgresHost) ? "127.0.0.1" : PostgresHost.Trim();
+                var superuser = string.IsNullOrWhiteSpace(PostgresSuperuser) ? "postgres" : PostgresSuperuser.Trim();
+
+                // Servis durdurulmuşsa önce otomatik başlat
+                if (DetectedPostgres is not null &&
+                    !DetectedPostgres.IsRunning &&
+                    !string.IsNullOrWhiteSpace(DetectedPostgres.ServiceName))
+                {
+                    StatusMessage = $"PostgreSQL servisi başlatılıyor ({DetectedPostgres.ServiceName})...";
+                    var started = await _systemPostgresDetector.EnsureServiceRunningAsync(
+                        DetectedPostgres.ServiceName,
+                        port,
+                        host,
+                        CancellationToken.None);
+
+                    if (!started)
+                    {
+                        SetError($"PostgreSQL servisi ({DetectedPostgres.ServiceName}) başlatılamadı. Yönetici onayını verdiğinizden emin olun.");
+                        StatusMessage = "Servis başlatılamadı.";
+                        return;
+                    }
+                }
+
                 var progress = new Progress<string>(msg => StatusMessage = msg);
-                var pgResult = await _managedPostgresService.EnsureProvisionedAndRunningAsync(
-                    AllowLanAccess,
+                var result = await _postgresProvisioningService.ProvisionAsync(
+                    new PostgresProvisioningRequest(
+                        Host: host,
+                        Port: port,
+                        Superuser: superuser,
+                        SuperPassword: PostgresSuperPassword,
+                        BinDirectory: string.IsNullOrWhiteSpace(PostgresBinDirectory) ? DetectedPostgres?.BinDirectory : PostgresBinDirectory.Trim(),
+                        ServiceName: DetectedPostgres?.ServiceName,
+                        ServerVersion: DetectedPostgres?.Version,
+                        AllowLanAccess: AllowLanAccess),
                     progress,
                     CancellationToken.None);
 
-                if (!pgResult.Success)
+                if (result.IsFailure || result.Value is null)
                 {
-                    SetError(pgResult.ErrorMessage ?? "Yerel PostgreSQL kurulumu başarısız oldu.");
-                    StatusMessage = "Kurulum tamamlanamadı.";
+                    SetError(result.Error);
+                    StatusMessage = "Veritabanı hazırlığı tamamlanamadı.";
                     return;
                 }
 
-                _connectionProvider.UpdateConnectionString(pgResult.ConnectionString);
-                _connectionProvider.SetServerIp("127.0.0.1");
-
-                StatusMessage = "Veritabanı tabloları oluşturuluyor (migration)...";
-                var initResult = await _databaseInitializationService.InitializeAsync(
-                    CancellationToken.None,
-                    seedDefaultAdminIfEmpty: false);
-
-                _connectionProvider.SetConnectionState(true);
                 EventAggregator.Instance.Publish(new DatabaseConnectionRestoredEvent());
 
-                if (initResult.HasAnyUsers)
+                if (result.Value.HasAnyUsers)
                 {
                     AppSettings.IsFirstRunCompleted = true;
-                    _toastService.ShowSuccess("Veritabanı bağlantısı kuruldu. Mevcut hesabınızla giriş yapabilirsiniz.");
+                    _toastService.ShowSuccess("Sistem PostgreSQL bağlantısı hazırlandı. Mevcut hesabınızla giriş yapabilirsiniz.");
                     _navigationService.NavigateToLogin();
                     return;
                 }
 
-                StatusMessage = "Yerel veritabanı hazır. İşletme bilgilerinizi girebilirsiniz.";
+                StatusMessage = "Sistem PostgreSQL veritabanı hazır. İşletme bilgilerinizi girebilirsiniz.";
                 CurrentStep = 2;
             }
             catch (Exception ex)
             {
-                Log.Error(ex, "İlk kurulum yerel PostgreSQL hazırlığı başarısız oldu.");
-                SetError($"Kurulum hatası: {ex.Message}");
+                Log.Error(ex, "Sistem PostgreSQL hazırlığı sırasında beklenmeyen hata.");
+                SetError($"Veritabanı hazırlama hatası: {ex.Message}");
+                StatusMessage = "Hazırlama sırasında hata oluştu.";
+            }
+            finally
+            {
+                // Superuser parolasını bellekten temizle
+                PostgresSuperPassword = string.Empty;
+                IsBusy = false;
+            }
+        }
+
+        [RelayCommand]
+        private async Task AutoInstallPostgresAsync()
+        {
+            if (IsBusy) return;
+            ClearError();
+
+            if (!int.TryParse(PostgresPort, out var port) || port <= 0 || port > 65535)
+            {
+                port = 5432;
+            }
+
+            IsBusy = true;
+            IsAutoInstalling = true;
+            InstallProgressPercent = 5;
+            InstallStageIndex = 1;
+            InstallStageText = "İndiriliyor...";
+
+            try
+            {
+                var progress = new Progress<InstallProgress>(p =>
+                {
+                    StatusMessage = p.Message;
+                    InstallStageText = p.Message;
+                    if (p.PercentComplete.HasValue)
+                        InstallProgressPercent = p.PercentComplete.Value;
+
+                    InstallStageIndex = p.Stage switch
+                    {
+                        "Hazırlık" or "İndirme" => 1,
+                        "Kurulum" => 2,
+                        "Servis" => 3,
+                        "Veritabanı" or "Tamamlandı" => 4,
+                        _ => InstallStageIndex
+                    };
+                });
+
+                var result = await _postgresAutoInstallerService.InstallAndProvisionAsync(
+                    targetPort: port,
+                    allowLanAccess: AllowLanAccess,
+                    progress: progress,
+                    cancellationToken: CancellationToken.None);
+
+                if (result.IsFailure || result.Value is null)
+                {
+                    SetError(result.Error);
+                    StatusMessage = "Otomatik PostgreSQL kurulumu tamamlanamadı.";
+                    return;
+                }
+
+                EventAggregator.Instance.Publish(new DatabaseConnectionRestoredEvent());
+
+                // Tek seferlik superuser şifresini yalnızca bellek içinde göster (ASLA diske yazılmaz)
+                OneTimeSuperuserPassword = result.Value.OneTimeSuperuserPassword;
+                _pendingPostInstallHasAnyUsers = result.Value.Provisioning.HasAnyUsers;
+                ShowPostInstallPasswordCard = true;
+                StatusMessage = $"PostgreSQL {result.Value.InstalledVersion} kuruldu ve veritabanı hazırlandı.";
+            }
+            catch (Exception ex)
+            {
+                Log.Error(ex, "Otomatik PostgreSQL kurulumu başarısız oldu.");
+                SetError($"Otomatik kurulum hatası: {ex.Message}");
                 StatusMessage = "Kurulum sırasında hata oluştu.";
             }
             finally
             {
+                IsAutoInstalling = false;
                 IsBusy = false;
+            }
+        }
+
+        [RelayCommand]
+        private void CopyOneTimeSuperuserPassword()
+        {
+            if (string.IsNullOrEmpty(OneTimeSuperuserPassword)) return;
+            try
+            {
+                Clipboard.SetText(OneTimeSuperuserPassword);
+                _toastService.ShowSuccess("postgres yönetici şifresi panoya kopyalandı (pgAdmin erişimi için güvenli yerde saklayın).");
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "Şifre panoya kopyalanamadı.");
+                SetError("Panoya kopyalama başarısız oldu; lütfen metni elle seçip kopyalayın.");
+            }
+        }
+
+        [RelayCommand]
+        private void AcknowledgeOneTimePassword()
+        {
+            // Tek seferlik şifreyi bellekten temizle ve sonraki adıma geç
+            OneTimeSuperuserPassword = string.Empty;
+            ShowPostInstallPasswordCard = false;
+
+            if (_pendingPostInstallHasAnyUsers)
+            {
+                AppSettings.IsFirstRunCompleted = true;
+                _toastService.ShowSuccess("Veritabanı hazır. Mevcut hesabınızla giriş yapabilirsiniz.");
+                _navigationService.NavigateToLogin();
+                return;
+            }
+
+            StatusMessage = "Veritabanı hazır. İşletme bilgilerinizi girebilirsiniz.";
+            CurrentStep = 2;
+        }
+
+        [RelayCommand]
+        private async Task SetupLocalPostgresAsync()
+        {
+            if (ShowStateA)
+            {
+                await ProvisionSystemPostgresAsync();
+            }
+            else
+            {
+                await AutoInstallPostgresAsync();
             }
         }
 
@@ -322,7 +626,7 @@ namespace KamatekCrm.ViewModels
                     return;
                 }
 
-                AppSettings.IsManagedLocalPostgres = false;
+                AppSettings.SaveClientModeState();
                 AppSettings.IsFirstRunCompleted = true;
                 _connectionProvider.SetConnectionState(true);
                 EventAggregator.Instance.Publish(new DatabaseConnectionRestoredEvent());

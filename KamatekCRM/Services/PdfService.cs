@@ -14,12 +14,14 @@ using QuestPDF.Infrastructure;
 using KamatekCrm.Shared.Services;
 using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Security;
+using KamatekCrm.ApplicationCore.DTOs.Finance;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
 
 namespace KamatekCrm.Services
 {
-    public class PdfService : IQuotePdfService, IServiceReportPdfService, IInvoicePdfService, IPurchaseOrderPdfService,
-        IDiscoveryPdfService, IQuotationPdfService, IInstallationPdfService
+    public partial class PdfService : IQuotePdfService, IServiceReportPdfService, IInvoicePdfService, IPurchaseOrderPdfService,
+        IDiscoveryPdfService, IQuotationPdfService, IInstallationPdfService, IFinancePdfService, IIamAuditPdfService,
+        IInteractionSummaryPdfService
     {
         private readonly IPersonalDataProtectionService? _personalDataProtection;
         private readonly IAuditTrailService _auditTrail;
@@ -167,7 +169,17 @@ namespace KamatekCrm.Services
             }
         }
 
+        private static string GetCurrencySymbol(ServiceProject? project) => (project?.CurrencyCode ?? "TRY").Trim().ToUpperInvariant() switch
+        {
+            "USD" => "$",
+            "EUR" => "€",
+            _ => "₺"
+        };
+
         public void GenerateProjectQuote(ServiceProject project, List<ScopeNode> rootNodes, string filePath)
+            => GenerateProjectQuote(project, rootNodes, filePath, hideLineUnitPrices: false);
+
+        public void GenerateProjectQuote(ServiceProject project, List<ScopeNode> rootNodes, string filePath, bool hideLineUnitPrices)
         {
             ArgumentNullException.ThrowIfNull(project);
             AuditSensitiveDocumentAccess("Proje teklifi", project.Customer?.Id);
@@ -187,7 +199,7 @@ namespace KamatekCrm.Services
                     page.DefaultTextStyle(x => x.FontSize(10).FontFamily(Fonts.Arial));
 
                     page.Header().Element(c => ComposeProfessionalHeader(c, project, logoBytes, totalAmount));
-                    page.Content().Element(c => ComposeProfessionalContent(c, project, flattenedItems, rootNodes, totalAmount, totalItems));
+                    page.Content().Element(c => ComposeProfessionalContent(c, project, flattenedItems, rootNodes, totalAmount, totalItems, hideLineUnitPrices));
                     page.Footer().Element(c => ComposeProfessionalFooter(c));
                 });
             })
@@ -222,10 +234,11 @@ namespace KamatekCrm.Services
                     });
 
                     // Sağ: Başlık ve Tarih
+                    var localNow = DateTime.UtcNow.ToLocalTime();
                     row.ConstantItem(250).AlignRight().Column(c =>
                     {
-                        c.Item().AlignRight().Text("Teklif No: " + (project.ProjectCode ?? "TEK-" + DateTime.Now.ToString("yyyyMMdd"))).FontSize(10).FontColor(BrandColors.TextSecondary);
-                        c.Item().AlignRight().Text("Tarih: " + DateTime.Now.ToString("dd MMMM yyyy")).FontSize(10).FontColor(BrandColors.TextSecondary);
+                        c.Item().AlignRight().Text("Teklif No: " + (project.ProjectCode ?? "TEK-" + localNow.ToString("yyyyMMdd"))).FontSize(10).FontColor(BrandColors.TextSecondary);
+                        c.Item().AlignRight().Text("Tarih: " + localNow.ToString("dd MMMM yyyy")).FontSize(10).FontColor(BrandColors.TextSecondary);
                         c.Item().PaddingTop(10).AlignRight().Text("TEKNİK VE TİCARİ TEKLİF").FontSize(18).Bold().FontColor(BrandColors.Primary);
                     });
                 });
@@ -254,8 +267,9 @@ namespace KamatekCrm.Services
 
         #region Professional Content
 
-        private void ComposeProfessionalContent(IContainer container, ServiceProject project, List<PdfLineItem> items, List<ScopeNode> rootNodes, decimal totalAmount, int totalItems)
+        private void ComposeProfessionalContent(IContainer container, ServiceProject project, List<PdfLineItem> items, List<ScopeNode> rootNodes, decimal totalAmount, int totalItems, bool hideLineUnitPrices = false)
         {
+            var currencySymbol = GetCurrencySymbol(project);
             container.Padding(20).Column(col =>
             {
                 col.Spacing(15);
@@ -273,13 +287,23 @@ namespace KamatekCrm.Services
                 col.Item().Element(c => ComposePaymentPlan(c, totalAmount));
 
                 // 5. Mahal Ağacı Malzeme Listesi (WBS)
-                col.Item().Element(c => ComposeProductTable(c, items));
+                col.Item().Element(c => ComposeProductTable(c, items, hideLineUnitPrices, currencySymbol));
 
                 // 6. Konsolide Malzeme İcmali (BOM)
-                col.Item().Element(c => ComposeConsolidatedBomTable(c, project, rootNodes));
+                col.Item().Element(c => ComposeConsolidatedBomTable(c, project, rootNodes, hideLineUnitPrices, currencySymbol));
+
+                // 6b. Opsiyonel Kalemler (Toplama Dahil Değildir)
+                var optionalItems = rootNodes
+                    .SelectMany(n => n.GetAllDescendantsOrSelf())
+                    .SelectMany(n => n.Items.Where(i => i.IsOptional).Select(i => (NodeName: n.Name, Item: i)))
+                    .ToList();
+                if (optionalItems.Count > 0)
+                {
+                    col.Item().Element(c => ComposeOptionalItemsSection(c, optionalItems, hideLineUnitPrices, currencySymbol));
+                }
 
                 // 7. Finansal Özet
-                col.Item().Element(c => ComposeFinancialSummary(c, items, project));
+                col.Item().Element(c => ComposeFinancialSummary(c, items, project, currencySymbol));
 
                 // 8. Ticari Şartlar
                 col.Item().Element(c => ComposeCommercialTerms(c, project));
@@ -451,22 +475,28 @@ namespace KamatekCrm.Services
             });
         }
 
-        private void ComposeProductTable(IContainer container, List<PdfLineItem> items)
+        private void ComposeProductTable(IContainer container, List<PdfLineItem> items, bool hideLineUnitPrices = false, string currencySymbol = "₺")
         {
             container.Column(c =>
             {
-                c.Item().Text("YAPI AĞACI & MAHAL MALZEME LİSTESİ (WBS)").FontSize(12).Bold().FontColor(BrandColors.Primary);
+                c.Item().Text(hideLineUnitPrices
+                    ? "YAPI AĞACI & PAKET KAPSAMI (BİRİM FİYATSIZ ÖZET)"
+                    : "YAPI AĞACI & MAHAL MALZEME LİSTESİ (WBS)").FontSize(12).Bold().FontColor(BrandColors.Primary);
 
                 c.Item().PaddingTop(8).Table(table =>
                 {
+                    uint spanCols = hideLineUnitPrices ? 4u : 6u;
                     table.ColumnsDefinition(cols =>
                     {
                         cols.ConstantColumn(25);
                         cols.ConstantColumn(50);
                         cols.RelativeColumn(3);
-                        cols.ConstantColumn(40);
-                        cols.ConstantColumn(40);
-                        cols.ConstantColumn(60);
+                        cols.ConstantColumn(45);
+                        if (!hideLineUnitPrices)
+                        {
+                            cols.ConstantColumn(55);
+                            cols.ConstantColumn(65);
+                        }
                     });
 
                     table.Header(header =>
@@ -475,8 +505,11 @@ namespace KamatekCrm.Services
                         header.Cell().Background(BrandColors.Primary).Padding(5).Text("Fotoğraf").FontColor(Colors.White).FontSize(8);
                         header.Cell().Background(BrandColors.Primary).Padding(5).Text("Ürün / Mahal").FontColor(Colors.White).FontSize(8);
                         header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Miktar").FontColor(Colors.White).FontSize(8);
-                        header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("B.Fiyat").FontColor(Colors.White).FontSize(8);
-                        header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Toplam").FontColor(Colors.White).FontSize(8);
+                        if (!hideLineUnitPrices)
+                        {
+                            header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("B.Fiyat").FontColor(Colors.White).FontSize(8);
+                            header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Toplam").FontColor(Colors.White).FontSize(8);
+                        }
                     });
 
                     int index = 1;
@@ -484,7 +517,7 @@ namespace KamatekCrm.Services
                     {
                         if (item.IsSectionHeader)
                         {
-                            table.Cell().ColumnSpan(6).Background("#ECEFF1").BorderBottom(1).BorderColor("#CFD8DC").Padding(4)
+                            table.Cell().ColumnSpan(spanCols).Background("#ECEFF1").BorderBottom(1).BorderColor("#CFD8DC").Padding(4)
                                 .PaddingLeft(Math.Max(5, item.Level * 10)).Text(item.Name).FontSize(9).Bold().FontColor(BrandColors.Primary);
                             continue;
                         }
@@ -508,11 +541,14 @@ namespace KamatekCrm.Services
                         table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bgColor).Padding(5).AlignRight()
                             .Text(item.Quantity.ToString()).FontSize(9);
 
-                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bgColor).Padding(5).AlignRight()
-                            .Text($"{item.UnitPrice:N2} ₺").FontSize(8);
+                        if (!hideLineUnitPrices)
+                        {
+                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bgColor).Padding(5).AlignRight()
+                                .Text($"{item.UnitPrice:N2} {currencySymbol}").FontSize(8);
 
-                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bgColor).Padding(5).AlignRight()
-                            .Text($"{item.TotalPrice:N2} ₺").FontSize(10).Bold().FontColor(BrandColors.Primary);
+                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bgColor).Padding(5).AlignRight()
+                                .Text($"{item.TotalPrice:N2} {currencySymbol}").FontSize(10).Bold().FontColor(BrandColors.Primary);
+                        }
 
                         index++;
                     }
@@ -520,7 +556,7 @@ namespace KamatekCrm.Services
             });
         }
 
-        private void ComposeConsolidatedBomTable(IContainer container, ServiceProject project, List<ScopeNode> rootNodes)
+        private void ComposeConsolidatedBomTable(IContainer container, ServiceProject project, List<ScopeNode> rootNodes, bool hideLineUnitPrices = false, string currencySymbol = "₺")
         {
             var bom = ProjectScopeService.GenerateConsolidatedBom(rootNodes, project?.DiscountPercent ?? 0m, project?.KdvRate ?? 20m);
             if (!bom.Items.Any()) return;
@@ -536,9 +572,12 @@ namespace KamatekCrm.Services
                         cols.ConstantColumn(25);
                         cols.RelativeColumn(3);
                         cols.RelativeColumn(2);
-                        cols.ConstantColumn(45);
-                        cols.ConstantColumn(60);
-                        cols.ConstantColumn(70);
+                        cols.ConstantColumn(50);
+                        if (!hideLineUnitPrices)
+                        {
+                            cols.ConstantColumn(60);
+                            cols.ConstantColumn(70);
+                        }
                     });
 
                     table.Header(header =>
@@ -547,8 +586,11 @@ namespace KamatekCrm.Services
                         header.Cell().Background(BrandColors.Primary).Padding(5).Text("Malzeme / Ürün Adı").FontColor(Colors.White).FontSize(8);
                         header.Cell().Background(BrandColors.Primary).Padding(5).Text("Kullanım Mahalli").FontColor(Colors.White).FontSize(8);
                         header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Toplam").FontColor(Colors.White).FontSize(8);
-                        header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("B.Fiyat").FontColor(Colors.White).FontSize(8);
-                        header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Tutar").FontColor(Colors.White).FontSize(8);
+                        if (!hideLineUnitPrices)
+                        {
+                            header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("B.Fiyat").FontColor(Colors.White).FontSize(8);
+                            header.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Tutar").FontColor(Colors.White).FontSize(8);
+                        }
                     });
 
                     int idx = 1;
@@ -559,9 +601,51 @@ namespace KamatekCrm.Services
                         table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bg).Padding(5).Text(item.ProductName).FontSize(9).Bold();
                         table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bg).Padding(5).Text(item.LocationsSummary).FontSize(8).FontColor(BrandColors.TextSecondary);
                         table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bg).Padding(5).AlignRight().Text($"{item.TotalQuantity} Ad.").FontSize(9).Bold();
-                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bg).Padding(5).AlignRight().Text($"{item.UnitPrice:N2} ₺").FontSize(8);
-                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bg).Padding(5).AlignRight().Text($"{item.GrossRevenue:N2} ₺").FontSize(9).Bold().FontColor(BrandColors.Primary);
+                        if (!hideLineUnitPrices)
+                        {
+                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bg).Padding(5).AlignRight().Text($"{item.UnitPrice:N2} {currencySymbol}").FontSize(8);
+                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Background(bg).Padding(5).AlignRight().Text($"{item.GrossRevenue:N2} {currencySymbol}").FontSize(9).Bold().FontColor(BrandColors.Primary);
+                        }
                         idx++;
+                    }
+                });
+            });
+        }
+
+        private static void ComposeOptionalItemsSection(
+            IContainer container,
+            List<(string NodeName, ScopeNodeItem Item)> optionalItems,
+            bool hideLineUnitPrices,
+            string currencySymbol)
+        {
+            container.Column(c =>
+            {
+                c.Item().Text("OPSİYONEL KALEMLER (GENEL TOPLAMA DAHİL DEĞİLDİR)").FontSize(11).Bold().FontColor(BrandColors.Warning);
+                c.Item().PaddingTop(6).Table(table =>
+                {
+                    table.ColumnsDefinition(cols =>
+                    {
+                        cols.RelativeColumn(2);
+                        cols.RelativeColumn(3);
+                        cols.ConstantColumn(45);
+                        if (!hideLineUnitPrices) cols.ConstantColumn(75);
+                    });
+
+                    table.Header(h =>
+                    {
+                        h.Cell().Background("#FFF8E1").Padding(4).Text("Mahal").Bold().FontSize(8);
+                        h.Cell().Background("#FFF8E1").Padding(4).Text("Opsiyonel Ürün / Hizmet").Bold().FontSize(8);
+                        h.Cell().Background("#FFF8E1").Padding(4).AlignRight().Text("Adet").Bold().FontSize(8);
+                        if (!hideLineUnitPrices) h.Cell().Background("#FFF8E1").Padding(4).AlignRight().Text("Tutar").Bold().FontSize(8);
+                    });
+
+                    foreach (var (nodeName, opt) in optionalItems)
+                    {
+                        table.Cell().BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).Text(nodeName).FontSize(8.5f);
+                        table.Cell().BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).Text(string.IsNullOrWhiteSpace(opt.ProductName) ? opt.Name : opt.ProductName).FontSize(8.5f);
+                        table.Cell().BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).AlignRight().Text($"{opt.Quantity}").FontSize(8.5f);
+                        if (!hideLineUnitPrices)
+                            table.Cell().BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).AlignRight().Text($"{opt.UnitPrice * opt.Quantity:N2} {currencySymbol}").FontSize(8.5f);
                     }
                 });
             });
@@ -587,7 +671,7 @@ namespace KamatekCrm.Services
             }
         }
 
-        private void ComposeFinancialSummary(IContainer container, List<PdfLineItem> items, ServiceProject? project = null)
+        private void ComposeFinancialSummary(IContainer container, List<PdfLineItem> items, ServiceProject? project = null, string currencySymbol = "₺")
         {
             var subTotal = FinancialCalculator.RoundMoney(items.Where(i => !i.IsSectionHeader).Sum(i => i.TotalPrice));
             decimal discountPercent = project?.DiscountPercent ?? 0m;
@@ -605,7 +689,7 @@ namespace KamatekCrm.Services
                     col.Item().Row(row =>
                     {
                         row.RelativeItem().Text("Ara Toplam:").FontSize(11).FontColor(BrandColors.TextSecondary);
-                        row.RelativeItem().AlignRight().Text($"{subTotal:N2} ₺").FontSize(11).Bold().FontColor(BrandColors.Primary);
+                        row.RelativeItem().AlignRight().Text($"{subTotal:N2} {currencySymbol}").FontSize(11).Bold().FontColor(BrandColors.Primary);
                     });
 
                     if (discountAmount > 0)
@@ -613,14 +697,14 @@ namespace KamatekCrm.Services
                         col.Item().PaddingTop(5).Row(row =>
                         {
                             row.RelativeItem().Text($"İskonto (%{discountPercent:N0}):").FontSize(11).FontColor(BrandColors.Warning);
-                            row.RelativeItem().AlignRight().Text($"-{discountAmount:N2} ₺").FontSize(11).FontColor(BrandColors.Warning);
+                            row.RelativeItem().AlignRight().Text($"-{discountAmount:N2} {currencySymbol}").FontSize(11).FontColor(BrandColors.Warning);
                         });
                     }
 
                     col.Item().PaddingTop(5).Row(row =>
                     {
                         row.RelativeItem().Text($"KDV (%{kdvRate:N0}):").FontSize(11).FontColor(BrandColors.TextSecondary);
-                        row.RelativeItem().AlignRight().Text($"{vatTotal:N2} ₺").FontSize(11).FontColor(BrandColors.Primary);
+                        row.RelativeItem().AlignRight().Text($"{vatTotal:N2} {currencySymbol}").FontSize(11).FontColor(BrandColors.Primary);
                     });
 
                     col.Item().PaddingTop(10).PaddingBottom(10).LineHorizontal(1).LineColor("#CCCCCC");
@@ -628,7 +712,7 @@ namespace KamatekCrm.Services
                     col.Item().Row(row =>
                     {
                         row.RelativeItem().Text("GENEL TOPLAM").FontSize(14).Bold().FontColor(BrandColors.Primary);
-                        row.RelativeItem().AlignRight().Text($"{grandTotal:N2} ₺").FontSize(18).Bold().FontColor(BrandColors.Secondary);
+                        row.RelativeItem().AlignRight().Text($"{grandTotal:N2} {currencySymbol}").FontSize(18).Bold().FontColor(BrandColors.Secondary);
                     });
                 });
             });
@@ -733,7 +817,7 @@ namespace KamatekCrm.Services
                             inner.Item().Text("MÜŞTERİ İMZA VE KAŞE").FontSize(8.5f).Bold().FontColor(BrandColors.Primary).AlignCenter();
                             inner.Item().PaddingTop(20).Text("Yetkili İsim / İmza:").FontSize(7.5f).FontColor(BrandColors.TextSecondary);
                         });
-                        c.Item().PaddingTop(4).Text($"Tarih: {DateTime.Now:dd.MM.yyyy}").FontSize(8f);
+                        c.Item().PaddingTop(4).Text($"Tarih: {DateTime.UtcNow.ToLocalTime():dd.MM.yyyy}").FontSize(8f);
                     });
 
                     row.ConstantItem(40);
@@ -752,7 +836,7 @@ namespace KamatekCrm.Services
                                 inner.Item().PaddingTop(20).Text("Firma Yetkili İmza").FontSize(7.5f).FontColor(BrandColors.TextSecondary).AlignCenter();
                             }
                         });
-                        c.Item().PaddingTop(4).Text($"Tarih: {DateTime.Now:dd.MM.yyyy}").FontSize(8f);
+                        c.Item().PaddingTop(4).Text($"Tarih: {DateTime.UtcNow.ToLocalTime():dd.MM.yyyy}").FontSize(8f);
                     });
                 });
             });
@@ -869,76 +953,205 @@ namespace KamatekCrm.Services
             return File.Exists(absolutePath) ? absolutePath : null;
         }
 
-        public void GenerateServiceForm(ServiceJob job, string filePath)
-        {
-            AuditSensitiveDocumentAccess("Servis formu", job.Customer?.Id);
-            var logoBytes = GetLogoBytes();
+        public void GenerateServiceForm(ServiceJob job, string filePath) =>
+            GenerateServiceForm(job, filePath, job.ServiceJobItems, "TEKNİK SERVİS FORMU");
 
-             Document.Create(container =>
+        public void GenerateServiceForm(
+            ServiceJob job,
+            string filePath,
+            IEnumerable<ServiceJobItem>? items,
+            string documentTitle = "TEKNİK SERVİS FORMU")
+        {
+            var bytes = GenerateServiceFormBytes(job, items, documentTitle);
+            File.WriteAllBytes(filePath, bytes);
+        }
+
+        public byte[] GenerateServiceFormBytes(
+            ServiceJob job,
+            IEnumerable<ServiceJobItem>? items = null,
+            string documentTitle = "TEKNİK SERVİS FORMU")
+        {
+            ArgumentNullException.ThrowIfNull(job);
+            AuditSensitiveDocumentAccess(documentTitle, job.Customer?.Id);
+            var logoBytes = GetLogoBytes();
+            var lineItems = (items ?? job.ServiceJobItems ?? Enumerable.Empty<ServiceJobItem>()).ToList();
+            var materialSum = lineItems.Sum(i => i.UnitPrice * i.QuantityUsed);
+            var grandTotal = FinancialCalculator.RoundMoney(
+                Math.Max(0m, materialSum + job.LaborCost + job.TaxAmount - job.DiscountAmount));
+            var createdLocal = job.CreatedDate.Kind == DateTimeKind.Utc
+                ? job.CreatedDate.ToLocalTime()
+                : DateTime.SpecifyKind(job.CreatedDate, DateTimeKind.Utc).ToLocalTime();
+
+            return Document.Create(container =>
             {
                 container.Page(page =>
                 {
                     page.Size(PageSizes.A4);
                     page.Margin(0);
-                    page.DefaultTextStyle(x => x.FontSize(10).FontFamily(Fonts.Arial));
-                    
-                    page.Header().Column(col => 
+                    page.DefaultTextStyle(x => x.FontSize(9.5f).FontFamily(Fonts.Arial));
+
+                    page.Header().Column(col =>
                     {
-                        col.Item().Padding(20).PaddingBottom(10).Row(r => 
+                        col.Item().Padding(20).PaddingBottom(10).Row(r =>
                         {
-                            // Logo 
-                            r.RelativeItem().Column(c => 
+                            r.RelativeItem().Column(c =>
                             {
                                 var brand = AppSettings.GetBrandProfile();
                                 if (logoBytes != null && logoBytes.Length > 0)
                                 {
-                                    c.Item().Width(240).Image(logoBytes).FitArea();
+                                    c.Item().Width(220).Image(logoBytes).FitArea();
                                 }
-                                else 
+                                else
                                 {
-                                    c.Item().Text(brand.CompanyName).FontSize(28).Bold().FontColor(BrandColors.Accent);
+                                    c.Item().Text(brand.CompanyName).FontSize(24).Bold().FontColor(BrandColors.Accent);
                                     if (!string.IsNullOrWhiteSpace(brand.CompanySubtitle))
                                         c.Item().Text(brand.CompanySubtitle).FontSize(9).FontColor(BrandColors.Primary);
-                                    if (!string.IsNullOrWhiteSpace(brand.CompanySloganOrBranch))
-                                        c.Item().Text(brand.CompanySloganOrBranch).FontSize(8).Italic().FontColor(BrandColors.TextSecondary);
                                 }
                             });
 
-                            r.ConstantItem(200).AlignRight().Column(c => 
+                            r.ConstantItem(220).AlignRight().Column(c =>
                             {
-                                c.Item().AlignRight().Text("TEKNİK SERVİS FORMU").FontSize(18).Bold().FontColor(BrandColors.Primary);
-                                c.Item().AlignRight().Text($"Kayıt No: {job.Id}").FontSize(10).FontColor(BrandColors.TextSecondary);
-                                c.Item().AlignRight().Text($"Tarih: {job.CreatedDate:dd.MM.yyyy HH:mm}").FontSize(10).FontColor(BrandColors.TextSecondary);
+                                c.Item().AlignRight().Text(documentTitle).FontSize(14).Bold().FontColor(BrandColors.Primary);
+                                c.Item().AlignRight().Text($"Kayıt No: #TK-{job.Id:D4}").FontSize(9.5f).SemiBold().FontColor(BrandColors.TextPrimary);
+                                c.Item().AlignRight().Text($"Kabul Tarihi: {createdLocal:dd.MM.yyyy HH:mm}").FontSize(9).FontColor(BrandColors.TextSecondary);
+                                if (job.CompletedDate.HasValue)
+                                {
+                                    var compLocal = job.CompletedDate.Value.Kind == DateTimeKind.Utc
+                                        ? job.CompletedDate.Value.ToLocalTime()
+                                        : DateTime.SpecifyKind(job.CompletedDate.Value, DateTimeKind.Utc).ToLocalTime();
+                                    c.Item().AlignRight().Text($"Teslim Tarihi: {compLocal:dd.MM.yyyy HH:mm}").FontSize(9).FontColor(BrandColors.TextSecondary);
+                                }
                             });
                         });
 
                         col.Item().LineHorizontal(3).LineColor(BrandColors.Secondary);
                     });
-                    
-                    page.Content().Padding(20).Column(col => 
+
+                    page.Content().Padding(20).Column(col =>
                     {
-                        col.Spacing(15);
-                        
-                        // Müşteri Bilgisi Kartı
-                        col.Item().Background("#F8F9FA").Border(1).BorderColor("#E9ECEF").Padding(15).Row(r => 
+                        col.Spacing(10);
+
+                        // Müşteri + Cihaz Kartı
+                        col.Item().Background("#F8F9FA").Border(1).BorderColor("#E9ECEF").Padding(12).Row(r =>
                         {
-                            r.RelativeItem().Column(c => {
-                                c.Item().Text("MÜŞTERİ:").FontSize(8).FontColor(BrandColors.TextSecondary);
-                                c.Item().Text(job.Customer?.FullName ?? "-").FontSize(14).Bold().FontColor(BrandColors.Primary);
+                            r.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text("MÜŞTERİ BİLGİLERİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                c.Item().Text(job.Customer?.FullName ?? "-").FontSize(12).Bold().FontColor(BrandColors.Primary);
+                                if (!string.IsNullOrWhiteSpace(job.Customer?.PhoneNumber))
+                                    c.Item().Text($"Telefon: {job.Customer.PhoneNumber}").FontSize(9);
+                                if (!string.IsNullOrWhiteSpace(job.Customer?.FullAddress))
+                                    c.Item().Text($"Adres: {job.Customer.FullAddress}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+
+                            r.ConstantItem(12);
+
+                            r.RelativeItem().Column(c =>
+                            {
+                                var resolvedCategory = RepairTaxonomyHelper.ResolveCategoryLabel(job);
+                                var resolvedDeviceType = RepairTaxonomyHelper.ResolveDeviceTypeLabel(job);
+                                var categoryDisplay = string.IsNullOrWhiteSpace(resolvedDeviceType)
+                                    ? resolvedCategory
+                                    : $"{resolvedCategory} / {resolvedDeviceType}";
+                                var dynamicSpecs = RepairTaxonomyHelper.ParseDynamicSpecs(job.DynamicSpecsJson);
+                                var receivedAccessories = RepairTaxonomyHelper.ParseReceivedAccessories(job.ReceivedAccessoriesJson, job.Accessories);
+
+                                c.Item().Text("CİHAZ BİLGİLERİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                c.Item().Text($"{job.DeviceBrand} {job.DeviceModel}".Trim()).FontSize(11).Bold().FontColor(BrandColors.TextPrimary);
+                                c.Item().Text($"Kategori: {categoryDisplay}").FontSize(8.5f).SemiBold().FontColor(BrandColors.Primary);
+                                c.Item().Text($"Seri No: {(string.IsNullOrWhiteSpace(job.SerialNumber) ? "-" : job.SerialNumber)}").FontSize(9);
+                                if (receivedAccessories.Count > 0)
+                                    c.Item().Text($"Teslim Alınan Aksesuarlar: {string.Join(", ", receivedAccessories)}").FontSize(8.5f);
+                                if (!string.IsNullOrWhiteSpace(job.PhysicalCondition))
+                                    c.Item().Text($"Fiziksel Durum: {job.PhysicalCondition}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                                if (dynamicSpecs.Count > 0)
+                                {
+                                    var specsSummary = string.Join(" | ", dynamicSpecs.Select(kv => $"{kv.Key}: {kv.Value}"));
+                                    c.Item().PaddingTop(2).Text($"Teknik Bilgiler: {specsSummary}").FontSize(8.2f).FontColor(BrandColors.TextSecondary);
+                                }
                             });
                         });
 
-                        col.Item().Text("İŞLEM DETAYLARI").FontSize(12).Bold().FontColor(BrandColors.Primary);
-                        col.Item().Background("#FFFFFF").Border(1).BorderColor("#E0E0E0").Padding(15).Text(job.Description ?? "Açıklama yok.").FontSize(10);
-                        
-                        col.Item().PaddingTop(20).Element(ComposeCompanyProfile); // Firma bilgilerini alt kısma ekle
+                        // Arıza & İşlem Açıklaması
+                        col.Item().Text("ARIZA VE İŞLEM DETAYLARI").FontSize(10.5f).Bold().FontColor(BrandColors.Primary);
+                        col.Item().Background("#FFFFFF").Border(1).BorderColor("#E0E0E0").Padding(10)
+                            .Text(string.IsNullOrWhiteSpace(job.Description) ? "Açıklama girilmemiş." : job.Description).FontSize(9.5f);
+
+                        // Kullanılan Parçalar Tablosu
+                        if (lineItems.Count > 0)
+                        {
+                            col.Item().Text("KULLANILAN PARÇALAR").FontSize(10.5f).Bold().FontColor(BrandColors.Primary);
+                            col.Item().Table(table =>
+                            {
+                                table.ColumnsDefinition(columns =>
+                                {
+                                    columns.RelativeColumn(4);
+                                    columns.ConstantColumn(55);
+                                    columns.ConstantColumn(90);
+                                    columns.ConstantColumn(95);
+                                });
+
+                                table.Header(header =>
+                                {
+                                    header.Cell().Background("#EDF2F7").Padding(6).Text("Parça / Malzeme").Bold().FontSize(8.5f);
+                                    header.Cell().Background("#EDF2F7").Padding(6).AlignRight().Text("Miktar").Bold().FontSize(8.5f);
+                                    header.Cell().Background("#EDF2F7").Padding(6).AlignRight().Text("Birim Fiyat").Bold().FontSize(8.5f);
+                                    header.Cell().Background("#EDF2F7").Padding(6).AlignRight().Text("Tutar").Bold().FontSize(8.5f);
+                                });
+
+                                foreach (var item in lineItems)
+                                {
+                                    var lineTotal = FinancialCalculator.RoundMoney(item.UnitPrice * item.QuantityUsed);
+                                    table.Cell().BorderBottom(1).BorderColor("#E2E8F0").Padding(5).Text(item.Product?.ProductName ?? $"Ürün #{item.ProductId}").FontSize(9);
+                                    table.Cell().BorderBottom(1).BorderColor("#E2E8F0").Padding(5).AlignRight().Text(item.QuantityUsed.ToString()).FontSize(9);
+                                    table.Cell().BorderBottom(1).BorderColor("#E2E8F0").Padding(5).AlignRight().Text($"{item.UnitPrice:N2} TL").FontSize(9);
+                                    table.Cell().BorderBottom(1).BorderColor("#E2E8F0").Padding(5).AlignRight().Text($"{lineTotal:N2} TL").SemiBold().FontSize(9);
+                                }
+                            });
+                        }
+
+                        // Finansal Özet
+                        col.Item().AlignRight().Width(240).Background("#F8F9FA").Border(1).BorderColor("#E2E8F0").Padding(10).Column(c =>
+                        {
+                            c.Item().Row(r => { r.RelativeItem().Text("Malzeme Toplamı:").FontSize(9); r.ConstantItem(95).AlignRight().Text($"{materialSum:N2} TL").FontSize(9); });
+                            c.Item().Row(r => { r.RelativeItem().Text("İşçilik:").FontSize(9); r.ConstantItem(95).AlignRight().Text($"{job.LaborCost:N2} TL").FontSize(9); });
+                            if (job.DiscountAmount > 0)
+                                c.Item().Row(r => { r.RelativeItem().Text("İskonto:").FontSize(9); r.ConstantItem(95).AlignRight().Text($"-{job.DiscountAmount:N2} TL").FontSize(9); });
+                            if (job.TaxAmount > 0)
+                                c.Item().Row(r => { r.RelativeItem().Text("KDV:").FontSize(9); r.ConstantItem(95).AlignRight().Text($"{job.TaxAmount:N2} TL").FontSize(9); });
+                            c.Item().PaddingTop(4).BorderTop(1).BorderColor("#CBD5E1").Row(r =>
+                            {
+                                r.RelativeItem().Text("GENEL TOPLAM:").Bold().FontSize(10.5f).FontColor(BrandColors.Primary);
+                                r.ConstantItem(95).AlignRight().Text($"{grandTotal:N2} TL").Bold().FontSize(10.5f).FontColor(BrandColors.Primary);
+                            });
+                        });
+
+                        // Parça Garantisi & Kapsam Notu
+                        if (job.PartWarrantyMonths is > 0 || !string.IsNullOrWhiteSpace(job.WarrantyScopeNote))
+                        {
+                            col.Item().Background("#F0FDF4").Border(1).BorderColor("#BBF7D0").Padding(10).Column(c =>
+                            {
+                                c.Item().Text("PARÇA GARANTİ KOŞULLARI").FontSize(9).Bold().FontColor("#166534");
+                                if (job.PartWarrantyMonths is > 0)
+                                {
+                                    var endText = job.WarrantyEndDateUtc.HasValue
+                                        ? $" (Bitiş: {(job.WarrantyEndDateUtc.Value.Kind == DateTimeKind.Utc ? job.WarrantyEndDateUtc.Value.ToLocalTime() : DateTime.SpecifyKind(job.WarrantyEndDateUtc.Value, DateTimeKind.Utc).ToLocalTime()):dd.MM.yyyy})"
+                                        : "";
+                                    c.Item().Text($"Garanti Süresi: {job.PartWarrantyMonths.Value} Ay{endText}").FontSize(9).SemiBold();
+                                }
+                                if (!string.IsNullOrWhiteSpace(job.WarrantyScopeNote))
+                                    c.Item().Text($"Kapsam: {job.WarrantyScopeNote}").FontSize(9);
+                            });
+                        }
+
+                        col.Item().PaddingTop(10).Element(ComposeCompanyProfile);
                         col.Item().Element(ComposeSignatures);
                     });
 
                     page.Footer().Element(ComposeProfessionalFooter);
                 });
             })
-            .GeneratePdf(filePath);
+            .GeneratePdf();
         }
 
         private class PdfLineItem
@@ -956,7 +1169,10 @@ namespace KamatekCrm.Services
 
         #region Standard Quote PDF
 
-        public void GenerateStandardQuote(Quote quote, string filePath)
+        public void GenerateStandardQuote(Quote quote, string filePath) =>
+            GenerateStandardQuote(quote, filePath, hideDiscountColumn: false);
+
+        public void GenerateStandardQuote(Quote quote, string filePath, bool hideDiscountColumn)
         {
             AuditSensitiveDocumentAccess("Standart teklif", quote.Customer?.Id);
             var logoBytes = GetLogoBytes();
@@ -971,7 +1187,262 @@ namespace KamatekCrm.Services
                     page.DefaultTextStyle(x => x.FontSize(10).FontFamily(Fonts.Arial));
 
                     page.Header().Element(c => ComposeStandardQuoteHeader(c, quote, logoBytes));
-                    page.Content().Element(c => ComposeStandardQuoteContent(c, quote, totalItems));
+                    page.Content().Element(c => ComposeStandardQuoteContent(c, quote, totalItems, hideDiscountColumn));
+                    page.Footer().Element(c => ComposeProfessionalFooter(c));
+                });
+            })
+            .GeneratePdf(filePath);
+        }
+
+        private static string GetCurrencySymbol(string? currency) =>
+            (currency ?? "TRY").Trim().ToUpperInvariant() switch
+            {
+                "USD" => "$",
+                "EUR" => "€",
+                _ => "₺"
+            };
+
+        public void GenerateMaterialSaleReceipt(KamatekCrm.ApplicationCore.DTOs.Quotes.MaterialSaleReceiptPdfModel model, string filePath)
+        {
+            var logoBytes = GetLogoBytes();
+            var brand = AppSettings.GetBrandProfile();
+            var saleLocal = model.SaleDateUtc.ToLocalTime();
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(24);
+                    page.DefaultTextStyle(x => x.FontSize(9.5f).FontFamily(Fonts.Arial));
+
+                    page.Header().Column(col =>
+                    {
+                        col.Item().Row(row =>
+                        {
+                            row.RelativeItem().Column(c =>
+                            {
+                                if (logoBytes is { Length: > 0 })
+                                    c.Item().Width(180).Image(logoBytes).FitArea();
+                                else
+                                    c.Item().Text(brand.CompanyName).FontSize(20).Bold().FontColor(BrandColors.Accent);
+                                c.Item().Text($"Depo / Mağaza: {model.WarehouseName}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+                            row.ConstantItem(220).AlignRight().Column(c =>
+                            {
+                                c.Item().AlignRight().Text("SATIŞ & TAHSİLAT MAKBUZU").FontSize(14).Bold().FontColor(BrandColors.Primary);
+                                c.Item().AlignRight().Text($"Satış No: {model.SalesOrderNumber}").FontSize(9).SemiBold();
+                                c.Item().AlignRight().Text($"Teklif No: {model.QuoteNumber}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                                c.Item().AlignRight().Text($"Tarih: {saleLocal:dd.MM.yyyy HH:mm}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+                        });
+                        col.Item().PaddingTop(6).LineHorizontal(2).LineColor(BrandColors.Primary);
+                    });
+
+                    page.Content().PaddingVertical(10).Column(col =>
+                    {
+                        col.Spacing(10);
+
+                        col.Item().Background(BrandColors.TableHeader).Padding(8).Row(r =>
+                        {
+                            r.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text("MÜŞTERİ BİLGİLERİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                c.Item().Text(model.CustomerName).FontSize(10.5f).Bold();
+                                if (!string.IsNullOrWhiteSpace(model.CustomerPhone))
+                                    c.Item().Text($"Tel: {model.CustomerPhone}").FontSize(8.5f);
+                                if (!string.IsNullOrWhiteSpace(model.CustomerAddress))
+                                    c.Item().Text(model.CustomerAddress).FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+                            r.ConstantItem(200).AlignRight().Column(c =>
+                            {
+                                c.Item().AlignRight().Text("TESLİMAT DURUMU").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                c.Item().AlignRight().Text(model.DeliveryStatusDisplay).FontSize(10).Bold().FontColor(BrandColors.Primary);
+                                if (!string.Equals(model.OriginalCurrency, "TRY", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    var sym = GetCurrencySymbol(model.OriginalCurrency);
+                                    c.Item().AlignRight().Text($"Döviz: {sym}{model.OriginalGrandTotal:N2} {model.OriginalCurrency} @ {model.AppliedExchangeRate:N4}")
+                                        .FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                                }
+                            });
+                        });
+
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(cols =>
+                            {
+                                cols.RelativeColumn(3.2f);
+                                cols.RelativeColumn(1.1f);
+                                cols.RelativeColumn(1.0f);
+                                cols.RelativeColumn(1.2f);
+                                cols.RelativeColumn(0.9f);
+                                cols.RelativeColumn(1.3f);
+                            });
+                            table.Header(h =>
+                            {
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).Text("Ürün / Hizmet").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).Text("SKU").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Adet").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Birim (₺)").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("İsk %").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Toplam (₺)").Bold();
+                            });
+
+                            foreach (var line in model.Lines)
+                            {
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).Text(line.ProductName);
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).Text(line.ProductCode).FontSize(8.5f);
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"{line.Quantity} {line.Unit}");
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"₺{line.UnitPrice:N2}");
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"%{line.DiscountPercent:N1}");
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"₺{line.LineTotal:N2}").SemiBold();
+                            }
+                        });
+
+                        col.Item().Row(r =>
+                        {
+                            r.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text("TAHSİLAT / ÖDEME KIRILIMI").FontSize(9).Bold().FontColor(BrandColors.Primary);
+                                foreach (var pay in model.Payments)
+                                {
+                                    var refText = string.IsNullOrWhiteSpace(pay.Reference) ? string.Empty : $" ({pay.Reference})";
+                                    c.Item().Text($"• {pay.PaymentMethodDisplay}{refText}: ₺{pay.Amount:N2}").FontSize(9);
+                                }
+                                if (!string.IsNullOrWhiteSpace(model.Notes))
+                                    c.Item().PaddingTop(4).Text($"Not: {model.Notes}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+
+                            r.ConstantItem(210).Background(BrandColors.TableHeader).Padding(10).Column(c =>
+                            {
+                                c.Item().Row(tr =>
+                                {
+                                    tr.RelativeItem().Text("GENEL TOPLAM (TRY):").Bold().FontSize(10.5f);
+                                    tr.RelativeItem().AlignRight().Text($"₺{model.TryGrandTotal:N2}").Bold().FontSize(12).FontColor(BrandColors.Primary);
+                                });
+                            });
+                        });
+                    });
+
+                    page.Footer().Element(c => ComposeProfessionalFooter(c));
+                });
+            })
+            .GeneratePdf(filePath);
+        }
+
+        /// <summary>
+        /// FİYATSIZ Mağaza / Emanet Teslim İrsaliyesi PDF'i.
+        /// Kesinlikle hiçbir fiyat, tutar, iskonto veya maliyet bilgisi içermez.
+        /// </summary>
+        public void GenerateCustodyDeliveryNote(KamatekCrm.ApplicationCore.DTOs.Quotes.CustodyDeliveryNotePdfModel model, string filePath)
+        {
+            var logoBytes = GetLogoBytes();
+            var brand = AppSettings.GetBrandProfile();
+            var deliveryLocal = model.DeliveryDateUtc.ToLocalTime();
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(24);
+                    page.DefaultTextStyle(x => x.FontSize(9.5f).FontFamily(Fonts.Arial));
+
+                    page.Header().Column(col =>
+                    {
+                        col.Item().Row(row =>
+                        {
+                            row.RelativeItem().Column(c =>
+                            {
+                                if (logoBytes is { Length: > 0 })
+                                    c.Item().Width(180).Image(logoBytes).FitArea();
+                                else
+                                    c.Item().Text(brand.CompanyName).FontSize(20).Bold().FontColor(BrandColors.Accent);
+                                c.Item().Text($"Depo / Mağaza: {model.WarehouseName}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+                            row.ConstantItem(240).AlignRight().Column(c =>
+                            {
+                                c.Item().AlignRight().Text("TESLİM İRSALİYESİ (FİYATSIZ)").FontSize(13.5f).Bold().FontColor(BrandColors.Primary);
+                                c.Item().AlignRight().Text($"Belge No: {model.DocumentNumber}").FontSize(9).SemiBold();
+                                c.Item().AlignRight().Text($"Teklif / Satış: {model.QuoteNumber} / {model.SalesOrderNumber ?? "-"}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                                c.Item().AlignRight().Text($"Tarih: {deliveryLocal:dd.MM.yyyy HH:mm}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+                        });
+                        col.Item().PaddingTop(6).LineHorizontal(2).LineColor(BrandColors.Primary);
+                    });
+
+                    page.Content().PaddingVertical(10).Column(col =>
+                    {
+                        col.Spacing(10);
+
+                        col.Item().Background(BrandColors.TableHeader).Padding(8).Column(c =>
+                        {
+                            c.Item().Text("TESLİM ALAN MÜŞTERİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                            c.Item().Text(model.CustomerName).FontSize(10.5f).Bold();
+                            if (!string.IsNullOrWhiteSpace(model.CustomerPhone))
+                                c.Item().Text($"Tel: {model.CustomerPhone}").FontSize(8.5f);
+                            if (!string.IsNullOrWhiteSpace(model.CustomerAddress))
+                                c.Item().Text(model.CustomerAddress).FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                        });
+
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(cols =>
+                            {
+                                cols.RelativeColumn(3.2f);
+                                cols.RelativeColumn(1.4f);
+                                cols.RelativeColumn(0.9f);
+                                cols.RelativeColumn(0.9f);
+                                cols.RelativeColumn(1.0f);
+                                cols.RelativeColumn(1.0f);
+                            });
+                            table.Header(h =>
+                            {
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).Text("Ürün Adı").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).Text("SKU / Barkod").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Toplam").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Önceki").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Bu Teslim").Bold();
+                                h.Cell().Background(BrandColors.TableHeader).Padding(6).AlignRight().Text("Kalan Emanet").Bold();
+                            });
+
+                            foreach (var line in model.Lines)
+                            {
+                                var codeLabel = string.IsNullOrWhiteSpace(line.Barcode)
+                                    ? line.ProductCode
+                                    : $"{line.ProductCode}\n{line.Barcode}";
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).Text(line.ProductName);
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).Text(codeLabel).FontSize(8);
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"{line.OrderedQuantity} {line.Unit}");
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"{line.PreviouslyDeliveredQuantity}");
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"{line.DeliveredNowQuantity}").Bold();
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight().Text($"{line.RemainingCustodyQuantity}");
+                            }
+                        });
+
+                        if (!string.IsNullOrWhiteSpace(model.Notes))
+                        {
+                            col.Item().Text($"Teslimat Notu: {model.Notes}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                        }
+
+                        col.Item().PaddingTop(24).Row(r =>
+                        {
+                            r.RelativeItem().Border(0.5f).BorderColor(Colors.Grey.Medium).Padding(10).Column(c =>
+                            {
+                                c.Item().Text("TESLİM EDEN (MAĞAZA / DEPO)").FontSize(8.5f).Bold();
+                                c.Item().PaddingTop(4).Text($"Yetkili: {model.DeliveredBy}").FontSize(9);
+                                c.Item().PaddingTop(24).Text("İmza: ________________________").FontSize(8.5f);
+                            });
+                            r.ConstantItem(16);
+                            r.RelativeItem().Border(0.5f).BorderColor(Colors.Grey.Medium).Padding(10).Column(c =>
+                            {
+                                c.Item().Text("TESLİM ALAN (MÜŞTERİ)").FontSize(8.5f).Bold();
+                                c.Item().PaddingTop(4).Text($"Ad Soyad: {model.ReceiverName ?? model.CustomerName}").FontSize(9);
+                                c.Item().PaddingTop(24).Text("İmza: ________________________").FontSize(8.5f);
+                            });
+                        });
+                    });
+
                     page.Footer().Element(c => ComposeProfessionalFooter(c));
                 });
             })
@@ -1007,8 +1478,13 @@ namespace KamatekCrm.Services
                     row.ConstantItem(250).AlignRight().Column(c =>
                     {
                         c.Item().AlignRight().Text("Teklif No: " + (!string.IsNullOrWhiteSpace(quote.QuoteNumber) ? quote.QuoteNumber : "TASLAK")).FontSize(10).FontColor(BrandColors.TextSecondary);
-                        c.Item().AlignRight().Text("Tarih: " + quote.Date.ToString("dd MMMM yyyy")).FontSize(10).FontColor(BrandColors.TextSecondary);
-                        c.Item().AlignRight().Text("Geçerlilik: " + quote.ValidUntil.ToString("dd MMMM yyyy")).FontSize(9).FontColor(BrandColors.TextSecondary);
+                        c.Item().AlignRight().Text("Tarih: " + quote.Date.ToLocalTime().ToString("dd MMMM yyyy")).FontSize(10).FontColor(BrandColors.TextSecondary);
+                        c.Item().AlignRight().Text("Geçerlilik: " + quote.ValidUntil.ToLocalTime().ToString("dd MMMM yyyy")).FontSize(9).FontColor(BrandColors.TextSecondary);
+                        if (!string.Equals(quote.Currency, "TRY", StringComparison.OrdinalIgnoreCase) && quote.ExchangeRate > 0m)
+                        {
+                            var rateDate = (quote.ExchangeRateDateUtc ?? DateTime.UtcNow).ToLocalTime();
+                            c.Item().AlignRight().Text($"Kur: 1 {quote.Currency} = ₺{quote.ExchangeRate:N4} ({rateDate:dd.MM.yyyy})").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                        }
                         c.Item().PaddingTop(10).AlignRight().Text("FİYAT TEKLİFİ").FontSize(18).Bold().FontColor(BrandColors.Primary);
                     });
                 });
@@ -1036,7 +1512,7 @@ namespace KamatekCrm.Services
             });
         }
 
-        private void ComposeStandardQuoteContent(IContainer container, Quote quote, decimal totalItems)
+        private void ComposeStandardQuoteContent(IContainer container, Quote quote, decimal totalItems, bool hideDiscountColumn = false)
         {
             var brand = AppSettings.GetBrandProfile();
             container.Padding(20).Column(col =>
@@ -1047,7 +1523,7 @@ namespace KamatekCrm.Services
                 col.Item().Element(c => ComposeCompanyProfile(c));
 
                 // 2. Malzeme Listesi (Tablo)
-                col.Item().Element(c => ComposeStandardQuoteTable(c, quote, brand));
+                col.Item().Element(c => ComposeStandardQuoteTable(c, quote, brand, hideDiscountColumn));
 
                 // 3. Finansal Özet
                 col.Item().Element(c => ComposeStandardQuoteSummary(c, quote));
@@ -1060,8 +1536,9 @@ namespace KamatekCrm.Services
             });
         }
 
-        private void ComposeStandardQuoteTable(IContainer container, Quote quote, CompanyBrandProfile brand)
+        private void ComposeStandardQuoteTable(IContainer container, Quote quote, CompanyBrandProfile brand, bool hideDiscountColumn = false)
         {
+            var sym = GetCurrencySymbol(quote.Currency);
             container.Table(table =>
             {
                 table.ColumnsDefinition(cols =>
@@ -1071,7 +1548,8 @@ namespace KamatekCrm.Services
                         cols.RelativeColumn(3); // Ürün Adı
                         cols.RelativeColumn(1); // Miktar
                         cols.RelativeColumn(1); // Birim Fiyat
-                        cols.RelativeColumn(1); // İskonto
+                        if (!hideDiscountColumn)
+                            cols.RelativeColumn(1); // İskonto
                         cols.RelativeColumn(1); // Tutar
                     }
                     else
@@ -1087,9 +1565,10 @@ namespace KamatekCrm.Services
                     header.Cell().Background(BrandColors.TableHeader).Padding(8).AlignRight().Text("Miktar").Bold().FontColor(BrandColors.Primary);
                     if (brand.ShowUnitPricesInPdf)
                     {
-                        header.Cell().Background(BrandColors.TableHeader).Padding(8).AlignRight().Text("Birim Fiyat").Bold().FontColor(BrandColors.Primary);
-                        header.Cell().Background(BrandColors.TableHeader).Padding(8).AlignRight().Text("İskonto").Bold().FontColor(BrandColors.Primary);
-                        header.Cell().Background(BrandColors.TableHeader).Padding(8).AlignRight().Text("Tutar").Bold().FontColor(BrandColors.Primary);
+                        header.Cell().Background(BrandColors.TableHeader).Padding(8).AlignRight().Text($"Birim Fiyat ({sym})").Bold().FontColor(BrandColors.Primary);
+                        if (!hideDiscountColumn)
+                            header.Cell().Background(BrandColors.TableHeader).Padding(8).AlignRight().Text("İskonto").Bold().FontColor(BrandColors.Primary);
+                        header.Cell().Background(BrandColors.TableHeader).Padding(8).AlignRight().Text($"Tutar ({sym})").Bold().FontColor(BrandColors.Primary);
                     }
                 });
 
@@ -1100,9 +1579,10 @@ namespace KamatekCrm.Services
                     table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(8).AlignRight().Text($"{line.Quantity} {line.Unit}").FontSize(9);
                     if (brand.ShowUnitPricesInPdf)
                     {
-                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(8).AlignRight().Text($"{line.UnitPrice:N2} ₺").FontSize(9);
-                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(8).AlignRight().Text($"%{line.DiscountPercent:N0}").FontSize(9);
-                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(8).AlignRight().Text($"{line.LineTotal:N2} ₺").FontSize(9);
+                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(8).AlignRight().Text($"{line.UnitPrice:N2} {sym}").FontSize(9);
+                        if (!hideDiscountColumn)
+                            table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(8).AlignRight().Text($"%{line.DiscountPercent:N1}").FontSize(9);
+                        table.Cell().BorderBottom(1).BorderColor("#EEEEEE").Padding(8).AlignRight().Text($"{line.LineTotal:N2} {sym}").FontSize(9);
                     }
                 }
             });
@@ -1110,6 +1590,7 @@ namespace KamatekCrm.Services
 
         private void ComposeStandardQuoteSummary(IContainer container, Quote quote)
         {
+            var sym = GetCurrencySymbol(quote.Currency);
             container.Row(row =>
             {
                 row.RelativeItem(); // Boşluk
@@ -1118,7 +1599,7 @@ namespace KamatekCrm.Services
                     c.Item().Row(r =>
                     {
                         r.RelativeItem().Text("Ara Toplam:").FontSize(10);
-                        r.RelativeItem().AlignRight().Text($"{quote.SubTotal:C2}").FontSize(10);
+                        r.RelativeItem().AlignRight().Text($"{sym}{quote.SubTotal:N2}").FontSize(10);
                     });
                     
                     if (quote.TotalDiscount > 0)
@@ -1126,14 +1607,14 @@ namespace KamatekCrm.Services
                         c.Item().PaddingTop(5).Row(r =>
                         {
                             r.RelativeItem().Text("İskonto Toplamı:").FontSize(10).FontColor(BrandColors.Warning);
-                            r.RelativeItem().AlignRight().Text($"-{quote.TotalDiscount:C2}").FontSize(10).FontColor(BrandColors.Warning);
+                            r.RelativeItem().AlignRight().Text($"-{sym}{quote.TotalDiscount:N2}").FontSize(10).FontColor(BrandColors.Warning);
                         });
                     }
 
                     c.Item().PaddingTop(5).Row(r =>
                     {
                         r.RelativeItem().Text("KDV Toplamı:").FontSize(10);
-                        r.RelativeItem().AlignRight().Text($"{quote.TotalTax:C2}").FontSize(10);
+                        r.RelativeItem().AlignRight().Text($"{sym}{quote.TotalTax:N2}").FontSize(10);
                     });
 
                     c.Item().PaddingTop(10).LineHorizontal(1).LineColor("#CCCCCC");
@@ -1141,7 +1622,7 @@ namespace KamatekCrm.Services
                     c.Item().PaddingTop(10).Row(r =>
                     {
                         r.RelativeItem().Text("GENEL TOPLAM:").FontSize(12).Bold().FontColor(BrandColors.Primary);
-                        r.RelativeItem().AlignRight().Text($"{quote.GrandTotal:C2}").FontSize(12).Bold().FontColor(BrandColors.Secondary);
+                        r.RelativeItem().AlignRight().Text($"{sym}{quote.GrandTotal:N2}").FontSize(12).Bold().FontColor(BrandColors.Secondary);
                     });
                 });
             });
@@ -1232,7 +1713,7 @@ namespace KamatekCrm.Services
                                 {
                                     r.Item().Text("KEŞİF VE SAHA TESPİT RAPORU").FontSize(16).Bold().FontColor(BrandColors.Primary);
                                     r.Item().Text($"Takip No: #{job.Id}").FontSize(10).Bold().FontColor(BrandColors.Secondary);
-                                    r.Item().Text($"Tarih: {DateTime.Now:dd MMMM yyyy}").FontSize(9).FontColor(BrandColors.TextSecondary);
+                                    r.Item().Text($"Tarih: {DateTime.UtcNow.ToLocalTime():dd MMMM yyyy}").FontSize(9).FontColor(BrandColors.TextSecondary);
                                 });
                             });
 
@@ -1335,6 +1816,322 @@ namespace KamatekCrm.Services
         #endregion
 
         #region Invoice & Purchase Order PDF
+        // @anchor: pos-thermal-and-return-pdf
+        public void GenerateThermalPosReceipt(
+            SalesOrder order,
+            string filePath,
+            decimal? cashReceived = null,
+            decimal? changeDue = null)
+        {
+            var brand = AppSettings.GetBrandProfile();
+            var orderLocal = (order.Date.Kind == DateTimeKind.Utc ? order.Date : DateTime.SpecifyKind(order.Date, DateTimeKind.Utc)).ToLocalTime();
+            var printLocal = DateTime.UtcNow.ToLocalTime();
+            var customerLabel = string.IsNullOrWhiteSpace(order.CustomerName) ? "Perakende Müşteri" : order.CustomerName;
+            var isCustody = !string.IsNullOrWhiteSpace(order.Notes) &&
+                            order.Notes.Contains("Emanet", StringComparison.OrdinalIgnoreCase);
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.ContinuousSize(80, Unit.Millimetre);
+                    page.Margin(4.5f, Unit.Millimetre);
+                    page.DefaultTextStyle(x => x.FontSize(8.2f).FontFamily(Fonts.Arial).FontColor(Colors.Black));
+
+                    page.Content().Column(col =>
+                    {
+                        col.Spacing(3);
+
+                        // Kurum Başlığı
+                        col.Item().AlignCenter().Text(brand.CompanyName).FontSize(10.5f).Bold();
+                        if (!string.IsNullOrWhiteSpace(brand.Phone))
+                            col.Item().AlignCenter().Text($"Tel: {brand.Phone}").FontSize(7.5f).FontColor(Colors.Grey.Darken3);
+                        if (!string.IsNullOrWhiteSpace(brand.Address))
+                            col.Item().AlignCenter().Text(brand.Address).FontSize(7.2f).FontColor(Colors.Grey.Darken3);
+
+                        col.Item().PaddingVertical(2).LineHorizontal(1).LineColor(Colors.Black);
+                        col.Item().AlignCenter().Text("PERAKENDE SATIŞ FİŞİ").FontSize(9f).Bold();
+                        col.Item().PaddingBottom(2).LineHorizontal(0.5f).LineColor(Colors.Grey.Darken2);
+
+                        // Fiş Meta Bilgileri
+                        col.Item().Row(r =>
+                        {
+                            r.RelativeItem().Text($"Fiş No: {order.OrderNumber}").FontSize(7.8f).Bold();
+                            r.AutoItem().Text($"{orderLocal:dd.MM.yyyy HH:mm}").FontSize(7.5f);
+                        });
+                        col.Item().Text($"Müşteri: {customerLabel}").FontSize(7.8f);
+                        if (order.Warehouse is not null && !string.IsNullOrWhiteSpace(order.Warehouse.Name))
+                            col.Item().Text($"Mağaza / Depo: {order.Warehouse.Name}").FontSize(7.5f).FontColor(Colors.Grey.Darken3);
+
+                        if (isCustody)
+                        {
+                            col.Item().PaddingVertical(2).Border(1).BorderColor(Colors.Black).Padding(3)
+                                .AlignCenter().Text("MAĞAZADA EMANET — TESLİM BEKLİYOR").FontSize(8f).Bold();
+                        }
+
+                        col.Item().PaddingVertical(2).LineHorizontal(0.75f).LineColor(Colors.Black);
+
+                        // Kalemler
+                        if (order.Items is { Count: > 0 })
+                        {
+                            foreach (var item in order.Items)
+                            {
+                                col.Item().Text(item.ProductName).FontSize(8f).SemiBold();
+                                col.Item().Row(r =>
+                                {
+                                    var discountSuffix = item.DiscountAmount > 0m ? $" (-{item.DiscountAmount:N2}₺)" : string.Empty;
+                                    r.RelativeItem().Text($"  {item.Quantity} x {item.UnitPrice:N2} ₺{discountSuffix}")
+                                        .FontSize(7.5f).FontColor(Colors.Grey.Darken3);
+                                    r.AutoItem().Text($"{item.LineTotal:N2} ₺").FontSize(8f).Bold();
+                                });
+                            }
+                        }
+
+                        col.Item().PaddingVertical(2).LineHorizontal(0.75f).LineColor(Colors.Black);
+
+                        // Toplamlar
+                        col.Item().Row(r =>
+                        {
+                            r.RelativeItem().Text("Ara Toplam:").FontSize(7.8f);
+                            r.AutoItem().Text($"{order.SubTotal:N2} ₺").FontSize(7.8f);
+                        });
+                        if (order.DiscountTotal > 0m)
+                        {
+                            col.Item().Row(r =>
+                            {
+                                r.RelativeItem().Text("İndirim:").FontSize(7.8f);
+                                r.AutoItem().Text($"-{order.DiscountTotal:N2} ₺").FontSize(7.8f);
+                            });
+                        }
+                        col.Item().Row(r =>
+                        {
+                            r.RelativeItem().Text("KDV:").FontSize(7.8f);
+                            r.AutoItem().Text($"{order.TaxTotal:N2} ₺").FontSize(7.8f);
+                        });
+                        col.Item().PaddingTop(2).Row(r =>
+                        {
+                            r.RelativeItem().Text("GENEL TOPLAM").FontSize(10f).Bold();
+                            r.AutoItem().Text($"{order.TotalAmount:N2} ₺").FontSize(10.5f).Bold();
+                        });
+
+                        col.Item().PaddingVertical(2).LineHorizontal(0.5f).LineColor(Colors.Grey.Darken2);
+
+                        // Ödeme Kırılımı
+                        col.Item().Text("ÖDEME KIRILIMI").FontSize(7.5f).Bold();
+                        if (order.Payments is { Count: > 0 })
+                        {
+                            foreach (var p in order.Payments)
+                            {
+                                col.Item().Row(r =>
+                                {
+                                    r.RelativeItem().Text($"  {FormatPosPaymentMethod(p.PaymentMethod)}").FontSize(7.6f);
+                                    r.AutoItem().Text($"{p.Amount:N2} ₺").FontSize(7.6f).SemiBold();
+                                });
+                            }
+                        }
+                        else if (!string.IsNullOrWhiteSpace(order.PaymentMethod))
+                        {
+                            col.Item().Row(r =>
+                            {
+                                r.RelativeItem().Text($"  {order.PaymentMethod}").FontSize(7.6f);
+                                r.AutoItem().Text($"{order.TotalAmount:N2} ₺").FontSize(7.6f).SemiBold();
+                            });
+                        }
+
+                        if (cashReceived.HasValue && cashReceived.Value > 0m)
+                        {
+                            var computedChange = changeDue ?? FinancialCalculator.RoundMoney(Math.Max(0m, cashReceived.Value - order.TotalAmount));
+                            col.Item().Row(r =>
+                            {
+                                r.RelativeItem().Text("Alınan Nakit:").FontSize(7.6f);
+                                r.AutoItem().Text($"{cashReceived.Value:N2} ₺").FontSize(7.6f);
+                            });
+                            col.Item().Row(r =>
+                            {
+                                r.RelativeItem().Text("Para Üstü:").FontSize(8f).Bold();
+                                r.AutoItem().Text($"{computedChange:N2} ₺").FontSize(8.2f).Bold();
+                            });
+                        }
+
+                        col.Item().PaddingTop(4).LineHorizontal(0.5f).LineColor(Colors.Grey.Medium);
+                        col.Item().AlignCenter().Text("Bizi tercih ettiğiniz için teşekkür ederiz.").FontSize(7.4f);
+                        col.Item().AlignCenter().Text($"Yazdırma: {printLocal:dd.MM.yyyy HH:mm} | Bilgi Fişidir").FontSize(6.8f).FontColor(Colors.Grey.Darken2);
+                    });
+                });
+            }).GeneratePdf(filePath);
+        }
+
+        public void GeneratePosReturnReceipt(SalesReturn salesReturn, SalesOrder? originalOrder, string filePath)
+        {
+            var logoBytes = GetLogoBytes();
+            var brand = AppSettings.GetBrandProfile();
+            var returnLocal = (salesReturn.Date.Kind == DateTimeKind.Utc ? salesReturn.Date : DateTime.SpecifyKind(salesReturn.Date, DateTimeKind.Utc)).ToLocalTime();
+            var originalOrderNo = originalOrder?.OrderNumber ?? salesReturn.SalesOrder?.OrderNumber ?? $"#{salesReturn.SalesOrderId}";
+            var customerName = !string.IsNullOrWhiteSpace(originalOrder?.CustomerName)
+                ? originalOrder.CustomerName
+                : (!string.IsNullOrWhiteSpace(salesReturn.SalesOrder?.CustomerName) ? salesReturn.SalesOrder.CustomerName : "Perakende Müşteri");
+            var originalLinesById = (originalOrder?.Items ?? salesReturn.SalesOrder?.Items ?? Array.Empty<SalesOrderItem>())
+                .ToDictionary(i => i.Id);
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(24);
+                    page.DefaultTextStyle(x => x.FontSize(9.5f).FontFamily(Fonts.Arial));
+
+                    page.Header().Column(col =>
+                    {
+                        col.Item().Row(row =>
+                        {
+                            row.RelativeItem().Column(c =>
+                            {
+                                if (logoBytes is { Length: > 0 })
+                                    c.Item().Width(170).Image(logoBytes).FitArea();
+                                else
+                                    c.Item().Text(brand.CompanyName).FontSize(18).Bold().FontColor(BrandColors.Accent);
+                                if (!string.IsNullOrWhiteSpace(brand.Phone))
+                                    c.Item().Text($"Tel: {brand.Phone}").FontSize(8.2f).FontColor(BrandColors.TextSecondary);
+                            });
+                            row.ConstantItem(240).AlignRight().Column(c =>
+                            {
+                                c.Item().AlignRight().Text("SATIŞ İADE / STORNO MAKBUZU").FontSize(13.5f).Bold().FontColor(BrandColors.Primary);
+                                c.Item().AlignRight().Text($"İade No: {salesReturn.ReturnNumber}").FontSize(9.5f).Bold();
+                                c.Item().AlignRight().Text($"Orijinal Fiş No: {originalOrderNo}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                                c.Item().AlignRight().Text($"Tarih: {returnLocal:dd.MM.yyyy HH:mm}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                                c.Item().AlignRight().Text($"İşlemi Yapan: {salesReturn.CreatedBy}").FontSize(8.2f).FontColor(BrandColors.TextSecondary);
+                            });
+                        });
+                        col.Item().PaddingTop(6).LineHorizontal(2).LineColor(BrandColors.Primary);
+                    });
+
+                    page.Content().PaddingVertical(10).Column(col =>
+                    {
+                        col.Spacing(10);
+
+                        // Müşteri ve İade Gerekçesi
+                        col.Item().Background(BrandColors.TableHeader).Padding(10).Row(r =>
+                        {
+                            r.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text("MÜŞTERİ BİLGİLERİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                c.Item().Text(customerName).FontSize(10.5f).Bold();
+                            });
+                            r.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text("İADE GEREKÇESİ").FontSize(8).Bold().FontColor(BrandColors.TextSecondary);
+                                c.Item().Text(string.IsNullOrWhiteSpace(salesReturn.Reason) ? "Belirtilmedi" : salesReturn.Reason).FontSize(9.5f).SemiBold();
+                                if (!string.IsNullOrWhiteSpace(salesReturn.Notes))
+                                    c.Item().Text(salesReturn.Notes).FontSize(8.2f).FontColor(BrandColors.TextSecondary);
+                            });
+                        });
+
+                        // İade Kalemleri Tablosu
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(columns =>
+                            {
+                                columns.RelativeColumn(4);
+                                columns.RelativeColumn(1);
+                                columns.RelativeColumn(1.5f);
+                                columns.RelativeColumn(1.5f);
+                            });
+
+                            table.Header(header =>
+                            {
+                                header.Cell().Background(BrandColors.Primary).Padding(6).Text("Ürün").FontColor(Colors.White).Bold().FontSize(8.5f);
+                                header.Cell().Background(BrandColors.Primary).Padding(6).AlignCenter().Text("İade Adedi").FontColor(Colors.White).Bold().FontSize(8.5f);
+                                header.Cell().Background(BrandColors.Primary).Padding(6).AlignRight().Text("Birim Fiyat").FontColor(Colors.White).Bold().FontSize(8.5f);
+                                header.Cell().Background(BrandColors.Primary).Padding(6).AlignRight().Text("İade Tutarı").FontColor(Colors.White).Bold().FontSize(8.5f);
+                            });
+
+                            var rowIndex = 0;
+                            foreach (var item in salesReturn.Items)
+                            {
+                                Color bg = rowIndex % 2 == 0 ? Colors.White : BrandColors.TableHeader;
+                                rowIndex++;
+
+                                originalLinesById.TryGetValue(item.SalesOrderItemId, out var origLine);
+                                var prodName = origLine?.ProductName ?? item.SalesOrderItem?.ProductName ?? $"Ürün #{item.ProductId}";
+                                var unitPrice = origLine?.UnitPrice ?? (item.Quantity > 0 ? FinancialCalculator.RoundMoney(item.SubTotal / item.Quantity) : 0m);
+
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).Text(prodName).FontSize(8.8f);
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignCenter().Text(item.Quantity.ToString()).FontSize(8.8f).Bold();
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignRight().Text($"{unitPrice:N2} ₺").FontSize(8.8f);
+                                table.Cell().Background(bg).BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignRight().Text($"{item.LineTotal:N2} ₺").FontSize(8.8f).Bold();
+                            }
+                        });
+
+                        // Toplamlar + Ödeme İade Kırılımı
+                        col.Item().Row(row =>
+                        {
+                            row.RelativeItem().Border(0.75f).BorderColor(Colors.Grey.Lighten2).Padding(8).Column(c =>
+                            {
+                                c.Item().Text("İADE ÖDEME KIRILIMI").FontSize(8.2f).Bold().FontColor(BrandColors.TextSecondary);
+                                foreach (var p in salesReturn.Payments)
+                                {
+                                    c.Item().PaddingTop(2).Row(pr =>
+                                    {
+                                        pr.RelativeItem().Text(FormatPosPaymentMethod(p.PaymentMethod)).FontSize(8.8f);
+                                        pr.AutoItem().Text($"{p.Amount:N2} ₺").FontSize(8.8f).Bold();
+                                    });
+                                }
+                            });
+                            row.ConstantItem(16);
+                            row.ConstantItem(220).Background(BrandColors.TableHeader).Padding(8).Column(c =>
+                            {
+                                c.Item().Row(r => { r.RelativeItem().Text("Ara Toplam:"); r.AutoItem().Text($"{salesReturn.SubTotal:N2} ₺"); });
+                                if (salesReturn.DiscountTotal > 0m)
+                                    c.Item().Row(r => { r.RelativeItem().Text("İndirim:"); r.AutoItem().Text($"-{salesReturn.DiscountTotal:N2} ₺"); });
+                                c.Item().Row(r => { r.RelativeItem().Text("KDV:"); r.AutoItem().Text($"{salesReturn.TaxTotal:N2} ₺"); });
+                                c.Item().PaddingTop(4).LineHorizontal(1).LineColor(BrandColors.Primary);
+                                c.Item().PaddingTop(4).Row(r =>
+                                {
+                                    r.RelativeItem().Text("TOPLAM İADE").Bold().FontSize(10.5f);
+                                    r.AutoItem().Text($"{salesReturn.TotalAmount:N2} ₺").Bold().FontSize(11f).FontColor(BrandColors.Primary);
+                                });
+                            });
+                        });
+
+                        // Append-only storno bilgi notu
+                        col.Item().Border(0.75f).BorderColor(BrandColors.Primary).Padding(8)
+                            .Text("Bilgi: Bu işlem append-only ters kayıt (storno) olarak işlenmiştir. Orijinal satış kaydı değiştirilmemiştir.")
+                            .FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+
+                        // İmza Kutuları
+                        col.Item().PaddingTop(20).Row(r =>
+                        {
+                            r.RelativeItem().Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(10).Column(c =>
+                            {
+                                c.Item().Text("İadeyi Teslim Alan (Kasiyer / Yetkili)").FontSize(8.5f).Bold();
+                                c.Item().PaddingTop(28).Text($"Ad / İmza: {salesReturn.CreatedBy}").FontSize(8.2f).FontColor(BrandColors.TextSecondary);
+                            });
+                            r.ConstantItem(20);
+                            r.RelativeItem().Border(0.5f).BorderColor(Colors.Grey.Lighten1).Padding(10).Column(c =>
+                            {
+                                c.Item().Text("Müşteri Onay ve İmza").FontSize(8.5f).Bold();
+                                c.Item().PaddingTop(28).Text($"Ad / İmza: {customerName}").FontSize(8.2f).FontColor(BrandColors.TextSecondary);
+                            });
+                        });
+                    });
+
+                    page.Footer().AlignCenter().Text($"Oluşturma: {DateTime.UtcNow.ToLocalTime():dd.MM.yyyy HH:mm} — {brand.CompanyName}")
+                        .FontSize(7.5f).FontColor(BrandColors.TextSecondary);
+                });
+            }).GeneratePdf(filePath);
+        }
+
+        private static string FormatPosPaymentMethod(PaymentMethod method) => method switch
+        {
+            PaymentMethod.Cash => "Nakit",
+            PaymentMethod.CreditCard => "Kredi Kartı",
+            PaymentMethod.BankTransfer => "Banka Havalesi / EFT",
+            PaymentMethod.MobilePayment => "Mobil Ödeme",
+            PaymentMethod.OnAccount => "Vadeli Cari / Alacak",
+            _ => method.ToString()
+        };
+
         public void GenerateInvoice(SalesOrder order, string filePath)
         {
             var quote = new Quote
@@ -1360,6 +2157,44 @@ namespace KamatekCrm.Services
                         Quantity = item.Quantity,
                         UnitPrice = item.UnitPrice,
                         DiscountPercent = item.DiscountPercent,
+                        LineTotal = item.LineTotal
+                    });
+                }
+            }
+
+            GenerateStandardQuote(quote, filePath);
+        }
+
+        public void GeneratePurchaseOrder(PurchaseOrder order, string filePath)
+        {
+            var subTotal = order.Items?.Sum(i => i.SubTotal > 0 ? i.SubTotal : i.UnitPrice * i.Quantity) ?? 0m;
+            var totalTax = order.Items?.Sum(i => i.TaxAmount) ?? 0m;
+            var quote = new Quote
+            {
+                QuoteNumber = !string.IsNullOrWhiteSpace(order.InvoiceNumber) ? order.InvoiceNumber : $"PO-{order.Id}",
+                Date = order.OrderDate,
+                ValidUntil = order.PaymentDueDateUtc ?? order.OrderDate.AddDays(30),
+                Customer = new Customer
+                {
+                    FullName = !string.IsNullOrWhiteSpace(order.Supplier?.CompanyName)
+                        ? order.Supplier.CompanyName
+                        : (order.Supplier?.Name ?? "Tedarikçi")
+                },
+                TermsAndConditions = order.Notes ?? string.Empty,
+                SubTotal = subTotal,
+                TotalTax = totalTax,
+                GrandTotal = order.TotalAmount
+            };
+
+            if (order.Items != null)
+            {
+                foreach (var item in order.Items)
+                {
+                    quote.Lines.Add(new QuoteLine
+                    {
+                        ProductName = item.ProductName,
+                        Quantity = item.Quantity,
+                        UnitPrice = item.UnitPrice,
                         LineTotal = item.LineTotal
                     });
                 }
@@ -2154,7 +2989,7 @@ namespace KamatekCrm.Services
 
                     page.Header().Element(c => BuildWorkOrderHeader(c, logoBytes, "FATURA",
                         $"Fatura No: {invoiceNumber} | Takip No: #{job.Id}", job,
-                        $"Tarih: {DateTime.Now:dd MMMM yyyy}"));
+                        $"Tarih: {DateTime.UtcNow.ToLocalTime():dd MMMM yyyy}"));
 
                     page.Content().Element(c =>
                     {
@@ -2299,7 +3134,7 @@ namespace KamatekCrm.Services
 
                     page.Header().Element(c => BuildWorkOrderHeader(c, logoBytes, "SERVİS / İŞ FORMU",
                         $"Takip No: #{job.Id}", job,
-                        $"Tarih: {DateTime.Now:dd MMMM yyyy}"));
+                        $"Tarih: {DateTime.UtcNow.ToLocalTime():dd MMMM yyyy}"));
 
                     page.Content().Element(c =>
                     {
@@ -2416,7 +3251,7 @@ namespace KamatekCrm.Services
                     {
                         r.Item().Text(title).FontSize(16).Bold().FontColor(BrandColors.Primary);
                         r.Item().Text(subtitle).FontSize(10).Bold().FontColor(BrandColors.Secondary);
-                        r.Item().Text($"Tarih: {DateTime.Now:dd MMMM yyyy}").FontSize(9).FontColor(BrandColors.TextSecondary);
+                        r.Item().Text($"Tarih: {DateTime.UtcNow.ToLocalTime():dd MMMM yyyy}").FontSize(9).FontColor(BrandColors.TextSecondary);
                         if (!string.IsNullOrWhiteSpace(extraLine))
                         {
                             r.Item().Text(extraLine).FontSize(9).FontColor(BrandColors.TextSecondary);
@@ -2550,7 +3385,7 @@ namespace KamatekCrm.Services
                             row.RelativeItem().Column(rCol =>
                             {
                                 rCol.Item().AlignRight().Text("MÜŞTERİ CARİ HESAP EKSTRESİ").FontSize(14).Bold().FontColor(BrandColors.Primary);
-                                rCol.Item().AlignRight().Text($"Tarih: {DateTime.Now:dd.MM.yyyy HH:mm}").FontSize(9).FontColor(BrandColors.TextSecondary);
+                                rCol.Item().AlignRight().Text($"Tarih: {DateTime.UtcNow.ToLocalTime():dd.MM.yyyy HH:mm}").FontSize(9).FontColor(BrandColors.TextSecondary);
                             });
                         });
 
@@ -2662,6 +3497,156 @@ namespace KamatekCrm.Services
                         col.Item().PaddingTop(4).Row(r =>
                         {
                             r.RelativeItem().Text("Kamatek CRM Finans Yönetim Sistemi").FontSize(8).FontColor("#9E9E9E");
+                            r.RelativeItem().AlignRight().Text(x =>
+                            {
+                                x.Span("Sayfa ");
+                                x.CurrentPageNumber();
+                                x.Span(" / ");
+                                x.TotalPages();
+                            });
+                        });
+                    });
+                });
+            }).GeneratePdf(filePath);
+        }
+
+        public void GenerateSupplierStatement(
+            Supplier supplier,
+            IReadOnlyList<KamatekCrm.ApplicationCore.DTOs.Transactions.SupplierLedgerEntryDto> ledger,
+            KamatekCrm.ApplicationCore.DTOs.Transactions.SupplierAgingSummaryDto aging,
+            string filePath)
+        {
+            ArgumentNullException.ThrowIfNull(supplier);
+            AuditSensitiveDocumentAccess("Tedarikçi Cari Ekstresi", supplier.Id);
+            var logoBytes = GetLogoBytes();
+            var nowLocal = DateTime.UtcNow.ToLocalTime();
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(30);
+                    page.PageColor(Colors.White);
+                    page.DefaultTextStyle(x => x.FontSize(9.5f).FontFamily("Arial"));
+
+                    page.Header().Column(col =>
+                    {
+                        col.Item().Row(row =>
+                        {
+                            if (logoBytes != null)
+                                row.ConstantItem(120).Height(50).Image(logoBytes).FitArea();
+                            else
+                                row.RelativeItem().Text("KAMATEK GÜVENLİK VE BİLİŞİM").FontSize(15).Bold().FontColor(BrandColors.Primary);
+
+                            row.RelativeItem().Column(rCol =>
+                            {
+                                rCol.Item().AlignRight().Text("TEDARİKÇİ CARİ HESAP EKSTRESİ").FontSize(13).Bold().FontColor(BrandColors.Primary);
+                                rCol.Item().AlignRight().Text($"Tarih: {nowLocal:dd.MM.yyyy HH:mm}").FontSize(8.5f).FontColor(BrandColors.TextSecondary);
+                            });
+                        });
+
+                        col.Item().PaddingVertical(8).LineHorizontal(1.5f).LineColor(BrandColors.Primary);
+
+                        col.Item().Border(1).BorderColor("#E0E0E0").Background(BrandColors.LightGray).Padding(10).Row(r =>
+                        {
+                            r.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text($"Tedarikçi: {(string.IsNullOrWhiteSpace(supplier.CompanyName) ? supplier.Name : supplier.CompanyName)}").Bold().FontSize(10.5f).FontColor(BrandColors.Primary);
+                                if (!string.IsNullOrWhiteSpace(supplier.ContactPerson))
+                                    c.Item().Text($"Yetkili: {supplier.ContactPerson}").FontSize(8.5f);
+                                if (!string.IsNullOrWhiteSpace(supplier.TaxNumber))
+                                    c.Item().Text($"VKN: {supplier.TaxNumber}").FontSize(8.5f);
+                            });
+                            r.RelativeItem().Column(c =>
+                            {
+                                if (!string.IsNullOrWhiteSpace(supplier.Phone))
+                                    c.Item().Text($"Telefon: {supplier.Phone}").FontSize(8.5f);
+                                if (!string.IsNullOrWhiteSpace(supplier.Email))
+                                    c.Item().Text($"E-posta: {supplier.Email}").FontSize(8.5f);
+                                c.Item().Text($"Vade: {supplier.PaymentTermDays} Gün  |  Güncel Bakiye: {supplier.Balance:N2} TL").Bold().FontSize(8.5f);
+                            });
+                        });
+
+                        // 4 Kova Vade Yaşlandırma Özeti
+                        col.Item().PaddingTop(8).Table(t =>
+                        {
+                            t.ColumnsDefinition(cols =>
+                            {
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                                cols.RelativeColumn();
+                            });
+                            t.Cell().Border(1).BorderColor("#E0E0E0").Padding(5).Column(c =>
+                            {
+                                c.Item().Text("Güncel").FontSize(8).FontColor(BrandColors.TextSecondary);
+                                c.Item().Text($"{aging.CurrentNotDue:N2} TL").Bold().FontSize(9);
+                            });
+                            t.Cell().Border(1).BorderColor("#E0E0E0").Padding(5).Column(c =>
+                            {
+                                c.Item().Text("1-30 Gün Gecikmiş").FontSize(8).FontColor(BrandColors.TextSecondary);
+                                c.Item().Text($"{aging.Overdue1To30:N2} TL").Bold().FontSize(9);
+                            });
+                            t.Cell().Border(1).BorderColor("#E0E0E0").Padding(5).Column(c =>
+                            {
+                                c.Item().Text("31-60 Gün Gecikmiş").FontSize(8).FontColor(BrandColors.TextSecondary);
+                                c.Item().Text($"{aging.Overdue31To60:N2} TL").Bold().FontSize(9);
+                            });
+                            t.Cell().Border(1).BorderColor("#E0E0E0").Padding(5).Column(c =>
+                            {
+                                c.Item().Text("61+ Gün Gecikmiş").FontSize(8).FontColor(BrandColors.Danger);
+                                c.Item().Text($"{aging.Overdue61Plus:N2} TL").Bold().FontSize(9).FontColor(BrandColors.Danger);
+                            });
+                        });
+                    });
+
+                    page.Content().PaddingTop(10).Table(table =>
+                    {
+                        table.ColumnsDefinition(columns =>
+                        {
+                            columns.ConstantColumn(65);
+                            columns.ConstantColumn(70);
+                            columns.RelativeColumn(2);
+                            columns.ConstantColumn(65);
+                            columns.ConstantColumn(75);
+                            columns.ConstantColumn(75);
+                        });
+
+                        table.Header(h =>
+                        {
+                            h.Cell().Background(BrandColors.Primary).Padding(5).Text("Tarih").Bold().FontColor(Colors.White).FontSize(8.5f);
+                            h.Cell().Background(BrandColors.Primary).Padding(5).Text("Tip").Bold().FontColor(Colors.White).FontSize(8.5f);
+                            h.Cell().Background(BrandColors.Primary).Padding(5).Text("Açıklama / Referans").Bold().FontColor(Colors.White).FontSize(8.5f);
+                            h.Cell().Background(BrandColors.Primary).Padding(5).Text("Vade").Bold().FontColor(Colors.White).FontSize(8.5f);
+                            h.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Borç").Bold().FontColor(Colors.White).FontSize(8.5f);
+                            h.Cell().Background(BrandColors.Primary).Padding(5).AlignRight().Text("Ödeme/Alacak").Bold().FontColor(Colors.White).FontSize(8.5f);
+                        });
+
+                        foreach (var item in ledger.OrderBy(x => x.CreatedAtUtc))
+                        {
+                            var isDebt = item.Type == SupplierTransactionType.Debt;
+                            var stornoTag = item.IsReversed ? " [STORNO EDİLDİ]" : (item.ReversedTransactionId.HasValue ? " [STORNO]" : string.Empty);
+                            var desc = string.IsNullOrWhiteSpace(item.ReferenceNo)
+                                ? $"{item.Description}{stornoTag}"
+                                : $"{item.Description} (Ref: {item.ReferenceNo}){stornoTag}";
+                            var rowColor = item.IsReversed ? Colors.Grey.Lighten4 : Colors.White;
+
+                            table.Cell().Background(rowColor).BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).Text($"{item.CreatedAtUtc.ToLocalTime():dd.MM.yyyy}").FontSize(8.5f);
+                            table.Cell().Background(rowColor).BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).Text(item.Type.ToString()).FontSize(8.5f);
+                            table.Cell().Background(rowColor).BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).Text(desc).FontSize(8.5f);
+                            table.Cell().Background(rowColor).BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).Text(item.DueDateUtc.HasValue ? $"{item.DueDateUtc.Value.ToLocalTime():dd.MM.yyyy}" : "-").FontSize(8.5f);
+                            table.Cell().Background(rowColor).BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).AlignRight().Text(isDebt ? $"{item.Amount:N2} TL" : "-").FontSize(8.5f);
+                            table.Cell().Background(rowColor).BorderBottom(0.5f).BorderColor("#E0E0E0").Padding(4).AlignRight().Text(!isDebt ? $"{item.Amount:N2} TL" : "-").FontSize(8.5f);
+                        }
+                    });
+
+                    page.Footer().Column(col =>
+                    {
+                        col.Item().LineHorizontal(1).LineColor("#E0E0E0");
+                        col.Item().PaddingTop(4).Row(r =>
+                        {
+                            r.RelativeItem().Text("Kamatek CRM Tedarikçi 360 AP Modülü").FontSize(8).FontColor("#9E9E9E");
                             r.RelativeItem().AlignRight().Text(x =>
                             {
                                 x.Span("Sayfa ");
@@ -2895,6 +3880,427 @@ namespace KamatekCrm.Services
                     page.Footer().AlignCenter().Text(txt =>
                     {
                         txt.Span($"{brand.CompanyName} — Sayfa ");
+                        txt.CurrentPageNumber();
+                        txt.Span(" / ");
+                        txt.TotalPages();
+                    });
+                });
+            }).GeneratePdf(filePath);
+        }
+
+        // @anchor: finance-3-mode-pdfs
+        public void GenerateCashDayClosingZReportPdf(CashDayClosingZReportModel model, string filePath)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            var closing = model.Closing ?? throw new ArgumentNullException(nameof(model.Closing));
+
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+
+            var brand = AppSettings.GetBrandProfile();
+            var primaryHex = string.IsNullOrWhiteSpace(brand.PrimaryBrandColorHex) ? "#182649" : brand.PrimaryBrandColorHex;
+            Color primaryColor = Color.FromHex(primaryHex);
+            Color varianceColor = closing.Variance == 0m
+                ? Color.FromHex("#15803D")
+                : (closing.Variance < 0m ? Color.FromHex("#B91C1C") : Color.FromHex("#B45309"));
+            var varianceStatus = closing.Variance == 0m
+                ? "TAM MUTABIK"
+                : (closing.Variance < 0m ? "KASA AÇIĞI" : "KASA FAZLASI");
+            var generatedAtLocal = DateTime.UtcNow.ToLocalTime();
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(1.8f, Unit.Centimetre);
+                    page.DefaultTextStyle(x => x.FontFamily("Segoe UI").FontSize(9.5f));
+
+                    page.Header().Column(col =>
+                    {
+                        col.Item().Row(row =>
+                        {
+                            row.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text(brand.CompanyName).FontSize(16).Bold().FontColor(primaryColor);
+                                c.Item().Text("GÜN SONU KASA SAYIMI & MUTABAKAT RAPORU (Z-RAPORU)").FontSize(11).SemiBold();
+                            });
+                            row.ConstantItem(180).AlignRight().Column(c =>
+                            {
+                                c.Item().Text($"Kapanış Tarihi: {closing.ClosingDateLocal:dd.MM.yyyy}").FontSize(10).Bold();
+                                c.Item().Text($"Hesap: {closing.AccountName}").FontSize(9.5f).SemiBold();
+                                c.Item().Text($"Rapor: {generatedAtLocal:dd.MM.yyyy HH:mm}").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                            });
+                        });
+                        col.Item().PaddingTop(8).LineHorizontal(1).LineColor(primaryColor);
+                    });
+
+                    page.Content().PaddingVertical(14).Column(col =>
+                    {
+                        col.Spacing(12);
+
+                        col.Item().Row(row =>
+                        {
+                            row.Spacing(8);
+                            row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(9).Column(c =>
+                            {
+                                c.Item().Text("Açılış Bakiyesi").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                                c.Item().Text($"{closing.OpeningBalance:N2} ₺").FontSize(13).Bold();
+                            });
+                            row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(9).Column(c =>
+                            {
+                                c.Item().Text("Beklenen Nakit").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                                c.Item().Text($"{closing.ExpectedCash:N2} ₺").FontSize(13).Bold().FontColor(primaryColor);
+                            });
+                            row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(9).Column(c =>
+                            {
+                                c.Item().Text("Sayılan Fiziksel Nakit").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                                c.Item().Text($"{closing.CountedCash:N2} ₺").FontSize(13).Bold();
+                            });
+                            row.RelativeItem().Border(1.5f).BorderColor(varianceColor).Padding(9).Column(c =>
+                            {
+                                c.Item().Text(varianceStatus).FontSize(8.5f).Bold().FontColor(varianceColor);
+                                c.Item().Text($"{closing.Variance:+0.00;-0.00;0.00} ₺").FontSize(13).Bold().FontColor(varianceColor);
+                            });
+                        });
+
+                        col.Item().Text("Gün İçi Özet Kırılımı").FontSize(11).Bold().FontColor(primaryColor);
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(columns =>
+                            {
+                                columns.RelativeColumn(3);
+                                columns.RelativeColumn(1.5f);
+                            });
+                            void AddRow(string label, string value, bool bold = false)
+                            {
+                                table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).Text(label);
+                                var cellText = table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignRight().Text(value);
+                                if (bold) cellText.Bold();
+                            }
+
+                            AddRow("Gün Başı Devir (Açılış Bakiyesi)", $"{closing.OpeningBalance:N2} ₺");
+                            AddRow("Gün İçi Nakit Girişler", $"{model.CashIncomeTotal:N2} ₺");
+                            AddRow("Gün İçi Kredi Kartı / POS Tahsilatları", $"{closing.CardTotal:N2} ₺");
+                            AddRow("Gün İçi Banka Havale / EFT Tahsilatları", $"{closing.BankTotal:N2} ₺");
+                            AddRow("Gün İçi İşletme Giderleri", $"-{closing.ExpenseTotal:N2} ₺");
+                            AddRow("Gün İçi Nakit İadeler", $"-{model.CashReturnTotal:N2} ₺");
+                            AddRow("Sistem Beklenen Fiziksel Nakit", $"{closing.ExpectedCash:N2} ₺", true);
+                            AddRow("Fiziksel Sayılan Nakit", $"{closing.CountedCash:N2} ₺", true);
+                            AddRow($"Mutabakat Farkı ({varianceStatus})", $"{closing.Variance:+0.00;-0.00;0.00} ₺", true);
+                        });
+
+                        col.Item().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(10).Column(c =>
+                        {
+                            c.Spacing(4);
+                            c.Item().Text($"Kilit Durumu: {(closing.IsLocked ? "KİLİTLİ (Geriye dönük işlem yönetici onayına tabidir)" : "AÇIK")}").FontSize(9).SemiBold();
+                            c.Item().Text($"Kapanışı Yapan: {closing.ClosedBy}  |  Kapanış Saati: {closing.ClosedAtLocal:dd.MM.yyyy HH:mm}").FontSize(9);
+                            c.Item().Text($"Kapanış / Fark Notu: {(string.IsNullOrWhiteSpace(closing.Notes) ? "-" : closing.Notes)}").FontSize(9);
+                        });
+
+                        col.Item().PaddingTop(28).Row(row =>
+                        {
+                            row.Spacing(30);
+                            row.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text("Kasiyer / Kasa Sorumlusu").FontSize(9.5f).SemiBold();
+                                c.Item().PaddingTop(26).LineHorizontal(0.8f).LineColor(Colors.Grey.Medium);
+                                c.Item().PaddingTop(4).Text(closing.ClosedBy).FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                            });
+                            row.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text("Yönetici / Denetçi Onayı").FontSize(9.5f).SemiBold();
+                                c.Item().PaddingTop(26).LineHorizontal(0.8f).LineColor(Colors.Grey.Medium);
+                                c.Item().PaddingTop(4).Text("İmza / Kaşe").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                            });
+                        });
+                    });
+
+                    page.Footer().AlignCenter().Text(txt =>
+                    {
+                        txt.Span($"{brand.CompanyName} — Gün Sonu Z-Raporu — Sayfa ");
+                        txt.CurrentPageNumber();
+                        txt.Span(" / ");
+                        txt.TotalPages();
+                    });
+                });
+            }).GeneratePdf(filePath);
+        }
+
+        public void GenerateCashLedgerPdf(CashLedgerReportModel model, string filePath)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+
+            var brand = AppSettings.GetBrandProfile();
+            var primaryHex = string.IsNullOrWhiteSpace(brand.PrimaryBrandColorHex) ? "#182649" : brand.PrimaryBrandColorHex;
+            Color primaryColor = Color.FromHex(primaryHex);
+            Color incomeColor = Color.FromHex("#15803D");
+            Color expenseColor = Color.FromHex("#B91C1C");
+            Color mutedColor = Colors.Grey.Darken1;
+            var generatedAtLocal = DateTime.UtcNow.ToLocalTime();
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(1.4f, Unit.Centimetre);
+                    page.DefaultTextStyle(x => x.FontFamily("Segoe UI").FontSize(8.5f));
+
+                    page.Header().Column(col =>
+                    {
+                        col.Item().Row(row =>
+                        {
+                            row.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text(brand.CompanyName).FontSize(15).Bold().FontColor(primaryColor);
+                                c.Item().Text("KASA & BANKA HAREKET DEFTERİ").FontSize(11).SemiBold();
+                                c.Item().Text($"Hesap Filtresi: {model.AccountFilterLabel}").FontSize(8.5f).FontColor(mutedColor);
+                            });
+                            row.ConstantItem(185).AlignRight().Column(c =>
+                            {
+                                c.Item().Text($"Dönem: {model.LocalStartDate:dd.MM.yyyy} - {model.LocalEndDate:dd.MM.yyyy}").FontSize(9.5f).Bold();
+                                c.Item().Text($"Oluşturma: {generatedAtLocal:dd.MM.yyyy HH:mm}").FontSize(8.5f).FontColor(mutedColor);
+                            });
+                        });
+                        col.Item().PaddingTop(6).LineHorizontal(1).LineColor(primaryColor);
+                    });
+
+                    page.Content().PaddingVertical(10).Column(col =>
+                    {
+                        col.Spacing(10);
+
+                        col.Item().Row(row =>
+                        {
+                            row.Spacing(6);
+                            void AddKpi(string title, string val, Color color)
+                            {
+                                row.RelativeItem().Border(1).BorderColor(Colors.Grey.Lighten2).Padding(7).Column(c =>
+                                {
+                                    c.Item().Text(title).FontSize(7.5f).FontColor(mutedColor);
+                                    c.Item().Text(val).FontSize(10.5f).Bold().FontColor(color);
+                                });
+                            }
+
+                            AddKpi("Dönem Devir", $"{model.OpeningBalance:N2} ₺", Colors.Black);
+                            AddKpi("İşletme Geliri (Virman Hariç)", $"+{model.TotalOperatingIncome:N2} ₺", incomeColor);
+                            AddKpi("İşletme Gideri (Virman Hariç)", $"-{model.TotalOperatingExpense:N2} ₺", expenseColor);
+                            AddKpi("Net Dönem Akışı", $"{model.NetPeriodCashFlow:+0.00;-0.00;0.00} ₺", primaryColor);
+                            AddKpi("Dönem Sonu Bakiye", $"{model.ClosingBalance:N2} ₺", Colors.Black);
+                        });
+
+                        if (model.IsTruncated)
+                        {
+                            col.Item().Background(Colors.Amber.Lighten4).Padding(6)
+                                .Text("Not: Rapor güvenlik sınırı gereği ilk 10.000 hareketle sınırlandırılmıştır. Daha dar tarih aralığı seçebilirsiniz.")
+                                .FontSize(8).FontColor(Colors.Amber.Darken4);
+                        }
+
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(columns =>
+                            {
+                                columns.ConstantColumn(72);
+                                columns.RelativeColumn(1.2f);
+                                columns.RelativeColumn(1.1f);
+                                columns.RelativeColumn(2.4f);
+                                columns.ConstantColumn(72);
+                                columns.ConstantColumn(62);
+                            });
+
+                            table.Header(h =>
+                            {
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).Text("Tarih").Bold();
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).Text("Hesap").Bold();
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).Text("Kategori / Kaynak").Bold();
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).Text("Açıklama").Bold();
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).AlignRight().Text("Tutar").Bold();
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).AlignCenter().Text("Durum").Bold();
+                            });
+
+                            if (model.Transactions.Count == 0)
+                            {
+                                table.Cell().ColumnSpan(6).Padding(10).AlignCenter()
+                                    .Text("Seçili dönemde kasa veya banka hareketi bulunamadı.").FontColor(mutedColor);
+                            }
+                            else
+                            {
+                                foreach (var tx in model.Transactions)
+                                {
+                                    Color amountColor = tx.IsReversed
+                                        ? mutedColor
+                                        : (tx.IsIncome ? incomeColor : expenseColor);
+                                    var statusLabel = tx.IsReversed
+                                        ? "Storno Edildi"
+                                        : (tx.ReversalOfId.HasValue ? "Storno" : (tx.IsTransfer ? "Virman" : "Aktif"));
+                                    var signedAmount = $"{(tx.IsIncome ? "+" : "-")}{tx.Amount:N2} ₺";
+
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4)
+                                        .Text($"{tx.DateLocal:dd.MM.yy HH:mm}");
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4)
+                                        .Text(tx.AccountName);
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4)
+                                        .Text($"{tx.Category}\n{tx.SourceModule}").FontSize(7.5f);
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4)
+                                        .Text(string.IsNullOrWhiteSpace(tx.CustomerName) ? tx.Description : $"{tx.Description} ({tx.CustomerName})");
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).AlignRight()
+                                        .Text(signedAmount).Bold().FontColor(amountColor);
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(4).AlignCenter()
+                                        .Text(statusLabel).FontSize(7.5f).FontColor(tx.IsReversed ? Colors.Amber.Darken4 : mutedColor);
+                                }
+                            }
+                        });
+                    });
+
+                    page.Footer().AlignCenter().Text(txt =>
+                    {
+                        txt.Span($"{brand.CompanyName} — Hareket Defteri (Append-Only) — Sayfa ");
+                        txt.CurrentPageNumber();
+                        txt.Span(" / ");
+                        txt.TotalPages();
+                    });
+                });
+            }).GeneratePdf(filePath);
+        }
+
+        public void GenerateProfitLossSummaryPdf(ProfitLossReportModel model, string filePath)
+        {
+            ArgumentNullException.ThrowIfNull(model);
+            var s = model.Summary ?? throw new ArgumentNullException(nameof(model.Summary));
+
+            var dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+
+            var brand = AppSettings.GetBrandProfile();
+            var primaryHex = string.IsNullOrWhiteSpace(brand.PrimaryBrandColorHex) ? "#182649" : brand.PrimaryBrandColorHex;
+            Color primaryColor = Color.FromHex(primaryHex);
+            Color positiveColor = Color.FromHex("#15803D");
+            Color negativeColor = Color.FromHex("#B91C1C");
+            Color netProfitColor = s.NetProfit >= 0m ? positiveColor : negativeColor;
+            var generatedAtLocal = DateTime.UtcNow.ToLocalTime();
+
+            Document.Create(container =>
+            {
+                container.Page(page =>
+                {
+                    page.Size(PageSizes.A4);
+                    page.Margin(1.8f, Unit.Centimetre);
+                    page.DefaultTextStyle(x => x.FontFamily("Segoe UI").FontSize(9.5f));
+
+                    page.Header().Column(col =>
+                    {
+                        col.Item().Row(row =>
+                        {
+                            row.RelativeItem().Column(c =>
+                            {
+                                c.Item().Text(brand.CompanyName).FontSize(16).Bold().FontColor(primaryColor);
+                                c.Item().Text(s.CostMasked
+                                    ? "GELİR & İŞLETME GİDERİ ÖZET RAPORU"
+                                    : "DÖNEMLİK KÂR / ZARAR & GİDER ANALİZİ (COGS)").FontSize(11).SemiBold();
+                            });
+                            row.ConstantItem(185).AlignRight().Column(c =>
+                            {
+                                c.Item().Text($"Dönem: {s.LocalStartDate:dd.MM.yyyy} - {s.LocalEndDate:dd.MM.yyyy}").FontSize(9.5f).Bold();
+                                c.Item().Text($"Oluşturma: {generatedAtLocal:dd.MM.yyyy HH:mm}").FontSize(8.5f).FontColor(Colors.Grey.Darken1);
+                            });
+                        });
+                        col.Item().PaddingTop(8).LineHorizontal(1).LineColor(primaryColor);
+                    });
+
+                    page.Content().PaddingVertical(14).Column(col =>
+                    {
+                        col.Spacing(12);
+
+                        if (s.CostMasked)
+                        {
+                            col.Item().Background(Colors.Amber.Lighten4).Padding(8)
+                                .Text("Bilgi: Satılan mal maliyeti (COGS), brüt kâr, net kâr ve marj kalemleri Maliyet Görüntüleme (ViewCosts) yetki politikası gereği bu rapora dahil edilmemiştir.")
+                                .FontSize(8.5f).FontColor(Colors.Amber.Darken4);
+                        }
+
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(columns =>
+                            {
+                                columns.RelativeColumn(3);
+                                columns.RelativeColumn(1.5f);
+                            });
+
+                            void AddLine(string label, string val, Color? valColor = null, bool bold = false)
+                            {
+                                var lTxt = table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).Text(label);
+                                var vTxt = table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(6).AlignRight().Text(val);
+                                if (bold)
+                                {
+                                    lTxt.Bold();
+                                    vTxt.Bold();
+                                }
+                                if (valColor.HasValue)
+                                    vTxt.FontColor(valColor.Value);
+                            }
+
+                            AddLine("Brüt Satış Geliri", $"{s.GrossSalesRevenue:N2} ₺");
+                            AddLine("Satış İadeleri (-)", $"-{s.SalesReturnsTotal:N2} ₺", negativeColor);
+                            AddLine("Net Satış Geliri", $"{s.NetSalesRevenue:N2} ₺", primaryColor, true);
+
+                            if (!s.CostMasked)
+                            {
+                                AddLine("Brüt Satılan Mal Maliyeti (COGS)", $"-{s.GrossCogs:N2} ₺");
+                                AddLine("İade Edilen Mal Maliyeti (+)", $"+{s.ReturnedCogs:N2} ₺", positiveColor);
+                                AddLine("Net COGS", $"-{s.NetCogs:N2} ₺", null, true);
+                                AddLine($"Brüt Kâr (Marj: %{s.GrossMarginPercent:N1})", $"{s.GrossProfit:N2} ₺", positiveColor, true);
+                            }
+
+                            AddLine("Diğer İşletme Gelirleri (+)", $"+{s.OtherOperatingIncome:N2} ₺", positiveColor);
+                            AddLine("Toplam İşletme Giderleri (-)", $"-{s.OperatingExpensesTotal:N2} ₺", negativeColor, true);
+
+                            if (!s.CostMasked)
+                            {
+                                AddLine($"NET KÂR / ZARAR (Marj: %{s.NetMarginPercent:N1})", $"{s.NetProfit:N2} ₺", netProfitColor, true);
+                            }
+                        });
+
+                        col.Item().Text("Kategori Bazlı İşletme Giderleri").FontSize(11).Bold().FontColor(primaryColor);
+                        col.Item().Table(table =>
+                        {
+                            table.ColumnsDefinition(columns =>
+                            {
+                                columns.RelativeColumn(3);
+                                columns.ConstantColumn(70);
+                                columns.ConstantColumn(120);
+                            });
+
+                            table.Header(h =>
+                            {
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).Text("Kategori").Bold();
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).AlignCenter().Text("İşlem Adedi").Bold();
+                                h.Cell().Background(Colors.Grey.Lighten3).Padding(5).AlignRight().Text("Toplam Gider").Bold();
+                            });
+
+                            if (s.ExpenseCategories.Count == 0)
+                            {
+                                table.Cell().ColumnSpan(3).Padding(8).AlignCenter()
+                                    .Text("Seçili dönemde işletme gideri bulunmamaktadır.").FontColor(Colors.Grey.Darken1);
+                            }
+                            else
+                            {
+                                foreach (var cat in s.ExpenseCategories)
+                                {
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).Text(cat.Category);
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignCenter().Text(cat.TransactionCount.ToString());
+                                    table.Cell().BorderBottom(0.5f).BorderColor(Colors.Grey.Lighten2).Padding(5).AlignRight()
+                                        .Text($"{cat.TotalAmount:N2} ₺").Bold().FontColor(negativeColor);
+                                }
+                            }
+                        });
+                    });
+
+                    page.Footer().AlignCenter().Text(txt =>
+                    {
+                        txt.Span($"{brand.CompanyName} — Finansal Özet Raporu — Sayfa ");
                         txt.CurrentPageNumber();
                         txt.Span(" / ");
                         txt.TotalPages();

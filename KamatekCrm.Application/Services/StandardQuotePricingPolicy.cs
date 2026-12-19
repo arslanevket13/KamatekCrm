@@ -95,4 +95,80 @@ public static class StandardQuotePricingPolicy
             return Result.Failure<StandardQuotePricingResult>("Teklif toplamı desteklenen sayısal sınırı aşıyor.");
         }
     }
+
+    public static Result<TargetTotalRoundingResult> CalculateForTargetGrandTotal(
+        IReadOnlyList<(int ProductId, int Quantity, decimal UnitPrice, decimal PurchasePrice, decimal TaxPercent)> lines,
+        decimal targetGrandTotal)
+    {
+        if (lines.Count == 0)
+            return Result.Failure<TargetTotalRoundingResult>("Yuvarlama için en az bir teklif kalemi olmalıdır.");
+
+        var roundedTarget = FinancialCalculator.RoundMoney(targetGrandTotal);
+        if (roundedTarget <= 0m)
+            return Result.Failure<TargetTotalRoundingResult>("Hedef genel toplam sıfırdan büyük olmalıdır.");
+
+        var undiscounted = Calculate(lines.Select(l =>
+            (l.ProductId, l.Quantity, l.UnitPrice, l.PurchasePrice, 0m, l.TaxPercent)).ToList());
+        if (undiscounted.IsFailure || undiscounted.Value is null)
+            return Result.Failure<TargetTotalRoundingResult>(undiscounted.Error);
+
+        var baseGrandTotal = undiscounted.Value.GrandTotal;
+        if (baseGrandTotal <= 0m)
+            return Result.Failure<TargetTotalRoundingResult>("Mevcut teklif toplamı sıfır olduğu için hedef toplam uygulanamaz.");
+        if (roundedTarget > baseGrandTotal)
+            return Result.Failure<TargetTotalRoundingResult>("Hedef genel toplam, iskontosuz teklif toplamından büyük olamaz.");
+
+        var rawDiscountPercent = (1m - (roundedTarget / baseGrandTotal)) * 100m;
+        var discountPercent = Math.Clamp(Math.Round(rawDiscountPercent, 2, MidpointRounding.AwayFromZero), 0m, 100m);
+
+        var adjustedInputs = lines.Select(l =>
+            (l.ProductId, l.Quantity, l.UnitPrice, l.PurchasePrice, discountPercent, l.TaxPercent)).ToList();
+        var recalc = Calculate(adjustedInputs);
+        if (recalc.IsFailure || recalc.Value is null)
+            return Result.Failure<TargetTotalRoundingResult>(recalc.Error);
+
+        var adjustedUnitPrices = lines.Select(l => l.UnitPrice).ToArray();
+        var diff = FinancialCalculator.RoundMoney(roundedTarget - recalc.Value.GrandTotal);
+        if (diff != 0m)
+        {
+            var anchorIndex = 0;
+            var maxLineTotal = -1m;
+            for (var i = 0; i < recalc.Value.Lines.Count; i++)
+            {
+                if (recalc.Value.Lines[i].LineTotal > maxLineTotal)
+                {
+                    maxLineTotal = recalc.Value.Lines[i].LineTotal;
+                    anchorIndex = i;
+                }
+            }
+
+            var anchor = lines[anchorIndex];
+            var taxMultiplier = 1m + (anchor.TaxPercent / 100m);
+            var discountMultiplier = 1m - (discountPercent / 100m);
+            var divisor = anchor.Quantity * taxMultiplier * discountMultiplier;
+            if (divisor > 0m)
+            {
+                var unitDelta = diff / divisor;
+                var candidatePrice = Math.Max(0m, Math.Round(adjustedUnitPrices[anchorIndex] + unitDelta, 4, MidpointRounding.AwayFromZero));
+                adjustedUnitPrices[anchorIndex] = candidatePrice;
+                var verifyInputs = lines.Select((l, idx) =>
+                    (l.ProductId, l.Quantity, adjustedUnitPrices[idx], l.PurchasePrice, discountPercent, l.TaxPercent)).ToList();
+                var verify = Calculate(verifyInputs);
+                if (verify.IsSuccess && verify.Value is not null)
+                    recalc = verify;
+            }
+        }
+
+        var lineResults = lines.Select((l, idx) => new TargetTotalRoundingLineResult(
+            l.ProductId,
+            adjustedUnitPrices[idx],
+            discountPercent,
+            recalc.Value.Lines[idx].LineTotal)).ToList();
+
+        return Result.Success(new TargetTotalRoundingResult(
+            roundedTarget,
+            recalc.Value.GrandTotal,
+            discountPercent,
+            lineResults));
+    }
 }

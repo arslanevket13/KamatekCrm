@@ -7,8 +7,12 @@ using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.CustomerInteractions;
+using KamatekCrm.ApplicationCore.DTOs.ProjectQuotes;
+using KamatekCrm.ApplicationCore.DTOs.Suppliers;
+using KamatekCrm.ApplicationCore.DTOs.Transactions;
 using KamatekCrm.ApplicationCore.DTOs.Users;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Events;
 using KamatekCrm.Helpers;
 using KamatekCrm.Services;
@@ -92,7 +96,7 @@ namespace KamatekCrm.ViewModels
         }
     }
 
-    public partial class ManagerAgendaViewModel : ViewModelBase
+    public partial class ManagerAgendaViewModel : ViewModelBase, IDisposable
     {
         private readonly ICustomerInteractionReadService _readService;
         private readonly ICustomerInteractionCommandService _commandService;
@@ -125,8 +129,42 @@ namespace KamatekCrm.ViewModels
         public ObservableCollection<AgendaDayStripItemViewModel> DayStrip { get; } = new();
         public ObservableCollection<InteractionThreadEntry> SelectedAgendaItemThread { get; } = new();
         public ObservableCollection<StaffWorkloadItemViewModel> StaffWorkload { get; } = new();
+        public ObservableCollection<UpcomingSupplierDueDto> UpcomingSupplierDues { get; } = new();
+        public ObservableCollection<SupplierRmaDto> OpenSupplierRmas { get; } = new();
+        public ObservableCollection<ExpiringQuoteSummaryDto> ExpiringQuotes { get; } = new();
+        public ObservableCollection<KamatekCrm.ApplicationCore.DTOs.Finance.RecurringExpenseDto> UpcomingRecurringExpenses { get; } = new();
 
+        private int _financeUnclosedDaysCount;
+        public int FinanceUnclosedDaysCount
+        {
+            get => _financeUnclosedDaysCount;
+            private set
+            {
+                if (SetProperty(ref _financeUnclosedDaysCount, value))
+                {
+                    OnPropertyChanged(nameof(HasFinanceUnclosedDays));
+                    OnPropertyChanged(nameof(HasFinanceAgendaAlerts));
+                }
+            }
+        }
+        public bool HasFinanceUnclosedDays => FinanceUnclosedDaysCount > 0;
+        public bool HasUpcomingRecurringExpenses => UpcomingRecurringExpenses.Count > 0;
+        public bool HasFinanceAgendaAlerts => HasFinanceUnclosedDays || HasUpcomingRecurringExpenses;
+
+        public bool CanViewCost => _serviceProvider?.GetService<IApplicationAuthorizationService>()?.IsAuthorized(ApplicationPermission.ViewCosts) ?? false;
         public bool HasStaffWorkload => StaffWorkload.Count > 0;
+        public bool HasUpcomingSupplierDues => UpcomingSupplierDues.Count > 0;
+        public bool HasOpenSupplierRmas => OpenSupplierRmas.Count > 0;
+        public bool HasSupplierAlerts => HasUpcomingSupplierDues || HasOpenSupplierRmas;
+        public int UpcomingSupplierDuesCount => UpcomingSupplierDues.Count;
+        public int OverdueSupplierDuesCount => UpcomingSupplierDues.Count(d => d.IsOverdue);
+        public int OpenSupplierRmasCount => OpenSupplierRmas.Count;
+        public bool HasExpiringQuotes => ExpiringQuotes.Count > 0;
+        public int ExpiringQuotesCount => ExpiringQuotes.Count;
+        public int ExpiredQuotesCount => ExpiringQuotes.Count(q => q.IsExpired);
+        public string UpcomingSupplierDuesSummary => UpcomingSupplierDues.Count == 0
+            ? string.Empty
+            : $"Yaklaşan / geciken {UpcomingSupplierDues.Count} tedarikçi vadesi" + (CanViewCost ? $" (₺{UpcomingSupplierDues.Sum(d => d.Amount):N2})" : string.Empty);
         public bool HasOverdueItems => OverdueCount > 0;
 
         private UserListItemDto? _reassignTargetUser;
@@ -283,6 +321,7 @@ namespace KamatekCrm.ViewModels
             _serviceProvider = serviceProvider;
 
             _interactionChangedSubscription = EventAggregator.Instance.Subscribe<CustomerInteractionChangedEvent>(OnInteractionChanged);
+            _workstationChangedSubscription = EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
 
             BuildDayStrip();
             LoadUsersAsync().SafeFireAndForget("ManagerAgendaViewModel.LoadUsersAsync");
@@ -364,6 +403,11 @@ namespace KamatekCrm.ViewModels
                     UpdateDayStripCounts();
                     ApplyFilter();
                 }
+
+                await LoadCustomerRemindersAsync();
+                await LoadUpcomingSupplierDuesAsync();
+                await LoadMaterialQuoteAlertsAsync();
+                await LoadUrgentPulseRequestsAsync();
             }
             catch (Exception ex)
             {
@@ -373,6 +417,154 @@ namespace KamatekCrm.ViewModels
             {
                 _loadingService.Hide();
             }
+        }
+
+        private async Task LoadUpcomingSupplierDuesAsync()
+        {
+            try
+            {
+                var purchasing = _serviceProvider?.GetService<IPurchasingCommandService>();
+                if (purchasing != null)
+                {
+                    var res = await purchasing.GetUpcomingSupplierDuesAsync(14, 25);
+                    UpcomingSupplierDues.Clear();
+                    if (res.IsSuccess && res.Value != null)
+                        foreach (var due in res.Value) UpcomingSupplierDues.Add(due);
+                }
+
+                var supplier360 = _serviceProvider?.GetService<ISupplier360Service>();
+                if (supplier360 != null)
+                {
+                    var rmaRes = await supplier360.GetOpenRmasSummaryAsync(50);
+                    OpenSupplierRmas.Clear();
+                    if (rmaRes.IsSuccess && rmaRes.Value != null)
+                        foreach (var rma in rmaRes.Value) OpenSupplierRmas.Add(rma);
+                }
+
+                var quoteRead = _serviceProvider?.GetService<IProjectQuoteReadService>();
+                if (quoteRead != null)
+                {
+                    var expRes = await quoteRead.GetExpiringQuotesSummaryAsync(7, 20, CanViewCost);
+                    ExpiringQuotes.Clear();
+                    if (expRes.IsSuccess && expRes.Value != null)
+                        foreach (var q in expRes.Value) ExpiringQuotes.Add(q);
+                }
+
+                var financeRead = _serviceProvider?.GetService<IFinanceReadService>();
+                if (financeRead != null)
+                {
+                    var pulseRes = await financeRead.GetFinancePulseForDashboardAndAgendaAsync(7);
+                    UpcomingRecurringExpenses.Clear();
+                    if (pulseRes.IsSuccess && pulseRes.Value is { } pulse)
+                    {
+                        FinanceUnclosedDaysCount = pulse.UnclosedRecentDaysCount;
+                        foreach (var rec in pulse.UpcomingRecurringExpenses)
+                            UpcomingRecurringExpenses.Add(rec);
+                    }
+                    else
+                    {
+                        FinanceUnclosedDaysCount = 0;
+                    }
+                }
+
+                OnPropertyChanged(nameof(HasUpcomingSupplierDues));
+                OnPropertyChanged(nameof(HasOpenSupplierRmas));
+                OnPropertyChanged(nameof(HasSupplierAlerts));
+                OnPropertyChanged(nameof(UpcomingSupplierDuesCount));
+                OnPropertyChanged(nameof(OverdueSupplierDuesCount));
+                OnPropertyChanged(nameof(OpenSupplierRmasCount));
+                OnPropertyChanged(nameof(UpcomingSupplierDuesSummary));
+                OnPropertyChanged(nameof(HasExpiringQuotes));
+                OnPropertyChanged(nameof(ExpiringQuotesCount));
+                OnPropertyChanged(nameof(ExpiredQuotesCount));
+                OnPropertyChanged(nameof(HasUpcomingRecurringExpenses));
+                OnPropertyChanged(nameof(HasFinanceAgendaAlerts));
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Error(ex, "Yaklaşan tedarikçi vadeleri veya açık RMA'lar yüklenemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private void OpenSupplierDue(UpcomingSupplierDueDto? due)
+        {
+            if (due is null) return;
+            _serviceProvider?.GetService<IWorkspaceTabLauncher>()?.OpenSuppliersTab(due.SupplierId, initialTabIndex: 1);
+        }
+
+        [RelayCommand]
+        private void OpenExpiringQuote(ExpiringQuoteSummaryDto? quote)
+        {
+            if (quote is null) return;
+            _serviceProvider?.GetService<IWorkspaceTabLauncher>()?.OpenProjectQuoteTab(quote.ProjectId);
+        }
+
+        [RelayCommand]
+        private void OpenSupplierRma(SupplierRmaDto? rma)
+        {
+            if (rma is null) return;
+            _serviceProvider?.GetService<IWorkspaceTabLauncher>()?.OpenSuppliersTab(rma.SupplierId, initialTabIndex: 4);
+        }
+
+        [RelayCommand]
+        private void OpenFinanceFromAgenda(string? tabIndexParam)
+        {
+            int? tabIndex = int.TryParse(tabIndexParam, out var idx) ? idx : null;
+            _serviceProvider?.GetService<IWorkspaceTabLauncher>()?.OpenFinanceTab(tabIndex);
+        }
+
+        // ======================== C3B: GECİKEN & SAHİPSİZ TALEPLER ========================
+        public ObservableCollection<UrgentInteractionPulseItemDto> UrgentPulseRequests { get; } = new();
+
+        private int _pulseOverdueCount;
+        public int PulseOverdueCount
+        {
+            get => _pulseOverdueCount;
+            private set => SetProperty(ref _pulseOverdueCount, value);
+        }
+
+        private int _pulseUnassignedCount;
+        public int PulseUnassignedCount
+        {
+            get => _pulseUnassignedCount;
+            private set => SetProperty(ref _pulseUnassignedCount, value);
+        }
+
+        private bool _hasUrgentPulseRequests;
+        public bool HasUrgentPulseRequests
+        {
+            get => _hasUrgentPulseRequests;
+            private set => SetProperty(ref _hasUrgentPulseRequests, value);
+        }
+
+        private async Task LoadUrgentPulseRequestsAsync()
+        {
+            try
+            {
+                var res = await _readService.GetInteractionPulseForAgendaAsync(_authService.CurrentUser?.Id, 8);
+                if (!res.IsSuccess || res.Value is null) return;
+
+                PulseOverdueCount = res.Value.OverdueCount;
+                PulseUnassignedCount = res.Value.UnassignedCount;
+                UrgentPulseRequests.Clear();
+                foreach (var item in res.Value.UrgentItems)
+                {
+                    UrgentPulseRequests.Add(item);
+                }
+                HasUrgentPulseRequests = UrgentPulseRequests.Count > 0;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Ajanda geciken/sahipsiz talepler yüklenemedi.");
+            }
+        }
+
+        [RelayCommand]
+        private void OpenInteractionDeepLink(UrgentInteractionPulseItemDto? item)
+        {
+            if (item is null || item.Id <= 0) return;
+            _serviceProvider?.GetService<IWorkspaceTabLauncher>()?.OpenInteractionById(item.Id);
         }
 
         private void UpdateDayStripCounts()
@@ -948,6 +1140,342 @@ namespace KamatekCrm.ViewModels
         public async Task ResolveAgendaAsync()
         {
             await CompleteItemAsync();
+        }
+
+        // ===== MÜŞTERİ NOT HATIRLATMALARI (CANLI SENKRON + DEEP-LINK) =====
+
+        private readonly IDisposable? _workstationChangedSubscription;
+        private CancellationTokenSource? _remindersDebounceCts;
+        private readonly List<CustomerNoteReminderItem> _allCustomerReminders = new();
+        private bool _isRemindersBusy;
+        private bool _isAgendaDisposed;
+
+        public ObservableCollection<CustomerNoteReminderItem> FilteredCustomerReminders { get; } = new();
+
+        private string _selectedReminderFilter = "Tümü";
+        public string SelectedReminderFilter
+        {
+            get => _selectedReminderFilter;
+            set
+            {
+                if (SetProperty(ref _selectedReminderFilter, value))
+                    ApplyCustomerReminderFilter();
+            }
+        }
+
+        private bool _isCustomerRemindersExpanded = true;
+        public bool IsCustomerRemindersExpanded
+        {
+            get => _isCustomerRemindersExpanded;
+            set => SetProperty(ref _isCustomerRemindersExpanded, value);
+        }
+
+        private int _overdueCustomerRemindersCount;
+        public int OverdueCustomerRemindersCount
+        {
+            get => _overdueCustomerRemindersCount;
+            private set
+            {
+                if (SetProperty(ref _overdueCustomerRemindersCount, value))
+                    OnPropertyChanged(nameof(HasOverdueCustomerReminders));
+            }
+        }
+
+        private int _todayCustomerRemindersCount;
+        public int TodayCustomerRemindersCount
+        {
+            get => _todayCustomerRemindersCount;
+            private set
+            {
+                if (SetProperty(ref _todayCustomerRemindersCount, value))
+                    OnPropertyChanged(nameof(HasTodayCustomerReminders));
+            }
+        }
+
+        public bool HasOverdueCustomerReminders => OverdueCustomerRemindersCount > 0;
+        public bool HasTodayCustomerReminders => TodayCustomerRemindersCount > 0;
+        public bool HasNoCustomerReminders => FilteredCustomerReminders.Count == 0;
+
+        private static bool CanViewPrivateCustomerNotes =>
+            string.Equals(App.CurrentUser?.Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(App.CurrentUser?.Role, "Manager", StringComparison.OrdinalIgnoreCase);
+
+        private bool CanRunReminderAction() => !_isRemindersBusy;
+
+        private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
+        {
+            if (_isAgendaDisposed) return;
+            if (evt.Scope is "Finance" or "Sales" or "CustomerLedger" or "Supplier" or "SupplierRma" or "Purchasing" or "ProjectQuote" or "Quote" or "StandardQuotes" or "StandardQuote")
+            {
+                _remindersDebounceCts?.Cancel();
+                _remindersDebounceCts?.Dispose();
+                _remindersDebounceCts = new CancellationTokenSource();
+                var sct = _remindersDebounceCts.Token;
+                Task.Run(async () =>
+                {
+                    try
+                    {
+                        await Task.Delay(200, sct);
+                        if (sct.IsCancellationRequested || _isAgendaDisposed) return;
+                        await Application.Current.Dispatcher.InvokeAsync(() =>
+                        {
+                            LoadUpcomingSupplierDuesAsync().SafeFireAndForget("ManagerAgenda.RefreshSupplierAlerts");
+                            LoadMaterialQuoteAlertsAsync().SafeFireAndForget("ManagerAgenda.RefreshMaterialQuoteAlerts");
+                        });
+                    }
+                    catch (OperationCanceledException cancelEx)
+                    {
+                        Serilog.Log.Debug(cancelEx, "Tedarikçi uyarı yenileme iptal edildi.");
+                    }
+                }, sct);
+                return;
+            }
+            if (evt.Scope is not ("CustomerNote" or "Customer")) return;
+
+            _remindersDebounceCts?.Cancel();
+            _remindersDebounceCts?.Dispose();
+            _remindersDebounceCts = new CancellationTokenSource();
+            var ct = _remindersDebounceCts.Token;
+
+            Task.Run(async () =>
+            {
+                try
+                {
+                    await Task.Delay(200, ct);
+                    if (!ct.IsCancellationRequested)
+                        await LoadCustomerRemindersAsync();
+                }
+                catch (OperationCanceledException)
+                {
+                    // Yeni olay geldi
+                }
+            }, ct);
+        }
+
+        public async Task LoadCustomerRemindersAsync()
+        {
+            if (_isAgendaDisposed) return;
+            var noteService = _serviceProvider.GetService<ICustomerNoteService>();
+            if (noteService is null) return;
+
+            var res = await noteService.GetUpcomingFollowUpsAsync(
+                upToUtc: null,
+                includeOverdue: true,
+                canViewPrivate: CanViewPrivateCustomerNotes,
+                maxResults: 100);
+
+            if (res.IsFailure || res.Value is null) return;
+
+            var items = res.Value.Select(dto => new CustomerNoteReminderItem(dto)).ToList();
+            var overdueCnt = items.Count(x => x.IsOverdue);
+            var todayCnt = items.Count(x => x.IsDueToday);
+
+            await Application.Current.Dispatcher.InvokeAsync(() =>
+            {
+                _allCustomerReminders.Clear();
+                _allCustomerReminders.AddRange(items);
+                OverdueCustomerRemindersCount = overdueCnt;
+                TodayCustomerRemindersCount = todayCnt;
+                ApplyCustomerReminderFilter();
+            });
+        }
+
+        private void ApplyCustomerReminderFilter()
+        {
+            var endOfWeekUtc = DateTime.SpecifyKind(DateTime.Today.AddDays(7), DateTimeKind.Local).ToUniversalTime();
+            IEnumerable<CustomerNoteReminderItem> filtered = SelectedReminderFilter switch
+            {
+                "Geciken" => _allCustomerReminders.Where(x => x.IsOverdue),
+                "Bugün" => _allCustomerReminders.Where(x => x.IsDueToday),
+                "Bu Hafta" => _allCustomerReminders.Where(x => x.FollowUpAtUtc <= endOfWeekUtc),
+                _ => _allCustomerReminders
+            };
+
+            FilteredCustomerReminders.Clear();
+            foreach (var item in filtered) FilteredCustomerReminders.Add(item);
+            OnPropertyChanged(nameof(HasNoCustomerReminders));
+        }
+
+        [RelayCommand]
+        private void SetReminderFilter(string? filterKey)
+        {
+            SelectedReminderFilter = string.IsNullOrWhiteSpace(filterKey) ? "Tümü" : filterKey;
+        }
+
+        [RelayCommand]
+        private void ToggleCustomerRemindersPanel() => IsCustomerRemindersExpanded = !IsCustomerRemindersExpanded;
+
+        [RelayCommand]
+        private void ToggleReminderSnoozeMenu(CustomerNoteReminderItem? item)
+        {
+            if (item is null) return;
+            var next = !item.IsSnoozeMenuOpen;
+            foreach (var r in FilteredCustomerReminders) r.IsSnoozeMenuOpen = false;
+            item.IsSnoozeMenuOpen = next;
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunReminderAction))]
+        private async Task CompleteCustomerReminderAsync(CustomerNoteReminderItem? item)
+        {
+            if (item is null || _isRemindersBusy) return;
+            var noteService = _serviceProvider.GetService<ICustomerNoteService>();
+            if (noteService is null) return;
+
+            _isRemindersBusy = true;
+            NotifyReminderCommandsChanged();
+            try
+            {
+                var actor = App.CurrentUser?.Username ?? "Sistem";
+                var res = await noteService.ToggleFollowUpCompletedAsync(item.NoteId, actor);
+                if (res.IsFailure)
+                {
+                    _toastService.ShowError("Hata", res.Error);
+                    return;
+                }
+
+                await LoadCustomerRemindersAsync();
+                _toastService.ShowSuccess("Hatırlatma Tamamlandı", $"{item.CustomerName} hatırlatması kapatıldı.");
+            }
+            finally
+            {
+                _isRemindersBusy = false;
+                NotifyReminderCommandsChanged();
+            }
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunReminderAction))]
+        private async Task SnoozeReminderTomorrowAsync(CustomerNoteReminderItem? item)
+        {
+            if (item is null) return;
+            var tomorrowUtc = DateTime.SpecifyKind(DateTime.Today.AddDays(1).AddHours(10), DateTimeKind.Local).ToUniversalTime();
+            await SnoozeReminderCoreAsync(item, tomorrowUtc, "Yarın 10:00");
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunReminderAction))]
+        private async Task SnoozeReminderThreeDaysAsync(CustomerNoteReminderItem? item)
+        {
+            if (item is null) return;
+            var targetUtc = DateTime.SpecifyKind(DateTime.Today.AddDays(3).AddHours(10), DateTimeKind.Local).ToUniversalTime();
+            await SnoozeReminderCoreAsync(item, targetUtc, "+3 Gün");
+        }
+
+        [RelayCommand(CanExecute = nameof(CanRunReminderAction))]
+        private async Task SnoozeReminderOneWeekAsync(CustomerNoteReminderItem? item)
+        {
+            if (item is null) return;
+            var targetUtc = DateTime.SpecifyKind(DateTime.Today.AddDays(7).AddHours(10), DateTimeKind.Local).ToUniversalTime();
+            await SnoozeReminderCoreAsync(item, targetUtc, "+1 Hafta");
+        }
+
+        private async Task SnoozeReminderCoreAsync(CustomerNoteReminderItem item, DateTime newFollowUpUtc, string label)
+        {
+            if (_isRemindersBusy) return;
+            var noteService = _serviceProvider.GetService<ICustomerNoteService>();
+            if (noteService is null) return;
+
+            _isRemindersBusy = true;
+            NotifyReminderCommandsChanged();
+            try
+            {
+                item.IsSnoozeMenuOpen = false;
+                var actor = App.CurrentUser?.Username ?? "Sistem";
+                var res = await noteService.SnoozeFollowUpAsync(item.NoteId, newFollowUpUtc, actor);
+                if (res.IsFailure)
+                {
+                    _toastService.ShowError("Hata", res.Error);
+                    return;
+                }
+
+                await LoadCustomerRemindersAsync();
+                _toastService.ShowSuccess("Hatırlatma Ertelendi", $"{item.CustomerName} -> {label}");
+            }
+            finally
+            {
+                _isRemindersBusy = false;
+                NotifyReminderCommandsChanged();
+            }
+        }
+
+        [RelayCommand]
+        private void OpenCustomerReminderNotes(CustomerNoteReminderItem? item)
+        {
+            if (item is null) return;
+            var launcher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
+            launcher?.OpenCustomerDetailTab(item.CustomerId, item.CustomerName, "Notes");
+        }
+
+        private void NotifyReminderCommandsChanged()
+        {
+            CompleteCustomerReminderCommand.NotifyCanExecuteChanged();
+            SnoozeReminderTomorrowCommand.NotifyCanExecuteChanged();
+            SnoozeReminderThreeDaysCommand.NotifyCanExecuteChanged();
+            SnoozeReminderOneWeekCommand.NotifyCanExecuteChanged();
+        }
+
+        public ObservableCollection<KamatekCrm.ApplicationCore.DTOs.Quotes.MaterialReservationAlertDto> MaterialReservationAlerts { get; } = [];
+        public ObservableCollection<KamatekCrm.ApplicationCore.DTOs.Quotes.MaterialCustodyAlertDto> MaterialCustodyAlerts { get; } = [];
+
+        private int _materialExpiredReservationCount;
+        public int MaterialExpiredReservationCount
+        {
+            get => _materialExpiredReservationCount;
+            private set => SetProperty(ref _materialExpiredReservationCount, value);
+        }
+
+        private int _materialExpiringSoonReservationCount;
+        public int MaterialExpiringSoonReservationCount
+        {
+            get => _materialExpiringSoonReservationCount;
+            private set => SetProperty(ref _materialExpiringSoonReservationCount, value);
+        }
+
+        private int _materialLongWaitingCustodyCount;
+        public int MaterialLongWaitingCustodyCount
+        {
+            get => _materialLongWaitingCustodyCount;
+            private set => SetProperty(ref _materialLongWaitingCustodyCount, value);
+        }
+
+        public bool HasMaterialQuoteAlerts => MaterialReservationAlerts.Count > 0 || MaterialCustodyAlerts.Count > 0;
+
+        public async Task LoadMaterialQuoteAlertsAsync()
+        {
+            var readService = _serviceProvider.GetService<IStandardQuoteReadService>();
+            if (readService is null) return;
+            var res = await readService.GetReservationAndCustodyAlertsAsync(expiringWithinHours: 48, custodyMinDays: 7, take: 20);
+            if (res.IsFailure || res.Value is null) return;
+
+            MaterialReservationAlerts.Clear();
+            foreach (var r in res.Value.ExpiringOrExpiredReservations)
+                MaterialReservationAlerts.Add(r);
+
+            MaterialCustodyAlerts.Clear();
+            foreach (var c in res.Value.LongWaitingCustodies)
+                MaterialCustodyAlerts.Add(c);
+
+            MaterialExpiredReservationCount = res.Value.ExpiredReservationCount;
+            MaterialExpiringSoonReservationCount = res.Value.ExpiringSoonReservationCount;
+            MaterialLongWaitingCustodyCount = res.Value.LongWaitingCustodyCount;
+            OnPropertyChanged(nameof(HasMaterialQuoteAlerts));
+        }
+
+        [RelayCommand]
+        private async Task OpenMaterialQuoteAsync(int quoteId)
+        {
+            if (quoteId <= 0) return;
+            var launcher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
+            if (launcher is not null)
+                await launcher.OpenMaterialQuoteTabAsync(quoteId);
+        }
+
+        public void Dispose()
+        {
+            if (_isAgendaDisposed) return;
+            _isAgendaDisposed = true;
+            _interactionChangedSubscription?.Dispose();
+            _workstationChangedSubscription?.Dispose();
+            _remindersDebounceCts?.Cancel();
+            _remindersDebounceCts?.Dispose();
         }
     }
 }

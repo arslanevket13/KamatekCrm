@@ -32,7 +32,6 @@ namespace KamatekCrm.ViewModels.DevCenter
         private readonly IConfiguration _configuration;
         private readonly DiagnosticAccessGuard? _accessGuard;
         private readonly IToastService? _toastService;
-        private readonly IManagedPostgresService? _managedPostgresService;
 
         private string _databaseStatus = "Kontrol edilmedi";
         private string _apiStatus = "Kontrol edilmedi";
@@ -55,8 +54,7 @@ namespace KamatekCrm.ViewModels.DevCenter
             IHttpClientFactory httpClientFactory,
             IConfiguration configuration,
             DiagnosticAccessGuard? accessGuard = null,
-            IToastService? toastService = null,
-            IManagedPostgresService? managedPostgresService = null)
+            IToastService? toastService = null)
             : base("API / DB Sağlığı", "🩺")
         {
             _data = data;
@@ -65,7 +63,6 @@ namespace KamatekCrm.ViewModels.DevCenter
             _configuration = configuration;
             _accessGuard = accessGuard;
             _toastService = toastService;
-            _managedPostgresService = managedPostgresService;
 
             LoadConnectionInfo();
         }
@@ -266,7 +263,8 @@ namespace KamatekCrm.ViewModels.DevCenter
 
         private void LoadConnectionInfo()
         {
-            IsManagedLocalPostgres = AppSettings.IsManagedLocalPostgres;
+            var isSystemLocal = AppSettings.DatabaseMode == AppSettings.DatabaseRuntimeMode.SystemPostgres;
+            IsManagedLocalPostgres = isSystemLocal;
             _actualPassword = string.Empty;
 
             try
@@ -278,15 +276,15 @@ namespace KamatekCrm.ViewModels.DevCenter
                     DbHost = string.IsNullOrWhiteSpace(builder.Host) ? "-" : builder.Host;
                     DbPort = builder.Port > 0
                         ? builder.Port
-                        : (IsManagedLocalPostgres ? AppSettings.ManagedPostgresPort : 5432);
+                        : (isSystemLocal ? AppSettings.SystemPostgresPort : 5432);
                     DbName = string.IsNullOrWhiteSpace(builder.Database) ? "-" : builder.Database;
                     DbUsername = string.IsNullOrWhiteSpace(builder.Username) ? "-" : builder.Username;
                     _actualPassword = builder.Password ?? string.Empty;
                 }
                 else
                 {
-                    DbHost = IsManagedLocalPostgres ? "127.0.0.1" : "-";
-                    DbPort = IsManagedLocalPostgres ? AppSettings.ManagedPostgresPort : 5432;
+                    DbHost = isSystemLocal ? "127.0.0.1" : "-";
+                    DbPort = isSystemLocal ? AppSettings.SystemPostgresPort : 5432;
                     DbName = "-";
                     DbUsername = "-";
                 }
@@ -296,7 +294,7 @@ namespace KamatekCrm.ViewModels.DevCenter
                 // Güvenlik: bağlantı dizesi veya parola asla loglanmaz; yalnızca istisna tipi kaydedilir.
                 Log.Warning("Veritabanı bağlantı bilgileri ayrıştırılamadı ({ExceptionType}).", ex.GetType().Name);
                 DbHost = "-";
-                DbPort = IsManagedLocalPostgres ? AppSettings.ManagedPostgresPort : 5432;
+                DbPort = isSystemLocal ? AppSettings.SystemPostgresPort : 5432;
                 DbName = "-";
                 DbUsername = "-";
                 _actualPassword = string.Empty;
@@ -309,38 +307,12 @@ namespace KamatekCrm.ViewModels.DevCenter
 
         private string ResolveManagedDataDirectory()
         {
-            if (!IsManagedLocalPostgres)
+            if (AppSettings.DatabaseMode != AppSettings.DatabaseRuntimeMode.SystemPostgres)
             {
                 return string.Empty;
             }
 
-            try
-            {
-                if (_managedPostgresService is not null)
-                {
-                    return _managedPostgresService.ResolveDataDirectory(out _);
-                }
-
-                var programDataPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
-                    "KamatekCRM",
-                    "pgdata");
-                if (Directory.Exists(programDataPath))
-                {
-                    return programDataPath;
-                }
-
-                var localAppDataPath = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "KamatekCRM",
-                    "pgdata");
-                return Directory.Exists(localAppDataPath) ? localAppDataPath : programDataPath;
-            }
-            catch (Exception ex)
-            {
-                Log.Warning("PostgreSQL veri dizini çözümlenemedi ({ExceptionType}).", ex.GetType().Name);
-                return string.Empty;
-            }
+            return AppSettings.SystemPostgresBinDirectory ?? string.Empty;
         }
 
         private void NotifySecretCommandsCanExecuteChanged()

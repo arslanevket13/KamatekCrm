@@ -74,5 +74,37 @@ namespace KamatekCrm.ApplicationCore.Interfaces
             DateTime untilUtc,
             string? reason = null,
             CancellationToken cancellationToken = default);
+
+        Task<Result<InteractionAttachmentDto>> AddAttachmentAsync(
+            int interactionId,
+            string sourceFilePath,
+            string actorName,
+            CancellationToken cancellationToken = default);
+
+        Task<Result> SoftDeleteAttachmentAsync(
+            long attachmentId,
+            string actorName,
+            CancellationToken cancellationToken = default);
+
+        Task<Result<CustomerInteractionDto>> AddQuickInteractionLogAsync(
+            int interactionId,
+            string channel,
+            string outcome,
+            string text,
+            string actorName,
+            CancellationToken cancellationToken = default);
+
+        Task<Result<LeadConversionResultDto>> ConvertLeadToCustomerAsync(
+            int interactionId,
+            string actorName,
+            CancellationToken cancellationToken = default);
+
+        Task<Result> RegisterConversionLinkAsync(
+            int interactionId,
+            string entityType,
+            int entityId,
+            string? entityNumber,
+            string actorName,
+            CancellationToken cancellationToken = default);
     }
 }

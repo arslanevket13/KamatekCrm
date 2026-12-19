@@ -15,6 +15,10 @@ namespace KamatekCrm.Services
             IEnumerable<PosPaymentEntry> payments,
             string? notes,
             string? currentUserName,
-            string idempotencyKey);
+            string idempotencyKey,
+            bool holdInStoreAsCustody = false);
+
+        Task<SalesOrder?> GetSalesOrderForReceiptAsync(int salesOrderId);
+        Task<SalesReturn?> GetSalesReturnForReceiptAsync(int salesReturnId);
     }
 }

@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -10,6 +13,7 @@ using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Shared.Enums;
+using KamatekCrm.Shared.Helpers;
 using KamatekCrm.Shared.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -41,17 +45,23 @@ namespace KamatekCrm.Infrastructure.Services
         private readonly IApplicationAuthorizationService _authorization;
         private readonly ICurrentUserContext _currentUser;
         private readonly IInteractionEventNotifier? _eventNotifier;
+        private readonly IInteractionDraftStore _draftStore;
+        private readonly IWorkstationDataChangeNotifier? _workstationNotifier;
 
         public CustomerInteractionCommandService(
             IDbContextFactory<AppDbContext> dbContextFactory,
             IApplicationAuthorizationService authorization,
             ICurrentUserContext currentUser,
-            IInteractionEventNotifier? eventNotifier = null)
+            IInteractionEventNotifier? eventNotifier = null,
+            IInteractionDraftStore? draftStore = null,
+            IWorkstationDataChangeNotifier? workstationNotifier = null)
         {
             _dbContextFactory = dbContextFactory;
             _authorization = authorization;
             _currentUser = currentUser;
             _eventNotifier = eventNotifier;
+            _draftStore = draftStore ?? new LocalFileInteractionDraftStore();
+            _workstationNotifier = workstationNotifier;
         }
 
         public async Task<Result<CustomerInteractionDto>> CreateAsync(
@@ -77,9 +87,18 @@ namespace KamatekCrm.Infrastructure.Services
 
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
+            try
+            {
             return await context.ExecuteInTransactionAsync(async transaction =>
             {
-                // Idempotency kontrolü
+                // @anchor: interaction-create-idempotency
+                // 1) Kalıcı idempotency anahtarı ile hızlı tekrar kontrolü (DB unique index destekli).
+                var byKey = await context.CustomerInteractions.AsNoTracking()
+                    .FirstOrDefaultAsync(i => i.IdempotencyKey == dto.IdempotencyKey, cancellationToken);
+                if (byKey is not null)
+                    return Result.Success(MapToDto(byKey));
+
+                // 2) Eski kayıtlar için ActivityLog referansı fallback'i.
                 var reference = $"INTERACTION-CREATE:{dto.IdempotencyKey:N}";
                 var previousLog = await context.ActivityLogs.AsNoTracking()
                     .SingleOrDefaultAsync(log => log.EntityName == AuditEntity && log.ReferenceId == reference, cancellationToken);
@@ -135,6 +154,7 @@ namespace KamatekCrm.Infrastructure.Services
                 var interaction = new CustomerInteraction
                 {
                     InteractionNumber = interactionNumber,
+                    IdempotencyKey = dto.IdempotencyKey,
                     CustomerId = dto.CustomerId,
                     CustomerName = string.IsNullOrWhiteSpace(dto.CustomerName) ? dto.CallerName : dto.CustomerName.Trim(),
                     CallerName = dto.CallerName.Trim(),
@@ -153,7 +173,7 @@ namespace KamatekCrm.Infrastructure.Services
                     AssignedToUserId = dto.AssignedToUserId,
                     AssignedToUsername = dto.AssignedToUsername,
                     RequiresFollowUp = dto.RequiresFollowUp,
-                    FollowUpDate = dto.FollowUpDate,
+                    FollowUpDate = dto.FollowUpDate.HasValue ? NormalizeToUtc(dto.FollowUpDate.Value) : null,
                     RequiresManagerAttention = dto.RequiresManagerAttention,
                     ManagerNotes = dto.ManagerNotes?.Trim(),
                     RelatedEntityType = dto.RelatedEntityType,
@@ -161,9 +181,13 @@ namespace KamatekCrm.Infrastructure.Services
                     RelatedEntityNumber = dto.RelatedEntityNumber,
                     Direction = dto.Direction,
                     BallInCourt = dto.BallInCourt,
-                    SnoozedUntilUtc = dto.SnoozedUntilUtc.HasValue ? DateTime.SpecifyKind(dto.SnoozedUntilUtc.Value, DateTimeKind.Utc) : null,
+                    SnoozedUntilUtc = dto.SnoozedUntilUtc.HasValue ? NormalizeToUtc(dto.SnoozedUntilUtc.Value) : null,
+                    ConvertedEntityType = dto.RelatedEntityType,
+                    ConvertedEntityId = dto.RelatedEntityId,
+                    ConvertedEntityNumber = dto.RelatedEntityNumber,
                     LinkedEntityType = dto.LinkedEntityType ?? dto.RelatedEntityType,
                     LinkedEntityId = dto.LinkedEntityId ?? dto.RelatedEntityId,
+                    SlaDueAtUtc = ComputeDefaultSlaDueUtc(DateTime.UtcNow, dto.Priority),
                     EntriesJson = JsonSerializer.Serialize(initialEntries),
                     ChecklistJson = JsonSerializer.Serialize(initialChecklist),
                     CreatedDate = DateTime.UtcNow,
@@ -221,8 +245,20 @@ namespace KamatekCrm.Infrastructure.Services
 
                 return Result.Success(MapToDto(interaction));
             }, cancellationToken: cancellationToken);
+            }
+            catch (DbUpdateException)
+            {
+                // Eşzamanlı aynı IdempotencyKey yarışında unique index'i tetiklenirse mevcut kaydı döndür.
+                await using var verifyContext = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+                var existing = await verifyContext.CustomerInteractions.AsNoTracking()
+                    .FirstOrDefaultAsync(i => i.IdempotencyKey == dto.IdempotencyKey, cancellationToken);
+                if (existing is not null)
+                    return Result.Success(MapToDto(existing));
+                throw;
+            }
         }
 
+        // @anchor: interaction-status-lifecycle
         public async Task<Result> UpdateStatusAsync(
             UpdateCustomerInteractionStatusDto dto,
             CancellationToken cancellationToken = default)
@@ -230,6 +266,12 @@ namespace KamatekCrm.Infrastructure.Services
             var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
             if (auth.IsFailure) return auth;
 
+            if (dto.InteractionId <= 0)
+                return Result.Failure("Geçersiz görüşme kimliği.");
+            if (!Enum.IsDefined(typeof(InteractionStatus), dto.NewStatus))
+                return Result.Failure("Geçersiz talep durumu.");
+
+            var nowUtc = DateTime.UtcNow;
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
             return await context.ExecuteInTransactionAsync(async transaction =>
             {
@@ -241,6 +283,9 @@ namespace KamatekCrm.Infrastructure.Services
 
                 var oldStatus = interaction.Status;
                 var oldAssigned = interaction.AssignedToUsername;
+                var isClosing = dto.NewStatus == InteractionStatus.Completed || dto.NewStatus == InteractionStatus.Cancelled;
+                var wasClosed = oldStatus == InteractionStatus.Completed || oldStatus == InteractionStatus.Cancelled;
+                var reason = string.IsNullOrWhiteSpace(dto.Reason) ? "Durum güncellendi." : dto.Reason.Trim();
 
                 interaction.Status = dto.NewStatus;
                 if (dto.NewAssignedToUserId.HasValue)
@@ -253,12 +298,18 @@ namespace KamatekCrm.Infrastructure.Services
                     interaction.ResolutionNotes = dto.ResolutionNotes.Trim();
                 }
 
-                if (dto.NewStatus == InteractionStatus.Completed || dto.NewStatus == InteractionStatus.Cancelled)
+                if (isClosing)
                 {
-                    interaction.CompletedDate = DateTime.UtcNow;
+                    interaction.CompletedDate ??= nowUtc;
+                    interaction.RequiresFollowUp = false;
+                    interaction.SnoozedUntilUtc = null;
+                }
+                else if (wasClosed)
+                {
+                    interaction.CompletedDate = null;
                 }
 
-                interaction.ModifiedDate = DateTime.UtcNow;
+                interaction.ModifiedDate = nowUtc;
 
                 context.CustomerInteractionHistories.Add(new CustomerInteractionHistory
                 {
@@ -268,12 +319,28 @@ namespace KamatekCrm.Infrastructure.Services
                     PreviousAssignedToUsername = oldAssigned,
                     NewAssignedToUsername = interaction.AssignedToUsername,
                     ChangedByUsername = _currentUser.Username,
-                    ChangedAt = DateTime.UtcNow,
-                    Reason = dto.Reason?.Trim() ?? "Durum güncellendi.",
+                    ChangedAt = nowUtc,
+                    Reason = reason,
                     Notes = dto.ResolutionNotes
                 });
 
+                context.ActivityLogs.Add(new ActivityLog
+                {
+                    UserId = _currentUser.UserId,
+                    Username = _currentUser.Username ?? "Sistem",
+                    Action = "UpdateStatus",
+                    ActionType = "Update",
+                    EntityName = AuditEntity,
+                    RecordId = interaction.Id.ToString(),
+                    ReferenceId = interaction.InteractionNumber,
+                    Description = $"Talep #{interaction.InteractionNumber} durumu {oldStatus} -> {dto.NewStatus} olarak güncellendi. Gerekçe: {reason}",
+                    Timestamp = nowUtc,
+                    UserAgent = "Application"
+                });
+
                 await context.SaveChangesAsync(cancellationToken);
+                _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "StatusChanged");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
                 return Result.Success();
             }, cancellationToken: cancellationToken);
         }
@@ -287,6 +354,11 @@ namespace KamatekCrm.Infrastructure.Services
             var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
             if (auth.IsFailure) return auth;
 
+            if (interactionId <= 0)
+                return Result.Failure("Geçersiz görüşme kimliği.");
+
+            var targetUtc = NormalizeToUtc(newFollowUpDateUtc);
+            var nowUtc = DateTime.UtcNow;
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
             return await context.ExecuteInTransactionAsync(async transaction =>
             {
@@ -296,26 +368,47 @@ namespace KamatekCrm.Infrastructure.Services
                 if (interaction is null)
                     return Result.Failure($"Görüşme kaydı bulunamadı (ID: {interactionId}).");
 
+                if (interaction.Status == InteractionStatus.Completed || interaction.Status == InteractionStatus.Cancelled)
+                    return Result.Failure("Tamamlanmış veya iptal edilmiş talep yeniden planlanamaz. Önce durumu yeniden açın.");
+
+                var oldStatus = interaction.Status;
                 var oldFollowUp = interaction.FollowUpDate;
                 interaction.RequiresFollowUp = true;
-                interaction.FollowUpDate = DateTime.SpecifyKind(newFollowUpDateUtc, DateTimeKind.Utc);
+                interaction.FollowUpDate = targetUtc;
+                interaction.SnoozedUntilUtc = null;
                 interaction.Status = InteractionStatus.Scheduled;
-                interaction.ModifiedDate = DateTime.UtcNow;
+                interaction.ModifiedDate = nowUtc;
 
                 context.CustomerInteractionHistories.Add(new CustomerInteractionHistory
                 {
                     CustomerInteractionId = interaction.Id,
-                    PreviousStatus = interaction.Status,
+                    PreviousStatus = oldStatus,
                     NewStatus = InteractionStatus.Scheduled,
                     PreviousAssignedToUsername = interaction.AssignedToUsername,
                     NewAssignedToUsername = interaction.AssignedToUsername,
                     ChangedByUsername = _currentUser.Username,
-                    ChangedAt = DateTime.UtcNow,
-                    Reason = notes ?? $"Takip tarihi ertelendi: {newFollowUpDateUtc:dd.MM.yyyy HH:mm} (Önceki: {oldFollowUp:dd.MM.yyyy HH:mm})",
+                    ChangedAt = nowUtc,
+                    Reason = notes ?? $"Takip tarihi ertelendi: {targetUtc:dd.MM.yyyy HH:mm} (Önceki: {oldFollowUp:dd.MM.yyyy HH:mm})",
                     Notes = notes
                 });
 
+                context.ActivityLogs.Add(new ActivityLog
+                {
+                    UserId = _currentUser.UserId,
+                    Username = _currentUser.Username ?? "Sistem",
+                    Action = "Reschedule",
+                    ActionType = "Update",
+                    EntityName = AuditEntity,
+                    RecordId = interaction.Id.ToString(),
+                    ReferenceId = interaction.InteractionNumber,
+                    Description = $"Talep #{interaction.InteractionNumber} yeniden planlandı: {targetUtc:dd.MM.yyyy HH:mm}.",
+                    Timestamp = nowUtc,
+                    UserAgent = "Application"
+                });
+
                 await context.SaveChangesAsync(cancellationToken);
+                _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Rescheduled");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
                 return Result.Success();
             }, cancellationToken: cancellationToken);
         }
@@ -336,102 +429,179 @@ namespace KamatekCrm.Infrastructure.Services
             }, cancellationToken);
         }
 
+        private static void ApplyConversionLink(CustomerInteraction interaction, string entityType, int entityId, string labelNo)
+        {
+            interaction.ConvertedEntityType = entityType;
+            interaction.ConvertedEntityId = entityId;
+            interaction.ConvertedEntityNumber = labelNo;
+            interaction.RelatedEntityType = entityType;
+            interaction.RelatedEntityId = entityId;
+            interaction.RelatedEntityNumber = labelNo;
+            interaction.LinkedEntityType = entityType;
+            interaction.LinkedEntityId = entityId;
+        }
+
+        // @anchor: interaction-convert-quote-rbac-and-duplicate-lock
         public async Task<Result> ConvertToQuoteAsync(
             int interactionId,
             int quoteId,
             string quoteNumber,
             CancellationToken cancellationToken = default)
         {
+            var auth = _authorization.Authorize(ApplicationPermission.ManageQuotes);
+            if (auth.IsFailure) return auth;
+
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
             var interaction = await context.CustomerInteractions.FindAsync(new object[] { interactionId }, cancellationToken);
             if (interaction is null) return Result.Failure("Görüşme kaydı bulunamadı.");
 
-            interaction.RelatedEntityType = "Quote";
-            interaction.RelatedEntityId = quoteId;
-            interaction.RelatedEntityNumber = quoteNumber;
+            if (interaction.ConvertedEntityId.HasValue || interaction.RelatedEntityId.HasValue)
+            {
+                var existingType = interaction.ConvertedEntityType ?? interaction.RelatedEntityType ?? "Kayıt";
+                var existingNo = interaction.ConvertedEntityNumber ?? interaction.RelatedEntityNumber ?? $"#{interaction.ConvertedEntityId ?? interaction.RelatedEntityId}";
+                return Result.Failure($"Bu talep zaten dönüştürülmüş ({existingType}: {existingNo}). Mükerrer dönüşüm engellendi.");
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var labelNo = string.IsNullOrWhiteSpace(quoteNumber) ? $"#{quoteId}" : quoteNumber.Trim();
+            ApplyConversionLink(interaction, "Quote", quoteId, labelNo);
             interaction.Status = InteractionStatus.Completed;
-            interaction.CompletedDate = DateTime.UtcNow;
-            interaction.ResolutionNotes = $"Standart/Proje teklifine dönüştürüldü ({quoteNumber}).";
-            interaction.ModifiedDate = DateTime.UtcNow;
+            interaction.CompletedDate = nowUtc;
+            interaction.RequiresFollowUp = false;
+            interaction.SnoozedUntilUtc = null;
+            interaction.ResolutionNotes = $"Standart/Proje teklifine dönüştürüldü ({labelNo}).";
+            interaction.ModifiedDate = nowUtc;
+
+            AppendConversionThreadEntry(interaction, nowUtc, $"ERP kaydına dönüştürüldü (Quote: {labelNo}).");
+
+            context.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = _currentUser.UserId,
+                Username = _currentUser.Username ?? "Sistem",
+                Action = "ConvertToQuote",
+                ActionType = "Update",
+                EntityName = AuditEntity,
+                RecordId = interaction.Id.ToString(),
+                ReferenceId = labelNo,
+                Description = $"Talep #{interaction.InteractionNumber} -> Quote ({labelNo}).",
+                Timestamp = nowUtc,
+                UserAgent = "Application"
+            });
 
             await context.SaveChangesAsync(cancellationToken);
+            _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Converted");
+            _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
             return Result.Success();
         }
 
+        // @anchor: interaction-convert-job-rbac-and-duplicate-lock
         public async Task<Result> ConvertToServiceJobAsync(
             int interactionId,
             int serviceJobId,
             string jobNo,
             CancellationToken cancellationToken = default)
         {
+            var auth = _authorization.Authorize(ApplicationPermission.ManageServiceJobs);
+            if (auth.IsFailure) return auth;
+
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
             var interaction = await context.CustomerInteractions.FindAsync(new object[] { interactionId }, cancellationToken);
             if (interaction is null) return Result.Failure("Görüşme kaydı bulunamadı.");
 
-            interaction.RelatedEntityType = "ServiceJob";
-            interaction.RelatedEntityId = serviceJobId;
-            interaction.RelatedEntityNumber = jobNo;
+            if (interaction.ConvertedEntityId.HasValue || interaction.RelatedEntityId.HasValue)
+            {
+                var existingType = interaction.ConvertedEntityType ?? interaction.RelatedEntityType ?? "Kayıt";
+                var existingNo = interaction.ConvertedEntityNumber ?? interaction.RelatedEntityNumber ?? $"#{interaction.ConvertedEntityId ?? interaction.RelatedEntityId}";
+                return Result.Failure($"Bu talep zaten dönüştürülmüş ({existingType}: {existingNo}). Mükerrer dönüşüm engellendi.");
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var labelNo = string.IsNullOrWhiteSpace(jobNo) ? $"#{serviceJobId}" : jobNo.Trim();
+            ApplyConversionLink(interaction, "ServiceJob", serviceJobId, labelNo);
             interaction.Status = InteractionStatus.Completed;
-            interaction.CompletedDate = DateTime.UtcNow;
-            interaction.ResolutionNotes = $"Servis iş emrine dönüştürüldü ({jobNo}).";
-            interaction.ModifiedDate = DateTime.UtcNow;
+            interaction.CompletedDate = nowUtc;
+            interaction.RequiresFollowUp = false;
+            interaction.SnoozedUntilUtc = null;
+            interaction.ResolutionNotes = $"Servis iş emrine dönüştürüldü ({labelNo}).";
+            interaction.ModifiedDate = nowUtc;
+
+            AppendConversionThreadEntry(interaction, nowUtc, $"ERP kaydına dönüştürüldü (ServiceJob: {labelNo}).");
+
+            context.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = _currentUser.UserId,
+                Username = _currentUser.Username ?? "Sistem",
+                Action = "ConvertToServiceJob",
+                ActionType = "Update",
+                EntityName = AuditEntity,
+                RecordId = interaction.Id.ToString(),
+                ReferenceId = labelNo,
+                Description = $"Talep #{interaction.InteractionNumber} -> ServiceJob ({labelNo}).",
+                Timestamp = nowUtc,
+                UserAgent = "Application"
+            });
 
             await context.SaveChangesAsync(cancellationToken);
+            _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Converted");
+            _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
             return Result.Success();
+        }
+
+        private void AppendConversionThreadEntry(CustomerInteraction interaction, DateTime nowUtc, string content)
+        {
+            var entries = SafeDeserializeList<InteractionThreadEntry>(interaction.EntriesJson);
+            entries.Add(new InteractionThreadEntry
+            {
+                Id = Guid.NewGuid(),
+                CreatedAtUtc = nowUtc,
+                AuthorName = string.IsNullOrWhiteSpace(_currentUser.Username) ? "Sistem" : _currentUser.Username,
+                AuthorRole = string.IsNullOrWhiteSpace(_currentUser.Role) ? "Personel" : _currentUser.Role,
+                EntryType = ThreadEntryType.SystemConversion,
+                Content = content
+            });
+            interaction.EntriesJson = JsonSerializer.Serialize(entries);
         }
 
         public async Task<Result> SaveDraftAsync(string draftJson, CancellationToken cancellationToken = default)
         {
-            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-            var reference = $"INTERACTION-DRAFT:{_currentUser.UserId}";
-            var log = await context.ActivityLogs.FirstOrDefaultAsync(l => l.ReferenceId == reference, cancellationToken);
-            if (log is null)
-            {
-                context.ActivityLogs.Add(new ActivityLog
-                {
-                    UserId = _currentUser.UserId,
-                    Username = _currentUser.Username,
-                    Action = "CustomerInteractionDraftSaved",
-                    ActionType = "Draft",
-                    EntityName = AuditEntity,
-                    RecordId = _currentUser.UserId.ToString(),
-                    ReferenceId = reference,
-                    Description = draftJson,
-                    Timestamp = DateTime.UtcNow
-                });
-            }
-            else
-            {
-                log.Description = draftJson;
-                log.Timestamp = DateTime.UtcNow;
-            }
-
-            await context.SaveChangesAsync(cancellationToken);
+            await _draftStore.SaveDraftAsync(_currentUser.UserId, draftJson, cancellationToken);
             return Result.Success();
         }
 
         public async Task<Result<string>> GetDraftAsync(CancellationToken cancellationToken = default)
         {
-            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-            var reference = $"INTERACTION-DRAFT:{_currentUser.UserId}";
-            var log = await context.ActivityLogs.AsNoTracking().FirstOrDefaultAsync(l => l.ReferenceId == reference, cancellationToken);
-            if (log is null || string.IsNullOrWhiteSpace(log.Description))
-                return Result.Success(string.Empty);
-
-            return Result.Success(log.Description);
+            var draft = await _draftStore.GetDraftAsync(_currentUser.UserId, cancellationToken);
+            return Result.Success(draft);
         }
 
         public async Task<Result> ClearDraftAsync(CancellationToken cancellationToken = default)
         {
-            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
-            var reference = $"INTERACTION-DRAFT:{_currentUser.UserId}";
-            var log = await context.ActivityLogs.FirstOrDefaultAsync(l => l.ReferenceId == reference, cancellationToken);
-            if (log is not null)
-            {
-                context.ActivityLogs.Remove(log);
-                await context.SaveChangesAsync(cancellationToken);
-            }
+            await _draftStore.ClearDraftAsync(_currentUser.UserId, cancellationToken);
             return Result.Success();
+        }
+
+        /// <summary>
+        /// G14 tuzağı: UI'dan gelen "Unspecified" tarihler yerel saat kabul edilir ve UTC'ye çevrilir.
+        /// Aksi halde takip/erteleme tarihleri 3 saat kayar.
+        /// </summary>
+        private static DateTime NormalizeToUtc(DateTime value) => WorkingHoursHelper.NormalizeToUtc(value);
+
+        /// <summary>
+        /// Öncelik kademesine göre mesai saatlerine (Pzt-Cmt 09:00-18:00, Pazar ve sabit resmi tatiller hariç)
+        /// düşen hedef SLA tarihini hesaplar. Örn. Cuma 17:00'de açılan Normal talep (24 mesai saati):
+        /// Cuma 1s + Cumartesi 9s + Pazartesi 9s = 19s, kalan 5s Salı 14:00'e düşer.
+        /// </summary>
+        private static DateTime ComputeDefaultSlaDueUtc(DateTime nowUtc, InteractionPriority priority)
+        {
+            var hours = priority switch
+            {
+                InteractionPriority.Critical => 2,
+                InteractionPriority.High => 4,
+                InteractionPriority.Normal => 24,
+                InteractionPriority.Low => 72,
+                _ => 24
+            };
+            return WorkingHoursHelper.AddWorkingTime(nowUtc, TimeSpan.FromHours(hours));
         }
 
         public async Task<Result<CustomerInteractionDto>> AddThreadEntryAsync(
@@ -439,6 +609,9 @@ namespace KamatekCrm.Infrastructure.Services
             AddThreadEntryDto dto,
             CancellationToken cancellationToken = default)
         {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return Result.Failure<CustomerInteractionDto>(auth.Error);
+
             if (interactionId <= 0)
                 return Result.Failure<CustomerInteractionDto>("Geçersiz görüşme kimliği.");
             if (string.IsNullOrWhiteSpace(dto.Content))
@@ -507,6 +680,9 @@ namespace KamatekCrm.Infrastructure.Services
             Guid itemId,
             CancellationToken cancellationToken = default)
         {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return auth;
+
             if (interactionId <= 0) return Result.Failure("Geçersiz görüşme kimliği.");
 
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
@@ -542,6 +718,9 @@ namespace KamatekCrm.Infrastructure.Services
             string title,
             CancellationToken cancellationToken = default)
         {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return auth;
+
             if (interactionId <= 0) return Result.Failure("Geçersiz görüşme kimliği.");
             if (string.IsNullOrWhiteSpace(title)) return Result.Failure("Madde başlığı boş olamaz.");
 
@@ -577,6 +756,9 @@ namespace KamatekCrm.Infrastructure.Services
             Guid itemId,
             CancellationToken cancellationToken = default)
         {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return auth;
+
             if (interactionId <= 0) return Result.Failure("Geçersiz görüşme kimliği.");
 
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
@@ -608,10 +790,14 @@ namespace KamatekCrm.Infrastructure.Services
             string? reason = null,
             CancellationToken cancellationToken = default)
         {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return auth;
+
             if (interactionId <= 0) return Result.Failure("Geçersiz görüşme kimliği.");
-            var utcTime = DateTime.SpecifyKind(untilUtc, DateTimeKind.Utc);
+            var utcTime = NormalizeToUtc(untilUtc);
             if (utcTime <= DateTime.UtcNow) return Result.Failure("Erteleme tarihi gelecekte bir zaman olmalıdır.");
 
+            var nowUtc = DateTime.UtcNow;
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
             return await context.ExecuteInTransactionAsync(async transaction =>
             {
@@ -620,17 +806,20 @@ namespace KamatekCrm.Infrastructure.Services
                 if (interaction == null)
                     return Result.Failure("Görüşme kaydı bulunamadı.");
 
+                if (interaction.Status == InteractionStatus.Completed || interaction.Status == InteractionStatus.Cancelled)
+                    return Result.Failure("Tamamlanmış veya iptal edilmiş talep ertelenemez. Önce durumu yeniden açın.");
+
                 interaction.SnoozedUntilUtc = utcTime;
                 interaction.FollowUpDate = utcTime;
                 interaction.RequiresFollowUp = true;
-                interaction.ModifiedDate = DateTime.UtcNow;
+                interaction.ModifiedDate = nowUtc;
 
                 var entries = SafeDeserializeList<InteractionThreadEntry>(interaction.EntriesJson);
 
                 entries.Add(new InteractionThreadEntry
                 {
                     Id = Guid.NewGuid(),
-                    CreatedAtUtc = DateTime.UtcNow,
+                    CreatedAtUtc = nowUtc,
                     AuthorName = !string.IsNullOrWhiteSpace(_currentUser.Username) ? _currentUser.Username : "Sistem",
                     AuthorRole = !string.IsNullOrWhiteSpace(_currentUser.Role) ? _currentUser.Role : "Personel",
                     EntryType = ThreadEntryType.Snooze,
@@ -648,12 +837,27 @@ namespace KamatekCrm.Infrastructure.Services
                     NewStatus = interaction.Status,
                     NewAssignedToUsername = interaction.AssignedToUsername,
                     ChangedByUsername = _currentUser.Username,
-                    ChangedAt = DateTime.UtcNow,
+                    ChangedAt = nowUtc,
                     Reason = $"Erteleme: {utcTime:dd.MM.yyyy HH:mm}"
                 });
 
+                context.ActivityLogs.Add(new ActivityLog
+                {
+                    UserId = _currentUser.UserId,
+                    Username = _currentUser.Username ?? "Sistem",
+                    Action = "Snooze",
+                    ActionType = "Update",
+                    EntityName = AuditEntity,
+                    RecordId = interaction.Id.ToString(),
+                    ReferenceId = interaction.InteractionNumber,
+                    Description = $"Talep #{interaction.InteractionNumber} {utcTime:dd.MM.yyyy HH:mm} tarihine ertelendi.",
+                    Timestamp = nowUtc,
+                    UserAgent = "Application"
+                });
+
                 await context.SaveChangesAsync(cancellationToken);
-                _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Updated");
+                _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Snoozed");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
 
                 return Result.Success();
             });
@@ -691,12 +895,15 @@ namespace KamatekCrm.Infrastructure.Services
                 ManagerNotes = entity.ManagerNotes,
                 CompletedDate = entity.CompletedDate,
                 ResolutionNotes = entity.ResolutionNotes,
-                RelatedEntityType = entity.RelatedEntityType,
-                RelatedEntityId = entity.RelatedEntityId,
-                RelatedEntityNumber = entity.RelatedEntityNumber,
+                RelatedEntityType = entity.RelatedEntityType ?? entity.ConvertedEntityType ?? entity.LinkedEntityType,
+                RelatedEntityId = entity.RelatedEntityId ?? entity.ConvertedEntityId ?? entity.LinkedEntityId,
+                RelatedEntityNumber = entity.RelatedEntityNumber ?? entity.ConvertedEntityNumber,
                 Direction = entity.Direction,
                 BallInCourt = entity.BallInCourt,
                 SnoozedUntilUtc = entity.SnoozedUntilUtc,
+                SlaDueAtUtc = entity.SlaDueAtUtc,
+                SlaWarnedAtUtc = entity.SlaWarnedAtUtc,
+                SlaEscalatedAtUtc = entity.SlaEscalatedAtUtc,
                 LinkedEntityType = entity.LinkedEntityType,
                 LinkedEntityId = entity.LinkedEntityId,
                 EntriesJson = entity.EntriesJson,
@@ -707,5 +914,402 @@ namespace KamatekCrm.Infrastructure.Services
                 CreatedDate = entity.CreatedDate
             };
         }
+
+        private static readonly HashSet<string> AllowedAttachmentExtensions = new(StringComparer.OrdinalIgnoreCase)
+        {
+            ".png", ".jpg", ".jpeg", ".webp", ".pdf", ".docx", ".xlsx", ".txt"
+        };
+
+        // @anchor: interaction-attachment-add-sha256
+        public async Task<Result<InteractionAttachmentDto>> AddAttachmentAsync(
+            int interactionId,
+            string sourceFilePath,
+            string actorName,
+            CancellationToken cancellationToken = default)
+        {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return Result.Failure<InteractionAttachmentDto>(auth.Error);
+
+            if (interactionId <= 0)
+                return Result.Failure<InteractionAttachmentDto>("Geçerli bir talep kimliği gereklidir.");
+
+            if (string.IsNullOrWhiteSpace(sourceFilePath) || !File.Exists(sourceFilePath))
+                return Result.Failure<InteractionAttachmentDto>("Eklenecek dosya bulunamadı.");
+
+            var ext = Path.GetExtension(sourceFilePath);
+            if (string.IsNullOrWhiteSpace(ext) || !AllowedAttachmentExtensions.Contains(ext))
+                return Result.Failure<InteractionAttachmentDto>("Desteklenmeyen dosya türü (.png, .jpg, .jpeg, .webp, .pdf, .docx, .xlsx, .txt).");
+
+            var info = new FileInfo(sourceFilePath);
+            if (info.Length <= 0 || info.Length > 15L * 1024L * 1024L)
+                return Result.Failure<InteractionAttachmentDto>("Dosya boyutu 0 bayttan büyük ve en fazla 15 MB olmalıdır.");
+
+            var bytes = await File.ReadAllBytesAsync(sourceFilePath, cancellationToken);
+            var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            var exists = await context.CustomerInteractions.AsNoTracking()
+                .AnyAsync(i => i.Id == interactionId && i.IsActive, cancellationToken);
+            if (!exists)
+                return Result.Failure<InteractionAttachmentDto>("Talep kaydı bulunamadı.");
+
+            var duplicate = await context.CustomerInteractionAttachments.AsNoTracking()
+                .FirstOrDefaultAsync(a => a.InteractionId == interactionId && !a.IsDeleted && a.Sha256 == sha256, cancellationToken);
+            if (duplicate is not null)
+            {
+                return Result.Success(new InteractionAttachmentDto(
+                    duplicate.Id, duplicate.InteractionId, duplicate.FileName, duplicate.RelativePath,
+                    duplicate.MimeType, duplicate.SizeBytes, duplicate.Sha256, duplicate.UploadedBy, duplicate.UploadedAtUtc));
+            }
+
+            var mediaRoot = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+                "KamatekCRM");
+            var targetDir = Path.Combine(mediaRoot, "Media", "Interactions", interactionId.ToString());
+            Directory.CreateDirectory(targetDir);
+
+            var originalName = Path.GetFileName(sourceFilePath);
+            var safeName = string.Concat(originalName.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+            var storedFileName = $"{Guid.NewGuid():N}_{safeName}";
+            var fullPath = Path.Combine(targetDir, storedFileName);
+            await File.WriteAllBytesAsync(fullPath, bytes, cancellationToken);
+
+            var nowUtc = DateTime.UtcNow;
+            var safeActor = string.IsNullOrWhiteSpace(actorName) ? _currentUser.Username : actorName.Trim();
+            var relPath = $"Media/Interactions/{interactionId}/{storedFileName}";
+
+            var entity = new CustomerInteractionAttachment
+            {
+                InteractionId = interactionId,
+                FileName = originalName,
+                RelativePath = relPath,
+                MimeType = ResolveMimeType(ext),
+                SizeBytes = bytes.LongLength,
+                Sha256 = sha256,
+                UploadedBy = safeActor,
+                UploadedAtUtc = nowUtc,
+                IsDeleted = false
+            };
+
+            context.CustomerInteractionAttachments.Add(entity);
+            context.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = _currentUser.UserId,
+                Username = safeActor,
+                Action = "AddAttachment",
+                ActionType = "Create",
+                EntityName = AuditEntity,
+                RecordId = interactionId.ToString(),
+                ReferenceId = originalName,
+                Description = $"Talep #{interactionId} kaydına dosya eklendi: {originalName} ({bytes.LongLength} B).",
+                Timestamp = nowUtc
+            });
+
+            await context.SaveChangesAsync(cancellationToken);
+            _workstationNotifier?.NotifyChanged("Interactions", interactionId);
+
+            return Result.Success(new InteractionAttachmentDto(
+                entity.Id, entity.InteractionId, entity.FileName, entity.RelativePath,
+                entity.MimeType, entity.SizeBytes, entity.Sha256, entity.UploadedBy, entity.UploadedAtUtc));
+        }
+
+        public async Task<Result> SoftDeleteAttachmentAsync(
+            long attachmentId,
+            string actorName,
+            CancellationToken cancellationToken = default)
+        {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return auth;
+
+            if (attachmentId <= 0)
+                return Result.Failure("Geçerli ek kimliği gereklidir.");
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var att = await context.CustomerInteractionAttachments
+                .FirstOrDefaultAsync(a => a.Id == attachmentId && !a.IsDeleted, cancellationToken);
+            if (att is null)
+                return Result.Failure("Dosya eki bulunamadı.");
+
+            var nowUtc = DateTime.UtcNow;
+            var safeActor = string.IsNullOrWhiteSpace(actorName) ? _currentUser.Username : actorName.Trim();
+
+            att.IsDeleted = true;
+            context.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = _currentUser.UserId,
+                Username = safeActor,
+                Action = "RemoveAttachment",
+                ActionType = "Update",
+                EntityName = AuditEntity,
+                RecordId = att.InteractionId.ToString(),
+                ReferenceId = att.FileName,
+                Description = $"Talep #{att.InteractionId} dosya eki pasife alındı: {att.FileName}.",
+                Timestamp = nowUtc
+            });
+
+            await context.SaveChangesAsync(cancellationToken);
+            _workstationNotifier?.NotifyChanged("Interactions", att.InteractionId);
+            return Result.Success();
+        }
+
+        public async Task<Result<CustomerInteractionDto>> AddQuickInteractionLogAsync(
+            int interactionId,
+            string channel,
+            string outcome,
+            string text,
+            string actorName,
+            CancellationToken cancellationToken = default)
+        {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return Result.Failure<CustomerInteractionDto>(auth.Error);
+
+            var cleanText = string.IsNullOrWhiteSpace(text) ? $"{channel} — {outcome}" : text.Trim();
+            var entryType = channel?.Trim().ToLowerInvariant() switch
+            {
+                "phone" or "telefon" => ThreadEntryType.CallAttempt,
+                "whatsapp" or "email" or "e-posta" => ThreadEntryType.CustomerReply,
+                _ => ThreadEntryType.Note
+            };
+
+            return await AddThreadEntryAsync(interactionId, new AddThreadEntryDto
+            {
+                EntryType = entryType,
+                CallOutcome = string.IsNullOrWhiteSpace(outcome) ? null : $"{channel}: {outcome}",
+                Content = cleanText
+            }, cancellationToken);
+        }
+
+        // @anchor: interaction-convert-lead-to-customer
+        public async Task<Result<LeadConversionResultDto>> ConvertLeadToCustomerAsync(
+            int interactionId,
+            string actorName,
+            CancellationToken cancellationToken = default)
+        {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewCustomerContactData);
+            if (auth.IsFailure) return Result.Failure<LeadConversionResultDto>(auth.Error);
+
+            if (interactionId <= 0)
+                return Result.Failure<LeadConversionResultDto>("Geçerli talep kimliği gereklidir.");
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var interaction = await context.CustomerInteractions
+                .FirstOrDefaultAsync(i => i.Id == interactionId && i.IsActive, cancellationToken);
+            if (interaction is null)
+                return Result.Failure<LeadConversionResultDto>("Talep kaydı bulunamadı.");
+
+            if (interaction.CustomerId.HasValue && interaction.CustomerId.Value > 0)
+            {
+                var existing = await context.Customers.AsNoTracking()
+                    .FirstOrDefaultAsync(c => c.Id == interaction.CustomerId.Value, cancellationToken);
+                if (existing is not null)
+                    return Result.Success(new LeadConversionResultDto(existing.Id, existing.CustomerCode, existing.FullName, WasExistingCustomer: true));
+            }
+
+            var digits = new string((interaction.CallerPhone ?? string.Empty).Where(char.IsDigit).ToArray());
+            var normalized = PhoneNormalizationHelper.NormalizePhoneNumber(interaction.CallerPhone);
+            Customer? matched = null;
+            if (digits.Length >= 10)
+            {
+                // @anchor: lead-conversion-exact-phone-match
+                matched = await context.Customers
+                    .FirstOrDefaultAsync(c => !c.IsDeleted && c.PhoneDigits == digits, cancellationToken);
+
+                if (matched is null)
+                {
+                    var lastTen = digits[^10..];
+                    var candidates = await context.Customers
+                        .Where(c => !c.IsDeleted && c.PhoneDigits.EndsWith(lastTen))
+                        .Take(2)
+                        .ToListAsync(cancellationToken);
+                    // Birden fazla aday varsa yanlış birleştirme yerine yeni kart açılır.
+                    matched = candidates.Count == 1 ? candidates[0] : null;
+                }
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var safeActor = string.IsNullOrWhiteSpace(actorName) ? _currentUser.Username : actorName.Trim();
+            bool wasExisting = matched is not null;
+
+            if (matched is null)
+            {
+                var fullName = string.IsNullOrWhiteSpace(interaction.CallerName) ? "Yeni Müşteri" : interaction.CallerName.Trim();
+                var codePrefix = $"MUS-{nowUtc:yyyyMMdd}-";
+                var sequence = await context.Customers.CountAsync(c => c.CustomerCode.StartsWith(codePrefix), cancellationToken);
+                string code;
+                do
+                {
+                    sequence++;
+                    code = $"{codePrefix}{sequence:0000}";
+                }
+                while (await context.Customers.AnyAsync(c => c.CustomerCode == code, cancellationToken));
+                matched = new Customer
+                {
+                    Type = CustomerType.Individual,
+                    CustomerCode = code,
+                    FullName = fullName,
+                    PhoneNumber = interaction.CallerPhone?.Trim() ?? string.Empty,
+                    PhoneDigits = digits,
+                    SearchText = $"{fullName} {digits} {code}".ToLowerInvariant(),
+                    Notes = $"Talep #{interaction.InteractionNumber} üzerinden oluşturuldu.",
+                    CreatedDate = nowUtc,
+                    CreatedBy = safeActor,
+                    IsDeleted = false
+                };
+                context.Customers.Add(matched);
+                await context.SaveChangesAsync(cancellationToken);
+            }
+
+            interaction.CustomerId = matched.Id;
+            interaction.CustomerName = matched.FullName;
+            interaction.ModifiedDate = nowUtc;
+
+            var entries = SafeDeserializeList<InteractionThreadEntry>(interaction.EntriesJson);
+            entries.Add(new InteractionThreadEntry
+            {
+                Id = Guid.NewGuid(),
+                CreatedAtUtc = nowUtc,
+                AuthorName = safeActor,
+                AuthorRole = _currentUser.Role,
+                EntryType = ThreadEntryType.SystemConversion,
+                Content = wasExisting
+                    ? $"Mevcut müşteri kaydıyla eşleştirildi: {matched.FullName} ({matched.CustomerCode})."
+                    : $"Aday (Lead) yeni müşteri kartına dönüştürüldü: {matched.FullName} ({matched.CustomerCode})."
+            });
+            interaction.EntriesJson = JsonSerializer.Serialize(entries, SafeJsonOptions);
+
+            context.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = _currentUser.UserId,
+                Username = safeActor,
+                Action = "ConvertLeadToCustomer",
+                ActionType = "Create",
+                EntityName = AuditEntity,
+                RecordId = interaction.Id.ToString(),
+                ReferenceId = matched.CustomerCode,
+                Description = $"Talep #{interaction.InteractionNumber} müşteri kartına bağlandı: {matched.FullName} (ID: {matched.Id}).",
+                Timestamp = nowUtc
+            });
+
+            await context.SaveChangesAsync(cancellationToken);
+            _workstationNotifier?.NotifyChanged("Customers", matched.Id);
+            _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
+            _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "LeadConverted");
+
+            return Result.Success(new LeadConversionResultDto(matched.Id, matched.CustomerCode, matched.FullName, wasExisting));
+        }
+
+        // @anchor: interaction-register-conversion-link
+        public async Task<Result> RegisterConversionLinkAsync(
+            int interactionId,
+            string entityType,
+            int entityId,
+            string? entityNumber,
+            string actorName,
+            CancellationToken cancellationToken = default)
+        {
+            var requiredPerm = string.Equals(entityType, "Repair", StringComparison.OrdinalIgnoreCase) ||
+                               string.Equals(entityType, "ServiceJob", StringComparison.OrdinalIgnoreCase)
+                ? ApplicationPermission.ManageServiceJobs
+                : ApplicationPermission.ManageQuotes;
+
+            var auth = _authorization.Authorize(requiredPerm);
+            if (auth.IsFailure) return auth;
+
+            if (interactionId <= 0 || entityId <= 0 || string.IsNullOrWhiteSpace(entityType))
+                return Result.Failure("Geçerli talep ve hedef kayıt bilgisi gereklidir.");
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var interaction = await context.CustomerInteractions
+                .FirstOrDefaultAsync(i => i.Id == interactionId && i.IsActive, cancellationToken);
+            if (interaction is null)
+                return Result.Failure("Talep kaydı bulunamadı.");
+
+            if (interaction.ConvertedEntityId.HasValue)
+            {
+                // @anchor: interaction-conversion-idempotent-lock
+                // Aynı hedefe tekrar bağlama idempotent başarı sayılır; farklı hedef/kayda ikinci dönüşüm engellenir.
+                if (string.Equals(interaction.ConvertedEntityType, entityType, StringComparison.OrdinalIgnoreCase) &&
+                    interaction.ConvertedEntityId.Value == entityId)
+                    return Result.Success();
+
+                var existingType = interaction.ConvertedEntityType ?? interaction.RelatedEntityType ?? "Kayıt";
+                var no = interaction.ConvertedEntityNumber ?? interaction.RelatedEntityNumber ?? $"#{interaction.ConvertedEntityId}";
+                return Result.Failure($"Bu talep zaten '{existingType}' kaydına dönüştürülmüş ({no}). Mükerrer kayıt engellendi.");
+            }
+
+            var nowUtc = DateTime.UtcNow;
+            var safeActor = string.IsNullOrWhiteSpace(actorName) ? _currentUser.Username : actorName.Trim();
+            var labelNo = string.IsNullOrWhiteSpace(entityNumber) ? $"#{entityId}" : entityNumber.Trim();
+
+            interaction.ConvertedEntityType = entityType.Trim();
+            interaction.ConvertedEntityId = entityId;
+            interaction.ConvertedEntityNumber = labelNo;
+            interaction.RelatedEntityType = entityType.Trim();
+            interaction.RelatedEntityId = entityId;
+            interaction.RelatedEntityNumber = labelNo;
+            interaction.LinkedEntityType = entityType.Trim();
+            interaction.LinkedEntityId = entityId;
+            interaction.Status = interaction.Status == InteractionStatus.Completed
+                ? InteractionStatus.Completed
+                : InteractionStatus.InProgress;
+            interaction.RequiresFollowUp = false;
+            interaction.SnoozedUntilUtc = null;
+            interaction.ModifiedDate = nowUtc;
+
+            var entries = SafeDeserializeList<InteractionThreadEntry>(interaction.EntriesJson);
+            entries.Add(new InteractionThreadEntry
+            {
+                Id = Guid.NewGuid(),
+                CreatedAtUtc = nowUtc,
+                AuthorName = safeActor,
+                AuthorRole = _currentUser.Role,
+                EntryType = ThreadEntryType.SystemConversion,
+                Content = $"ERP kaydına dönüştürüldü ({entityType}: {labelNo})."
+            });
+            interaction.EntriesJson = JsonSerializer.Serialize(entries, SafeJsonOptions);
+
+            context.ActivityLogs.Add(new ActivityLog
+            {
+                UserId = _currentUser.UserId,
+                Username = safeActor,
+                Action = "RegisterConversion",
+                ActionType = "Update",
+                EntityName = AuditEntity,
+                RecordId = interaction.Id.ToString(),
+                ReferenceId = labelNo,
+                Description = $"Talep #{interaction.InteractionNumber} -> {entityType} ({labelNo}) bağlantısı kaydedildi.",
+                Timestamp = nowUtc
+            });
+
+            context.CustomerInteractionHistories.Add(new CustomerInteractionHistory
+            {
+                CustomerInteractionId = interaction.Id,
+                PreviousStatus = interaction.Status,
+                NewStatus = interaction.Status,
+                PreviousAssignedToUsername = interaction.AssignedToUsername,
+                NewAssignedToUsername = interaction.AssignedToUsername,
+                ChangedByUsername = _currentUser.Username,
+                ChangedAt = nowUtc,
+                Reason = $"ERP dönüşümü: {entityType} {labelNo}"
+            });
+
+            await context.SaveChangesAsync(cancellationToken);
+            _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Converted");
+            _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
+            return Result.Success();
+        }
+
+        private static string ResolveMimeType(string ext) => ext.ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".webp" => "image/webp",
+            ".pdf" => "application/pdf",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".txt" => "text/plain",
+            _ => "application/octet-stream"
+        };
     }
 }

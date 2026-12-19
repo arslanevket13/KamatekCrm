@@ -32,6 +32,7 @@ nul
 .tmp-*/
 # Database Data
 PostgresData/
+PostgresRuntime/
 KamatekCRM/PostgresRuntime/
 
 # Added by code-review-graph
@@ -55,6 +56,17 @@ appsettings.Production.json
 .gemini/
 TencentDB-Agent-Memory/
 .freebuff/
+
+# CodeMap symbol index (auto-generated, never commit)
+.codemap/
+
+# Python bytecode cache
+__pycache__/
+*.py[cod]
+
+# Large installer prerequisites (exceeds GitHub 100 MB limit)
+installer/prereqs/*.exe
+installer/output/
 
 # Graphify cache & temporary state
 graphify-out/cache/

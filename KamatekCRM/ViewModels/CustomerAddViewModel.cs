@@ -5,13 +5,13 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Input;
 using CommunityToolkit.Mvvm.Input;
-using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.ApplicationCore.DTOs.Customers;
+using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.Services;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Validation;
 using KamatekCrm.Shared.Helpers;
-using Microsoft.EntityFrameworkCore;
 
 namespace KamatekCrm.ViewModels
 {
@@ -389,11 +389,11 @@ namespace KamatekCrm.ViewModels
 
         public event Action<bool>? RequestClose;
 
-        private readonly Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> _dbContextFactory;
+        private readonly ICustomerAppService _customerAppService;
 
-        public CustomerAddViewModel(Microsoft.EntityFrameworkCore.IDbContextFactory<AppDbContext> dbContextFactory)
+        public CustomerAddViewModel(ICustomerAppService customerAppService)
         {
-            _dbContextFactory = dbContextFactory;
+            _customerAppService = customerAppService ?? throw new ArgumentNullException(nameof(customerAppService));
             Cities = new ObservableCollection<City>();
             Districts = new ObservableCollection<District>();
             Neighborhoods = new ObservableCollection<Neighborhood>();
@@ -427,8 +427,6 @@ namespace KamatekCrm.ViewModels
 
             try
             {
-                using var context = await _dbContextFactory.CreateDbContextAsync();
-
                 // Kanonik Telefon Normalizasyonu + Ortak Doğrulama
                 string normPhone = CustomerValidationHelper.NormalizePhoneNumber(PhoneNumber);
                 string? validationError = CustomerValidationHelper.ValidateCustomerInput(
@@ -452,34 +450,37 @@ namespace KamatekCrm.ViewModels
                 string? normTax = NewCustomerType == CustomerType.Corporate && !string.IsNullOrWhiteSpace(NewTaxNumber)
                     ? NewTaxNumber.Trim()
                     : null;
+                string? normEmail = string.IsNullOrWhiteSpace(Email) ? null : Email.Trim();
 
-                // Split-Brain ve Formatlı Telefon Mükerrer Müşteri Engeli (Duplicate Shield)
-                string phoneLast10 = normPhone.Length >= 10 ? normPhone.Substring(normPhone.Length - 10) : normPhone;
-                var duplicate = await context.Customers.AsNoTracking()
-                    .FirstOrDefaultAsync(c => !c.IsDeleted && (
-                        (!string.IsNullOrEmpty(normPhone) && (
-                            c.PhoneNumber == normPhone ||
-                            (phoneLast10.Length >= 10 && c.PhoneNumber != null &&
-                             c.PhoneNumber.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "").Replace("+", "").EndsWith(phoneLast10)))) ||
-                        (!string.IsNullOrEmpty(normTc) && c.TcKimlikNo == normTc) ||
-                        (!string.IsNullOrEmpty(normTax) && c.TaxNumber == normTax)
-                    ));
-
-                if (duplicate != null)
+                // Tek Mükerrer Kalkanı (ICustomerAppService.FindDuplicateAsync)
+                var dupResult = await _customerAppService.FindDuplicateAsync(null, normPhone, normTc, normTax, normEmail);
+                if (dupResult.IsFailure)
                 {
-                    ExistingCustomer = duplicate;
-                    ErrorMessage = $"Bu müşteri zaten sistemde kayıtlıdır: {duplicate.FullName} ({duplicate.CustomerCode}). Mükerrer kart açılamaz.";
+                    ErrorMessage = dupResult.Error;
                     return;
                 }
-                string customerCode = GenerateCustomerCode(context);
 
-                var customer = new Customer
+                if (dupResult.Value != null)
                 {
-                    CustomerCode = customerCode,
+                    var dup = dupResult.Value;
+                    ExistingCustomer = new Customer
+                    {
+                        Id = dup.Id,
+                        CustomerCode = dup.CustomerCode,
+                        FullName = dup.FullName,
+                        PhoneNumber = dup.PhoneNumber
+                    };
+                    ErrorMessage = $"Bu müşteri zaten sistemde kayıtlıdır ({dup.MatchReason}): {dup.FullName} ({dup.CustomerCode}). Mükerrer kart açılamaz.";
+                    return;
+                }
+
+                var dto = new CustomerCreateUpdateDto
+                {
+                    CustomerCode = string.Empty,
                     Type = NewCustomerType,
                     FullName = FullName.Trim(),
                     PhoneNumber = normPhone,
-                    Email = string.IsNullOrWhiteSpace(Email) ? null : Email.Trim(),
+                    Email = normEmail,
                     City = City,
                     District = District,
                     Neighborhood = Neighborhood,
@@ -487,17 +488,21 @@ namespace KamatekCrm.ViewModels
                     BuildingNo = BuildingNo,
                     ApartmentNo = ApartmentNo,
                     BirthDate = BirthDate,
-                    CreatedDate = DateTime.UtcNow,
-
                     TcKimlikNo = NewCustomerType == CustomerType.Individual ? normTc : null,
                     CompanyName = NewCustomerType == CustomerType.Corporate ? NewCompanyName : null,
                     TaxNumber = NewCustomerType == CustomerType.Corporate ? normTax : null,
-                    TaxOffice = NewCustomerType == CustomerType.Corporate ? NewTaxOffice : null
+                    TaxOffice = NewCustomerType == CustomerType.Corporate ? NewTaxOffice : null,
+                    PerformedBy = App.CurrentUser?.Username ?? "Sistem"
                 };
 
-                context.Customers.Add(customer);
-                await context.SaveChangesAsync();
+                var createResult = await _customerAppService.CreateAsync(dto);
+                if (createResult.IsFailure)
+                {
+                    ErrorMessage = createResult.Error;
+                    return;
+                }
 
+                EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Customer", createResult.Value));
                 RequestClose?.Invoke(true);
             }
             catch (Exception ex)
@@ -540,15 +545,6 @@ namespace KamatekCrm.ViewModels
             Cities.Clear();
             var cities = AddressService.GetCities();
             foreach (var city in cities) Cities.Add(city);
-        }
-
-        private string GenerateCustomerCode(AppDbContext context)
-        {
-            int year = DateTime.UtcNow.Year;
-            int customerCount = context.Customers
-                .Count(c => c.CustomerCode.StartsWith($"MŞ-{year}-"));
-            int nextNumber = customerCount + 1;
-            return $"MŞ-{year}-{nextNumber:D4}";
         }
 
         [RelayCommand]

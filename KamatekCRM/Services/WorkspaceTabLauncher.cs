@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using KamatekCrm.Helpers;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Shared.Services;
 using KamatekCrm.ViewModels;
@@ -17,13 +18,22 @@ namespace KamatekCrm.Services
         WorkspaceTabItem OpenEditServiceJobTab(ServiceJobViewModel preparedVm, int jobId, Action? onSaved = null);
         WorkspaceTabItem OpenAddProductTab(Product? productToEdit = null, Action? onSaved = null);
         WorkspaceTabItem OpenAddCustomerTab(Action? onSaved = null);
+        WorkspaceTabItem OpenFaultTicketTab(Action<int>? onSaved = null);
+        WorkspaceTabItem OpenFaultTicketPrefilledTab(int? customerId, string? customerName, string? phone, string? subject, string? description, Action<int>? onSaved = null)
+            => OpenFaultTicketTab(onSaved);
         WorkspaceTabItem OpenQuickInteractionTab(Action? onSaved = null);
         WorkspaceTabItem OpenWorkOrderWorkspaceTab(int jobId, string jobLabel, Func<WorkOrderWorkspaceViewModel> vmFactory, Action? onClosed = null);
         WorkspaceTabItem OpenProjectQuoteTab(int? projectId = null, Action? onClosed = null);
         Task<WorkspaceTabItem> OpenQuotationTabAsync(int? customerId = null);
+        Task<WorkspaceTabItem> OpenMaterialQuoteTabAsync(int quoteId);
         WorkspaceTabItem OpenWorkOrderQuotationTab(int jobId, WorkOrderQuotationViewModel vm, Action? onSaved = null);
         WorkspaceTabItem OpenSchedulePlanningTab(SchedulePlanningViewModel vm, int jobId, Func<SchedulePlanningViewModel, Task>? onConfirmedAsync = null);
         WorkspaceTabItem OpenStaffHandoverTab();
+        WorkspaceTabItem OpenCustomerDetailTab(int customerId, string? customerName = null, string? initialSection = null);
+        WorkspaceTabItem OpenPurchasingTab();
+        WorkspaceTabItem OpenSuppliersTab(int? supplierId = null, int initialTabIndex = 0);
+        WorkspaceTabItem OpenFinanceTab(int? initialTabIndex = null);
+        WorkspaceTabItem OpenInteractionById(int interactionId) => OpenQuickInteractionTab();
     }
 
     public sealed class WorkspaceTabLauncher : IWorkspaceTabLauncher
@@ -181,6 +191,95 @@ namespace KamatekCrm.Services
                     return await _dialogService.ShowConfirmationAsync(
                         "Müşteri formundaki kaydedilmemiş değişiklikler kaybolacak. Kapatmak istiyor musunuz?",
                         "Kaydedilmemiş Değişiklikler");
+                };
+            }
+
+            return tab;
+        }
+
+        public WorkspaceTabItem OpenFaultTicketTab(Action<int>? onSaved = null)
+        {
+            FaultTicketViewModel? createdVm = null;
+            bool isSaved = false;
+
+            var tab = _tabService.OpenOrFocus(
+                "fault-ticket-intake",
+                "Yeni Cihaz Kabul",
+                "\uE90F",
+                () =>
+                {
+                    createdVm = _serviceProvider.GetRequiredService<FaultTicketViewModel>();
+                    return createdVm;
+                },
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: true);
+
+            if (createdVm is not null)
+            {
+                createdVm.RequestClose += success =>
+                {
+                    if (success)
+                    {
+                        isSaved = true;
+                        if (createdVm.CreatedJobId.HasValue)
+                            onSaved?.Invoke(createdVm.CreatedJobId.Value);
+                    }
+                    tab.RequestCloseTab?.Invoke();
+                };
+
+                tab.ConfirmCloseAsync = async () =>
+                {
+                    if (isSaved || !createdVm.IsDirty) return true;
+                    return await createdVm.ConfirmCloseAsync();
+                };
+            }
+
+            return tab;
+        }
+
+        public WorkspaceTabItem OpenFaultTicketPrefilledTab(
+            int? customerId,
+            string? customerName,
+            string? phone,
+            string? subject,
+            string? description,
+            Action<int>? onSaved = null)
+        {
+            FaultTicketViewModel? createdVm = null;
+            bool isSaved = false;
+
+            var tab = _tabService.OpenOrFocus(
+                $"fault-ticket-prefill-{Guid.NewGuid():N}",
+                "Yeni Arıza / Tamir",
+                "\uE90F",
+                () =>
+                {
+                    createdVm = _serviceProvider.GetRequiredService<FaultTicketViewModel>();
+                    createdVm.SetInitialData(customerId, customerName ?? string.Empty, phone ?? string.Empty, subject ?? string.Empty, description ?? string.Empty);
+                    return createdVm;
+                },
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: true);
+
+            if (createdVm is not null)
+            {
+                createdVm.RequestClose += success =>
+                {
+                    if (success)
+                    {
+                        isSaved = true;
+                        if (createdVm.CreatedJobId.HasValue)
+                            onSaved?.Invoke(createdVm.CreatedJobId.Value);
+                    }
+                    tab.RequestCloseTab?.Invoke();
+                };
+
+                tab.ConfirmCloseAsync = async () =>
+                {
+                    if (isSaved || !createdVm.IsDirty) return true;
+                    return await createdVm.ConfirmCloseAsync();
                 };
             }
 
@@ -346,6 +445,38 @@ namespace KamatekCrm.Services
             return tab;
         }
 
+        public async Task<WorkspaceTabItem> OpenMaterialQuoteTabAsync(int quoteId)
+        {
+            var existingTab = _tabService.Tabs.FirstOrDefault(t => t.ViewModel is QuotationViewModel);
+            if (existingTab is not null && existingTab.ViewModel is QuotationViewModel existingVm)
+            {
+                _tabService.Activate(existingTab);
+                if (quoteId > 0)
+                    await existingVm.LoadQuoteByIdAsync(quoteId);
+                return existingTab;
+            }
+
+            QuotationViewModel? createdVm = null;
+            var tab = _tabService.OpenOrFocus(
+                "material-quotation-workspace",
+                "Fiyat Teklifi",
+                "\uE8A5",
+                () =>
+                {
+                    createdVm = _serviceProvider.GetRequiredService<QuotationViewModel>();
+                    return createdVm;
+                },
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: false);
+
+            var targetVm = createdVm ?? tab.ViewModel as QuotationViewModel;
+            if (targetVm is not null && quoteId > 0)
+                await targetVm.LoadQuoteByIdAsync(quoteId);
+
+            return tab;
+        }
+
         public WorkspaceTabItem OpenWorkOrderQuotationTab(int jobId, WorkOrderQuotationViewModel vm, Action? onSaved = null)
         {
             var tabKey = $"quote-{jobId}";
@@ -443,6 +574,110 @@ namespace KamatekCrm.Services
                     }
                     tab.RequestCloseTab?.Invoke();
                 };
+            }
+
+            return tab;
+        }
+
+        public WorkspaceTabItem OpenCustomerDetailTab(int customerId, string? customerName = null, string? initialSection = null)
+        {
+            var title = string.IsNullOrWhiteSpace(customerName)
+                ? $"Müşteri #{customerId}"
+                : customerName.Trim();
+
+            var targetTabIndex = string.Equals(initialSection, "Notes", StringComparison.OrdinalIgnoreCase)
+                ? 6
+                : string.Equals(initialSection, "Documents", StringComparison.OrdinalIgnoreCase)
+                    ? 5
+                    : 0;
+
+            var tab = _tabService.OpenOrFocus(
+                $"customer-{customerId}",
+                title,
+                "\uE77B",
+                () =>
+                {
+                    var vm = _serviceProvider.GetRequiredService<CustomerDetailViewModel>();
+                    vm.InitializeAsync(customerId, initialTabIndex: targetTabIndex).SafeFireAndForget("WorkspaceTabLauncher.OpenCustomerDetailTab");
+                    return vm;
+                },
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: false);
+
+            if (targetTabIndex > 0 && tab.ViewModel is CustomerDetailViewModel existingVm)
+            {
+                existingVm.SelectedTabIndex = targetTabIndex;
+            }
+
+            return tab;
+        }
+
+        public WorkspaceTabItem OpenPurchasingTab()
+        {
+            return _tabService.OpenOrFocus(
+                "Module:PurchasingViewModel",
+                "Satın Alma",
+                "\uE7BF",
+                () => _serviceProvider.GetRequiredService<PurchasingViewModel>(),
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: false);
+        }
+
+        public WorkspaceTabItem OpenSuppliersTab(int? supplierId = null, int initialTabIndex = 0)
+        {
+            var tab = _tabService.OpenOrFocus(
+                "Module:SuppliersViewModel",
+                "Tedarikçiler",
+                "\uE716",
+                () => _serviceProvider.GetRequiredService<SuppliersViewModel>(),
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: false);
+
+            if (supplierId.HasValue && supplierId.Value > 0 && tab.ViewModel is SuppliersViewModel suppliersVm)
+            {
+                suppliersVm.FocusSupplier(supplierId.Value, initialTabIndex);
+            }
+
+            return tab;
+        }
+
+        public WorkspaceTabItem OpenFinanceTab(int? initialTabIndex = null)
+        {
+            var tab = _tabService.OpenOrFocus(
+                "Module:FinanceViewModel",
+                "Finans & Kasa",
+                "\uEAFD",
+                () => _serviceProvider.GetRequiredService<FinanceViewModel>(),
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: false);
+
+            if (initialTabIndex.HasValue && tab.ViewModel is FinanceViewModel financeVm)
+            {
+                financeVm.SelectedTabIndex = Math.Clamp(initialTabIndex.Value, 0, 3);
+            }
+
+            return tab;
+        }
+
+        public WorkspaceTabItem OpenInteractionById(int interactionId)
+        {
+            var tab = _tabService.OpenOrFocus(
+                "Module:CustomerInteractionsViewModel",
+                "İletişim & Talepler",
+                "\uE8BD",
+                () => _serviceProvider.GetRequiredService<CustomerInteractionsViewModel>(),
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: false);
+
+            if (interactionId > 0 && tab.ViewModel is CustomerInteractionsViewModel interactionsVm)
+            {
+                interactionsVm.FocusInteractionAsync(interactionId)
+                    .SafeFireAndForget("WorkspaceTabLauncher.OpenInteractionById");
             }
 
             return tab;

@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using KamatekCrm.Shared.Models;
@@ -277,78 +278,194 @@ namespace KamatekCrm.API.Controllers
         }
 
         /// <summary>
-        /// Durum hızlı güncelleme
+        /// Durum hızlı güncelleme (Atomik Serializable + IsStockDeducted + Depo/Hareket/Rezervasyon uyumlu)
         /// </summary>
         [HttpPatch("{id}/status")]
         public async Task<IActionResult> UpdateStatus(int id, [FromBody] UpdateJobStatusRequest request)
         {
-            var job = await _context.ServiceJobs.FindAsync(id);
-            if (job == null) return NotFound();
-
-            var oldStatus = job.Status;
-            job.Status = request.Status;
-            job.ModifiedDate = DateTime.UtcNow;
-
-            if (request.Status == JobStatus.Completed && oldStatus != JobStatus.Completed)
+            return await _context.ExecuteInTransactionAsync<IActionResult>(async transaction =>
             {
-                job.CompletedDate = DateTime.UtcNow;
+                var job = await _context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == id);
+                if (job == null) return NotFound();
 
-                var jobItems = await _context.ServiceJobItems.Where(i => i.ServiceJobId == id).ToListAsync();
-                foreach (var item in jobItems)
+                var nowUtc = DateTime.UtcNow;
+                var oldStatus = job.Status;
+                var actor = GetCurrentUserId().ToString();
+                var refId = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+                job.Status = request.Status;
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+
+                // Tamamlanınca atomik stok düşümü (yalnız IsStockDeducted == false ise -> çift düşüm imkânsız)
+                if (request.Status == JobStatus.Completed && !job.IsStockDeducted)
                 {
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product != null)
+                    job.CompletedDate = nowUtc;
+                    var defaultWarehouseId = await _context.Warehouses.AsNoTracking()
+                        .Where(w => w.IsActive)
+                        .OrderBy(w => w.Id)
+                        .Select(w => (int?)w.Id)
+                        .FirstOrDefaultAsync() ?? 1;
+
+                    var activeReservations = await _context.StockReservations
+                        .Where(r => r.ReferenceType == "ServiceJob" && r.ReferenceId == refId && r.IsActive)
+                        .ToListAsync();
+                    foreach (var r in activeReservations) r.IsActive = false;
+
+                    var jobItems = await _context.ServiceJobItems
+                        .Where(i => i.ServiceJobId == id && i.ProductId.HasValue && i.QuantityUsed > 0)
+                        .ToListAsync();
+
+                    foreach (var item in jobItems)
                     {
-                        product.TotalStockQuantity -= item.QuantityUsed;
-                        product.ModifiedDate = DateTime.UtcNow;
+                        var productId = item.ProductId!.Value;
+                        var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == productId);
+                        if (product is null) continue;
+
+                        var inv = await _context.Inventories
+                            .FirstOrDefaultAsync(i => i.ProductId == productId && i.WarehouseId == defaultWarehouseId);
+                        if (inv is not null)
+                        {
+                            inv.Quantity = Math.Max(0, inv.Quantity - item.QuantityUsed);
+                        }
+
+                        product.TotalStockQuantity = Math.Max(0, product.TotalStockQuantity - item.QuantityUsed);
+                        product.ModifiedDate = nowUtc;
+
+                        _context.StockTransactions.Add(new StockTransaction
+                        {
+                            ProductId = productId,
+                            SourceWarehouseId = defaultWarehouseId,
+                            Quantity = item.QuantityUsed,
+                            UnitCost = item.UnitCost,
+                            TransactionType = StockTransactionType.ServiceUsage,
+                            Description = $"İş Emri #{id} API malzeme çıkışı",
+                            ReferenceId = $"SERVICE-JOB-{id}",
+                            Date = nowUtc
+                        });
                     }
+
+                    job.IsStockDeducted = true;
                 }
-            }
-            // Stok İade İşlemi (Durum Completed'dan çıkarıldığında)
-            else if (oldStatus == JobStatus.Completed && request.Status != JobStatus.Completed)
-            {
-                var jobItems = await _context.ServiceJobItems.Where(i => i.ServiceJobId == id).ToListAsync();
-                foreach (var item in jobItems)
+                else if (request.Status == JobStatus.Cancelled && !job.IsStockDeducted)
                 {
-                    var product = await _context.Products.FindAsync(item.ProductId);
-                    if (product != null)
-                    {
-                        product.TotalStockQuantity += item.QuantityUsed; // Stok iadesi eklendi
-                        product.ModifiedDate = DateTime.UtcNow;
-                    }
+                    var activeReservations = await _context.StockReservations
+                        .Where(r => r.ReferenceType == "ServiceJob" && r.ReferenceId == refId && r.IsActive)
+                        .ToListAsync();
+                    foreach (var r in activeReservations) r.IsActive = false;
                 }
-            }
+                else if (oldStatus == JobStatus.Completed && request.Status != JobStatus.Completed && job.IsStockDeducted)
+                {
+                    var defaultWarehouseId = await _context.Warehouses.AsNoTracking()
+                        .Where(w => w.IsActive)
+                        .OrderBy(w => w.Id)
+                        .Select(w => (int?)w.Id)
+                        .FirstOrDefaultAsync() ?? 1;
 
-            _context.ServiceJobHistories.Add(new ServiceJobHistory
-            {
-                ServiceJobId = id,
-                JobStatusChange = request.Status,
-                TechnicianNote = request.Notes ?? $"Durum: {oldStatus} → {request.Status}",
-                Action = "StatusChanged",
-                Date = DateTime.UtcNow,
-                PerformedAt = DateTime.UtcNow,
-                PerformedBy = GetCurrentUserId(),
-                UserId = GetCurrentUserId().ToString()
-            });
+                    var jobItems = await _context.ServiceJobItems
+                        .Where(i => i.ServiceJobId == id && i.ProductId.HasValue && i.QuantityUsed > 0)
+                        .ToListAsync();
 
-            await _context.SaveChangesAsync();
-            return Ok(new { Success = true, NewStatus = request.Status.ToString() });
+                    foreach (var item in jobItems)
+                    {
+                        var productId = item.ProductId!.Value;
+                        var product = await _context.Products.FirstOrDefaultAsync(p => p.Id == productId);
+                        if (product is null) continue;
+
+                        var inv = await _context.Inventories
+                            .FirstOrDefaultAsync(i => i.ProductId == productId && i.WarehouseId == defaultWarehouseId);
+                        if (inv is not null)
+                        {
+                            inv.Quantity += item.QuantityUsed;
+                        }
+
+                        product.TotalStockQuantity += item.QuantityUsed;
+                        product.ModifiedDate = nowUtc;
+
+                        _context.StockTransactions.Add(new StockTransaction
+                        {
+                            ProductId = productId,
+                            TargetWarehouseId = defaultWarehouseId,
+                            Quantity = item.QuantityUsed,
+                            UnitCost = item.UnitCost,
+                            TransactionType = StockTransactionType.ReturnFromCustomer,
+                            Description = $"İş Emri #{id} API durum geri alma stok iadesi",
+                            ReferenceId = $"SERVICE-JOB-{id}-RET",
+                            Date = nowUtc
+                        });
+                    }
+
+                    job.IsStockDeducted = false;
+                }
+
+                _context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = id,
+                    JobStatusChange = request.Status,
+                    TechnicianNote = request.Notes ?? $"Durum: {oldStatus} → {request.Status}",
+                    Action = "StatusChanged",
+                    Date = nowUtc,
+                    PerformedAt = nowUtc,
+                    PerformedBy = GetCurrentUserId(),
+                    UserId = actor
+                });
+
+                await _context.SaveChangesAsync();
+                if (transaction is not null) await transaction.CommitAsync();
+                return Ok(new { Success = true, NewStatus = request.Status.ToString(), IsStockDeducted = job.IsStockDeducted });
+            }, IsolationLevel.Serializable);
         }
 
         /// <summary>
-        /// Servis işi sil
+        /// Servis işi sil (Yalnız Yönetici/Admin + Soft-Delete + Tamamlanmış/Stoklu İş Engeli + Rezervasyon Temizliği)
         /// </summary>
         [HttpDelete("{id}")]
+        [Authorize(Roles = "Admin,Manager,Yönetici")]
         public async Task<IActionResult> DeleteServiceJob(int id)
         {
-            var job = await _context.ServiceJobs.FindAsync(id);
-            if (job == null) return NotFound();
+            return await _context.ExecuteInTransactionAsync<IActionResult>(async transaction =>
+            {
+                var job = await _context.ServiceJobs.FirstOrDefaultAsync(j => j.Id == id);
+                if (job == null) return NotFound();
 
-            _context.ServiceJobs.Remove(job);
-            await _context.SaveChangesAsync();
+                if (job.Status == JobStatus.Completed || job.IsStockDeducted)
+                {
+                    return Conflict(new { Message = "Tamamlanmış veya stok düşümü yapılmış iş emri silinemez." });
+                }
 
-            _logger.LogInformation("ServiceJob #{Id} silindi", id);
-            return NoContent();
+                var nowUtc = DateTime.UtcNow;
+                var actor = GetCurrentUserId().ToString();
+                var refId = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+                var reservations = await _context.StockReservations
+                    .Where(r => r.ReferenceType == "ServiceJob" && r.ReferenceId == refId && r.IsActive)
+                    .ToListAsync();
+                foreach (var r in reservations) r.IsActive = false;
+
+                job.IsDeleted = true;
+                job.DeletedAt = nowUtc;
+                job.DeletedBy = actor;
+                job.ModifiedDate = nowUtc;
+                job.ModifiedBy = actor;
+
+                _context.ServiceJobHistories.Add(new ServiceJobHistory
+                {
+                    ServiceJobId = id,
+                    JobStatusChange = job.Status,
+                    TechnicianNote = "İş emri API üzerinden soft-delete edildi.",
+                    Action = "Deleted",
+                    Date = nowUtc,
+                    PerformedAt = nowUtc,
+                    PerformedBy = GetCurrentUserId(),
+                    UserId = actor
+                });
+
+                await _context.SaveChangesAsync();
+                if (transaction is not null) await transaction.CommitAsync();
+
+                _logger.LogInformation("ServiceJob #{Id} soft-delete edildi (Actor={Actor})", id, actor);
+                return NoContent();
+            }, IsolationLevel.Serializable);
         }
 
         /// <summary>
@@ -361,12 +478,14 @@ namespace KamatekCrm.API.Controllers
 
             var job = await _context.ServiceJobs.FindAsync(id);
             if (job == null) return NotFound(new { Message = "İş kaydı bulunamadı." });
+            if (job.Status == JobStatus.Completed || job.IsStockDeducted)
+                return Conflict(new { Message = "Tamamlanmış veya stoğu düşülmüş iş emrinde parça değiştirilemez." });
 
             _context.ServiceJobItems.Add(item);
             await _context.SaveChangesAsync();
 
-            // Ürünü Include ile dönmek isterseniz
             var savedItem = await _context.ServiceJobItems
+                .AsNoTracking()
                 .Include(i => i.Product)
                 .FirstOrDefaultAsync(i => i.Id == item.Id);
 
@@ -379,6 +498,11 @@ namespace KamatekCrm.API.Controllers
         [HttpDelete("{id}/items/{itemId}")]
         public async Task<IActionResult> RemoveJobItem(int id, int itemId)
         {
+            var job = await _context.ServiceJobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == id);
+            if (job == null) return NotFound();
+            if (job.Status == JobStatus.Completed || job.IsStockDeducted)
+                return Conflict(new { Message = "Tamamlanmış veya stoğu düşülmüş iş emrinde parça değiştirilemez." });
+
             var item = await _context.ServiceJobItems.FirstOrDefaultAsync(i => i.Id == itemId && i.ServiceJobId == id);
             if (item == null) return NotFound();
 
@@ -389,7 +513,7 @@ namespace KamatekCrm.API.Controllers
         }
 
         /// <summary>
-        /// Dashboard istatistikleri
+        /// Dashboard istatistikleri (500k ölçek: SQL GroupBy + sınırlı ortalama projeksiyonu)
         /// </summary>
         [HttpGet("stats")]
         public async Task<ActionResult<ServiceJobStatsResponse>> GetStats()
@@ -399,32 +523,46 @@ namespace KamatekCrm.API.Controllers
                 var now = DateTime.UtcNow;
                 var todayStart = now.Date;
 
-                var allJobs = await _context.ServiceJobs
+                var agg = await _context.ServiceJobs
                     .AsNoTracking()
-                    .Select(j => new { j.Status, j.SlaDeadline, j.CreatedDate, j.CompletedDate })
+                    .GroupBy(_ => 1)
+                    .Select(g => new
+                    {
+                        TotalJobs = g.Count(),
+                        PendingJobs = g.Count(j => j.Status == JobStatus.Pending),
+                        InProgressJobs = g.Count(j => j.Status == JobStatus.InProgress),
+                        CompletedJobs = g.Count(j => j.Status == JobStatus.Completed),
+                        CancelledJobs = g.Count(j => j.Status == JobStatus.Cancelled),
+                        WaitingForPartsJobs = g.Count(j => j.Status == JobStatus.WaitingForParts),
+                        SlaBreachedJobs = g.Count(j => j.SlaDeadline.HasValue && j.SlaDeadline.Value < now &&
+                                                       j.Status != JobStatus.Completed && j.Status != JobStatus.Cancelled &&
+                                                       j.Status != JobStatus.Delivered),
+                        TodayCreated = g.Count(j => j.CreatedDate >= todayStart)
+                    })
+                    .SingleOrDefaultAsync();
+
+                var recentCompleted = await _context.ServiceJobs
+                    .AsNoTracking()
+                    .Where(j => j.Status == JobStatus.Completed && j.CompletedDate.HasValue)
+                    .OrderByDescending(j => j.CompletedDate)
+                    .Take(1000)
+                    .Select(j => new { j.CreatedDate, j.CompletedDate })
                     .ToListAsync();
 
-                var completedJobs = allJobs.Where(j => j.Status == JobStatus.Completed && j.CompletedDate.HasValue).ToList();
-                double avgHours = 0;
-                if (completedJobs.Any())
-                {
-                    avgHours = completedJobs
-                        .Select(j => (j.CompletedDate!.Value - j.CreatedDate).TotalHours)
-                        .Average();
-                }
+                double avgHours = recentCompleted.Count == 0
+                    ? 0
+                    : recentCompleted.Average(j => (j.CompletedDate!.Value - j.CreatedDate).TotalHours);
 
                 var stats = new ServiceJobStatsResponse
                 {
-                    TotalJobs = allJobs.Count,
-                    PendingJobs = allJobs.Count(j => j.Status == JobStatus.Pending),
-                    InProgressJobs = allJobs.Count(j => j.Status == JobStatus.InProgress),
-                    CompletedJobs = allJobs.Count(j => j.Status == JobStatus.Completed),
-                    CancelledJobs = allJobs.Count(j => j.Status == JobStatus.Cancelled),
-                    WaitingForPartsJobs = allJobs.Count(j => j.Status == JobStatus.WaitingForParts),
-                    SlaBreachedJobs = allJobs.Count(j => j.SlaDeadline.HasValue && j.SlaDeadline.Value < now &&
-                                                         j.Status != JobStatus.Completed && j.Status != JobStatus.Cancelled &&
-                                                         j.Status != JobStatus.Delivered),
-                    TodayCreated = allJobs.Count(j => j.CreatedDate >= todayStart),
+                    TotalJobs = agg?.TotalJobs ?? 0,
+                    PendingJobs = agg?.PendingJobs ?? 0,
+                    InProgressJobs = agg?.InProgressJobs ?? 0,
+                    CompletedJobs = agg?.CompletedJobs ?? 0,
+                    CancelledJobs = agg?.CancelledJobs ?? 0,
+                    WaitingForPartsJobs = agg?.WaitingForPartsJobs ?? 0,
+                    SlaBreachedJobs = agg?.SlaBreachedJobs ?? 0,
+                    TodayCreated = agg?.TodayCreated ?? 0,
                     AvgCompletionHours = Math.Round(avgHours, 1)
                 };
 

@@ -17,6 +17,7 @@ using ClosedXML.Excel;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.Inventory;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Services;
 
@@ -40,6 +41,9 @@ namespace KamatekCrm.ViewModels
         private readonly IStockCountReadService _stockCountReadService;
         private readonly IDialogService _dialogService;
         private readonly Services.IDraftStorageService _draftStorageService;
+        private readonly IApplicationAuthorizationService? _authorizationService;
+
+        public bool CanViewCost => _authorizationService?.IsAuthorized(ApplicationPermission.ViewCosts) ?? false;
         private Guid _currentCountIdempotencyKey = Guid.NewGuid();
         private Guid _manualCountIdempotencyKey = Guid.NewGuid();
         private CancellationTokenSource? _manualSearchCts;
@@ -58,8 +62,28 @@ namespace KamatekCrm.ViewModels
 
         // Barkod & Filtreleme Özellikleri
         private bool _isBarcodeScanMode;
+        private bool _isBlindCountMode;
         private string _barcodeScanInput = string.Empty;
         private StockCountFilter _selectedFilterMode = StockCountFilter.All;
+
+        /// <summary>
+        /// Kör Sayım Modu: açıkken sayım yapan personele sistem stoğu ve fark sütunları gizlenir.
+        /// </summary>
+        public bool IsBlindCountMode
+        {
+            get => _isBlindCountMode;
+            set
+            {
+                if (SetProperty(ref _isBlindCountMode, value))
+                {
+                    OnPropertyChanged(nameof(ShowSystemQuantities));
+                    OnPropertyChanged(nameof(ShowFinancialVarianceInGrid));
+                }
+            }
+        }
+
+        public bool ShowSystemQuantities => !IsBlindCountMode;
+        public bool ShowFinancialVarianceInGrid => CanViewCost && !IsBlindCountMode;
 
         // Manuel Sayım alanları
         private string _manualSearchText = string.Empty;
@@ -236,12 +260,14 @@ namespace KamatekCrm.ViewModels
             IStockCountCommandService stockCountCommandService,
             IStockCountReadService stockCountReadService,
             IDialogService dialogService,
-            Services.IDraftStorageService? draftStorageService = null)
+            Services.IDraftStorageService? draftStorageService = null,
+            IApplicationAuthorizationService? authorizationService = null)
         {
             _stockCountCommandService = stockCountCommandService;
             _stockCountReadService = stockCountReadService;
             _dialogService = dialogService;
             _draftStorageService = draftStorageService ?? new Services.DraftStorageService();
+            _authorizationService = authorizationService;
             
             Warehouses = new ObservableCollection<StockCountWarehouseDto>();
             CountItems = new ObservableCollection<StockCountItem>();

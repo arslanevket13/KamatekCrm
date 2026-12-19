@@ -36,11 +36,35 @@ namespace KamatekCrm.Views
             (_viewModel as IDisposable)?.Dispose();
         }
 
+        private bool _forceClose;
+
         private void OnWindowClosing(object? sender, System.ComponentModel.CancelEventArgs e)
         {
             // Pencere kapanırken odak bir TextBox üzerindeyse TSF TextStore.GetVisualInfo
             // PresentationSource null olduğu için 0x80040206 (TS_E_NOLAYOUT) fırlatabilir.
             System.Windows.Input.Keyboard.ClearFocus();
+
+            if (!_forceClose && _viewModel.IsDirty)
+            {
+                e.Cancel = true;
+                ConfirmAndCloseAsync();
+            }
+        }
+
+        private async void ConfirmAndCloseAsync()
+        {
+            try
+            {
+                if (await _viewModel.ConfirmCloseAsync())
+                {
+                    _forceClose = true;
+                    Close();
+                }
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Debug(ex, "Proje teklifi pencere kapatma onayı sırasında hata.");
+            }
         }
 
         /// <summary>

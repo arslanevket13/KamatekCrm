@@ -169,6 +169,48 @@ namespace KamatekCrm.Converters
     }
 
     /// <summary>
+    /// StructureType enum değerlerini merkezi olarak Türkçe kullanıcı metnine dönüştürür (0 ham emoji).
+    /// </summary>
+    public static class StructureTypeLocalization
+    {
+        public static string ToTurkish(StructureType? value) => value.HasValue ? ToTurkish(value.Value) : "Belirtilmedi";
+
+        public static string ToTurkish(StructureType value) => value switch
+        {
+            StructureType.SingleUnit => "Müstakil Ev / Tekil Yapı",
+            StructureType.Apartment => "Apartman (Tek Blok)",
+            StructureType.Site => "Site (Çoklu Blok)",
+            StructureType.Commercial => "Ticari / İş Yeri",
+            StructureType.Building => "Bina",
+            StructureType.Floor => "Kat",
+            StructureType.Room => "Oda / Bölüm",
+            StructureType.Outdoor => "Dış Mekan / Çevre",
+            StructureType.Rack => "Sistem Odası / Rack Kabin",
+            StructureType.Other => "Diğer",
+            _ => "Diğer"
+        };
+
+        public static bool TryParseTurkish(string? text, out StructureType result)
+        {
+            result = StructureType.SingleUnit;
+            if (string.IsNullOrWhiteSpace(text)) return false;
+            if (text.Contains("Müstakil", StringComparison.OrdinalIgnoreCase) || text.Contains("Tekil", StringComparison.OrdinalIgnoreCase)) { result = StructureType.SingleUnit; return true; }
+            if (text.Contains("Apartman", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Apartment; return true; }
+            if (text.Contains("Site", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Site; return true; }
+            if (text.Contains("Ticari", StringComparison.OrdinalIgnoreCase) || text.Contains("İş Yeri", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Commercial; return true; }
+            if (text.Contains("Bina", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Building; return true; }
+            if (text.Contains("Kat", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Floor; return true; }
+            if (text.Contains("Oda", StringComparison.OrdinalIgnoreCase) || text.Contains("Bölüm", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Room; return true; }
+            if (text.Contains("Dış Mekan", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Outdoor; return true; }
+            if (text.Contains("Rack", StringComparison.OrdinalIgnoreCase) || text.Contains("Sistem Odası", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Rack; return true; }
+            if (text.Contains("Diğer", StringComparison.OrdinalIgnoreCase)) { result = StructureType.Other; return true; }
+            return Enum.TryParse(text, ignoreCase: true, out result);
+        }
+    }
+
+    public sealed record StructureTypeOption(StructureType Value, string Label);
+
+    /// <summary>
     /// StructureType enum değerini Türkçe anlaşılır kullanıcı metnine dönüştürür.
     /// </summary>
     public class StructureTypeDisplayConverter : IValueConverter
@@ -177,26 +219,16 @@ namespace KamatekCrm.Converters
         {
             if (value is StructureType st)
             {
-                return st switch
-                {
-                    StructureType.SingleUnit => "🏡 Müstakil Ev / Tekil Yapı",
-                    StructureType.Apartment => "🏢 Apartman (Tek Blok)",
-                    StructureType.Site => "🏘️ Site (Çoklu Blok)",
-                    StructureType.Commercial => "🏬 Ticari / İş Yeri",
-                    _ => st.ToString()
-                };
+                return StructureTypeLocalization.ToTurkish(st);
             }
             return value?.ToString() ?? string.Empty;
         }
 
         public object ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            if (value is string s)
+            if (value is string s && StructureTypeLocalization.TryParseTurkish(s, out var parsed))
             {
-                if (s.Contains("Müstakil", StringComparison.OrdinalIgnoreCase)) return StructureType.SingleUnit;
-                if (s.Contains("Apartman", StringComparison.OrdinalIgnoreCase)) return StructureType.Apartment;
-                if (s.Contains("Site", StringComparison.OrdinalIgnoreCase)) return StructureType.Site;
-                if (s.Contains("Ticari", StringComparison.OrdinalIgnoreCase)) return StructureType.Commercial;
+                return parsed;
             }
             return Binding.DoNothing;
         }

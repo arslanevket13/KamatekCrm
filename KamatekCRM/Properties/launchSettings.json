@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "KamatekCrm": {
+      "commandName": "Project",
+      "debugEngines": "managed"
+    }
+  }
+}

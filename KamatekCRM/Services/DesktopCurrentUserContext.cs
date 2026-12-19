@@ -1,21 +1,36 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Configuration;
+using KamatekCrm.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace KamatekCrm.Services;
 
 /// <summary>
-/// WPF oturumunu Application katmanının kullanıcı-bağımsız yetki sözleşmesine uyarlar.
+/// WPF oturumunu Application katmanının tek merkezli RBAC & Korkuluk motoruna (RbacPermissionResolver) uyarlar.
 /// </summary>
 public sealed class DesktopCurrentUserContext : ICurrentUserContext
 {
     private readonly IAuthService _authService;
     private readonly DiagnosticOptions? _diagnosticOptions;
+    private readonly IDbContextFactory<AppDbContext>? _dbContextFactory;
+    private readonly object _cacheLock = new();
+    private int _cachedOverridesUserId;
+    private IReadOnlyDictionary<ApplicationPermission, bool>? _cachedOverrides;
 
-    public DesktopCurrentUserContext(IAuthService authService, DiagnosticOptions? diagnosticOptions = null)
+    public DesktopCurrentUserContext(
+        IAuthService authService,
+        DiagnosticOptions? diagnosticOptions = null,
+        IDbContextFactory<AppDbContext>? dbContextFactory = null)
     {
         _authService = authService;
         _diagnosticOptions = diagnosticOptions;
+        _dbContextFactory = dbContextFactory;
+
+        EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
     }
 
     public bool IsAuthenticated => _authService.IsLoggedIn;
@@ -23,43 +38,84 @@ public sealed class DesktopCurrentUserContext : ICurrentUserContext
     public string Username => _authService.CurrentUser?.Username ?? "Sistem";
     public string Role => _authService.CurrentUser?.Role ?? string.Empty;
 
+    public decimal? MaxDiscountPercent =>
+        RbacPermissionResolver.GetEffectiveMaxDiscountPercent(_authService.CurrentUser);
+
+    public bool CanSellBelowCost =>
+        RbacPermissionResolver.EvaluateSellBelowCostAllowed(_authService.CurrentUser);
+
+    public IReadOnlyCollection<int>? AllowedWarehouseIds =>
+        RbacPermissionResolver.ParseAllowedWarehouseIds(_authService.CurrentUser?.AllowedWarehouseIdsJson);
+
     public bool HasPermission(ApplicationPermission permission)
     {
         if (permission == ApplicationPermission.AccessDiagnostics)
-        {
             return IsListedDeveloperAccount();
+
+        var user = _authService.CurrentUser;
+        if (user is null)
+            return false;
+
+        var overrides = GetOrLoadOverrides(user.Id);
+        return RbacPermissionResolver.EvaluatePermission(user, permission, overrides, IsListedDeveloperAccount());
+    }
+
+    private IReadOnlyDictionary<ApplicationPermission, bool>? GetOrLoadOverrides(int userId)
+    {
+        if (_dbContextFactory is null || userId <= 0)
+            return null;
+
+        lock (_cacheLock)
+        {
+            if (_cachedOverridesUserId == userId && _cachedOverrides is not null)
+                return _cachedOverrides;
         }
 
-        if (_authService.IsAdmin) return true;
-
-        return permission switch
+        try
         {
-            ApplicationPermission.ManageServiceJobs => HasRole("Technician") || HasRole("Personel"),
-            ApplicationPermission.ExecuteSales => HasRole("Technician"),
-            ApplicationPermission.AdjustInventory => _authService.CanDeleteRecords,
-            ApplicationPermission.ApprovePurchase => _authService.CanApprovePurchase,
-            ApplicationPermission.ViewFinance => _authService.CanViewFinance,
-            ApplicationPermission.DeleteRecords => _authService.CanDeleteRecords,
-            ApplicationPermission.AccessSettings => _authService.CanAccessSettings,
-            ApplicationPermission.ManageUsers => false,
-            ApplicationPermission.ViewCustomerContactData => HasRole("Technician") || HasRole("Personel"),
-            ApplicationPermission.ViewCustomerIdentityData => _authService.CanViewFinance,
-            ApplicationPermission.ProcessReturns => _authService.CanDeleteRecords,
-            ApplicationPermission.ManageQuotes => HasRole("Technician") || HasRole("Personel"),
-            // Geliştirici Merkezi yalnızca appsettings → Diagnostics:DeveloperAccounts listesindekilere açıktır.
-            // Admin rolü tek başına yeterli değildir; bu ayrım bilinçli olarak yapılmıştır.
-            ApplicationPermission.AccessDiagnostics => IsListedDeveloperAccount(),
-            _ => false
-        };
+            using var ctx = _dbContextFactory.CreateDbContext();
+            var rows = ctx.UserPermissionOverrides.AsNoTracking()
+                .Where(o => o.UserId == userId)
+                .ToList();
+
+            var map = new Dictionary<ApplicationPermission, bool>();
+            foreach (var row in rows)
+            {
+                if (Enum.TryParse<ApplicationPermission>(row.Permission, ignoreCase: true, out var perm))
+                    map[perm] = row.IsAllowed;
+            }
+
+            lock (_cacheLock)
+            {
+                _cachedOverridesUserId = userId;
+                _cachedOverrides = map;
+            }
+
+            return map;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
+    {
+        if (!string.Equals(evt.Scope, "Users", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        lock (_cacheLock)
+        {
+            _cachedOverridesUserId = 0;
+            _cachedOverrides = null;
+        }
     }
 
     private bool IsListedDeveloperAccount()
     {
         var username = _authService.CurrentUser?.Username;
         if (string.IsNullOrWhiteSpace(username))
-        {
             return false;
-        }
 
         var accounts = _diagnosticOptions?.DeveloperAccounts;
         return accounts is { Count: > 0 } &&
@@ -67,8 +123,8 @@ public sealed class DesktopCurrentUserContext : ICurrentUserContext
     }
 
     public bool HasRole(string role) =>
-        string.Equals(Role, "Admin", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(Role, role, StringComparison.OrdinalIgnoreCase);
+        RolePermissionTemplates.IsAdminRole(Role) ||
+        string.Equals(RolePermissionTemplates.NormalizeRole(Role), RolePermissionTemplates.NormalizeRole(role), StringComparison.OrdinalIgnoreCase);
 
     public void EnsureAuthorized(ApplicationPermission permission)
     {
@@ -84,10 +140,11 @@ public sealed class DesktopCurrentUserContext : ICurrentUserContext
         if (!IsAuthenticated)
             throw new UnauthorizedAccessException("Bu işlem için oturum açılmalıdır.");
 
-        if (string.Equals(Role, "Admin", StringComparison.OrdinalIgnoreCase))
+        if (RolePermissionTemplates.IsAdminRole(Role))
             return;
 
-        if (allowedRoles.Any(r => string.Equals(Role, r, StringComparison.OrdinalIgnoreCase)))
+        var normalizedCurrent = RolePermissionTemplates.NormalizeRole(Role);
+        if (allowedRoles.Any(r => string.Equals(normalizedCurrent, RolePermissionTemplates.NormalizeRole(r), StringComparison.OrdinalIgnoreCase)))
             return;
 
         throw new UnauthorizedAccessException("Bu işlem için yetkiniz bulunmuyor.");

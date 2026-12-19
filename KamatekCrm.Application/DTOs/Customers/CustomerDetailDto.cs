@@ -47,5 +47,6 @@ namespace KamatekCrm.ApplicationCore.DTOs.Customers
         // Audit Bilgileri
         public DateTime CreatedAt { get; set; }
         public DateTime? UpdatedAt { get; set; }
+        public uint RowVersion { get; set; }
     }
 }

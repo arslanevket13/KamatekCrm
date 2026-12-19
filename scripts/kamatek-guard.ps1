@@ -453,4 +453,13 @@ foreach ($c in $checks) {
 }
 
 Write-Host "SUMMARY: CRIT=$critTotal | WARN=$warnTotal | IGNORED=$($script:ignoredTotal) | Time=$($sw.ElapsedMilliseconds)ms" -ForegroundColor $(if ($critTotal -gt 0) { 'Red' } else { 'Green' })
+# --- CodeMap auto-refresh (silent; never affects exit code) ---
+try {
+    $codemapScript = Join-Path $Root 'scripts\codemap.py'
+    $py = Get-Command python -ErrorAction SilentlyContinue
+    if ($py -and (Test-Path $codemapScript)) {
+        & $py.Source $codemapScript build --quiet 2>$null | Out-Null
+    }
+} catch { }
+
 if ($critTotal -gt 0) { exit 1 } else { exit 0 }

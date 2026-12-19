@@ -92,6 +92,17 @@ namespace KamatekCrm.Shared.Models
         /// </summary>
         public DateTime? LastInteractionDate { get; set; }
 
+        /// <summary>
+        /// Türkçe katlanmış birleşik arama metni (AppDbContext.SaveChanges tarafından otomatik güncellenir)
+        /// </summary>
+        public string SearchText { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Yalnızca rakamlardan oluşan telefon numarası (hızlı sayısal arama için)
+        /// </summary>
+        [MaxLength(32)]
+        public string PhoneDigits { get; set; } = string.Empty;
+
         // ======================== Computed Properties ========================
 
         /// <summary>

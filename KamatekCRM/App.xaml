@@ -162,6 +162,10 @@
                 <views:CustomerAddView/>
             </DataTemplate>
 
+            <DataTemplate DataType="{x:Type vm:FaultTicketViewModel}">
+                <views:FaultTicketView/>
+            </DataTemplate>
+
             <DataTemplate DataType="{x:Type vm:QuickInteractionAddViewModel}">
                 <views:QuickInteractionAddView/>
             </DataTemplate>
@@ -209,6 +213,9 @@
             <converters:DirectionTextConverter x:Key="DirectionText"/>
             <converters:ThreadEntryTypeTitleConverter x:Key="ThreadEntryTypeTitle"/>
             <converters:IsManagerInstructionConverter x:Key="IsManagerInstruction"/>
+            <converters:LogoPathToImageSourceConverter x:Key="LogoPathToImage"/>
+            <converters:ProductDisplayLogoMultiConverter x:Key="ProductDisplayLogoConverter"/>
+            <converters:MonogramConverter x:Key="MonogramText"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

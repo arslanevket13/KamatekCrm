@@ -12,6 +12,9 @@ using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Shared.Models.Specs;
+using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
+using KamatekCrm.Helpers;
 using KamatekCrm.Services;
 using KamatekCrm.Shared.Helpers;
 using KamatekCrm.Shared.Services;
@@ -29,6 +32,7 @@ namespace KamatekCrm.ViewModels
         private readonly IProductImageService _imageService;
         private readonly IDialogService? _dialogService;
         private readonly IToastService? _toastService;
+        private readonly IApplicationAuthorizationService? _authorizationService;
         private ProductCategoryType _selectedCategory = ProductCategoryType.Other;
         private ProductSpecBase _currentSpecs = new GeneralSpecs();
         private Product _newProduct = new Product();
@@ -39,6 +43,8 @@ namespace KamatekCrm.ViewModels
         private string? _pendingImagePath; // Source file path before compression
         private BitmapImage? _selectedImagePreview;
 
+        public bool CanViewCost => _authorizationService?.IsAuthorized(ApplicationPermission.ViewCosts) ?? false;
+
         /// <summary>
         /// DI Constructor
         /// </summary>
@@ -46,12 +52,18 @@ namespace KamatekCrm.ViewModels
             IDbContextFactory<AppDbContext> dbContextFactory,
             IProductImageService? imageService = null,
             IDialogService? dialogService = null,
-            IToastService? toastService = null)
+            IToastService? toastService = null,
+            IApplicationAuthorizationService? authorizationService = null,
+            IBrandService? brandService = null,
+            ILogoMediaService? logoMediaService = null)
         {
             _dbContextFactory = dbContextFactory;
             _imageService = imageService ?? new ProductImageService();
             _dialogService = dialogService;
             _toastService = toastService;
+            _authorizationService = authorizationService;
+            _brandService = brandService;
+            _logoMediaService = logoMediaService;
         }
 
         /// <summary>
@@ -107,7 +119,8 @@ namespace KamatekCrm.ViewModels
                 LoadExistingImagePreview();
             }
 
-            LoadSuppliers();
+            LoadSuppliersAsync().SafeFireAndForget("AddProductViewModel.LoadSuppliersAsync");
+            InitializeBrandAndLogo();
         }
 
         public ObservableCollection<Supplier> Suppliers { get; } = new();
@@ -129,17 +142,18 @@ namespace KamatekCrm.ViewModels
             }
         }
 
-        private void LoadSuppliers()
+        private async Task LoadSuppliersAsync()
         {
             try
             {
-                using var context = _dbContextFactory.CreateDbContext();
-                var list = context.Suppliers
+                await using var context = await _dbContextFactory.CreateDbContextAsync();
+                var list = await context.Suppliers
                     .AsNoTracking()
                     .Where(s => !s.IsDeleted && s.IsActive)
                     .OrderBy(s => s.CompanyName)
                     .ThenBy(s => s.Name)
-                    .ToList();
+                    .Take(250)
+                    .ToListAsync();
 
                 Suppliers.Clear();
                 foreach (var s in list)
@@ -755,10 +769,9 @@ namespace KamatekCrm.ViewModels
 
             var window = new Views.BarcodeLabelPrintWindow
             {
-                DataContext = vm,
-                Owner = System.Windows.Application.Current?.MainWindow
+                DataContext = vm
             };
-            window.ShowDialog();
+            WpfDialogService.ShowModalWindow(window);
         }
 
         /// <summary>
@@ -959,6 +972,7 @@ namespace KamatekCrm.ViewModels
                         trackedProduct.SupplierId = NewProduct.SupplierId;
                         trackedProduct.SupplierName = NewProduct.SupplierName;
                         trackedProduct.ImagePath = NewProduct.ImagePath;
+                        trackedProduct.LogoPath = NewProduct.LogoPath;
                         trackedProduct.Specifications = NewProduct.Specifications;
 
                         await context.SaveChangesAsync();
@@ -994,6 +1008,7 @@ namespace KamatekCrm.ViewModels
                             SupplierId = NewProduct.SupplierId,
                             SupplierName = NewProduct.SupplierName,
                             ImagePath = NewProduct.ImagePath,
+                            LogoPath = NewProduct.LogoPath,
                             Specifications = NewProduct.Specifications
                         };
 
@@ -1054,6 +1069,8 @@ namespace KamatekCrm.ViewModels
                     NewProduct.TotalStockQuantity = txOutcome.StockDelta;
                 }
 
+                await PersistPendingProductLogoAsync(txOutcome.ProductId);
+
                 // Stok listesini her başarılı kayıt/güncellemede EventAggregator üzerinden yenile
                 EventAggregator.Instance.Publish(new StockUpdatedEvent(
                     NewProduct.Id,
@@ -1110,127 +1127,8 @@ namespace KamatekCrm.ViewModels
         /// <summary>
         /// Açılış stoğu oluştur (Inventory + StockTransaction)
         /// </summary>
-        private void CreateInitialStock()
-        {
-            try
-            {
-                using var context = _dbContextFactory.CreateDbContext();
-                // Varsayılan depoyu bul veya oluştur
-                var defaultWarehouse = context.Warehouses.FirstOrDefault(w => w.IsActive);
-                if (defaultWarehouse == null)
-                {
-                    defaultWarehouse = new Warehouse
-                    {
-                        Name = "Ana Depo",
-                        Type = WarehouseType.MainWarehouse,
-                        IsActive = true
-                    };
-                    context.Warehouses.Add(defaultWarehouse);
-                    context.SaveChanges();
-                }
-
-                // Inventory kaydı oluştur
-                var inventory = new Inventory
-                {
-                    ProductId = NewProduct.Id,
-                    WarehouseId = defaultWarehouse.Id,
-                    Quantity = InitialStock
-                };
-                context.Inventories.Add(inventory);
-
-                // StockTransaction kaydı oluştur
-                var transaction = new StockTransaction
-                {
-                    ProductId = NewProduct.Id,
-                    TargetWarehouseId = defaultWarehouse.Id,
-                    Quantity = InitialStock,
-                    TransactionType = StockTransactionType.OpeningStock,
-                    UnitCost = NewProduct.PurchasePrice,
-                    Date = DateTime.UtcNow,
-                    Description = "Açılış Stoğu"
-                };
-                context.StockTransactions.Add(transaction);
-
-                // Ürün toplam stok güncelle
-                NewProduct.TotalStockQuantity = InitialStock;
-                context.Products.Update(NewProduct);
-
-                context.SaveChanges();
-            }
-            catch (Exception ex)
-            {
-                _toastService?.ShowWarning("Uyarı", $"Açılış stoğu oluşturulurken hata: {ex.Message}");
-            }
-        }
-
-        /// <summary>
-        /// Stok düzeltme işlemi (Edit modunda kullanılır)
-        /// </summary>
-        private void AdjustStock()
-        {
-            try
-            {
-                using var context = _dbContextFactory.CreateDbContext();
-                // Varsayılan depoyu bul
-                var defaultWarehouse = context.Warehouses.FirstOrDefault(w => w.IsActive);
-                if (defaultWarehouse == null)
-                {
-                    defaultWarehouse = new Warehouse
-                    {
-                        Name = "Ana Depo",
-                        Type = WarehouseType.MainWarehouse,
-                        IsActive = true
-                    };
-                    context.Warehouses.Add(defaultWarehouse);
-                    context.SaveChanges();
-                }
-
-                // Mevcut inventory'yi bul veya oluştur
-                var inventory = context.Inventories
-                    .FirstOrDefault(i => i.ProductId == NewProduct.Id && i.WarehouseId == defaultWarehouse.Id);
-
-                if (inventory == null)
-                {
-                    inventory = new Inventory
-                    {
-                        ProductId = NewProduct.Id,
-                        WarehouseId = defaultWarehouse.Id,
-                        Quantity = 0
-                    };
-                    context.Inventories.Add(inventory);
-                }
-
-                // Inventory miktarını güncelle
-                inventory.Quantity += StockAdjustment;
-
-                // StockTransaction kaydı oluştur
-                var transactionType = StockAdjustment > 0
-                    ? StockTransactionType.AdjustmentPlus
-                    : StockTransactionType.AdjustmentMinus;
-
-                var transaction = new StockTransaction
-                {
-                    ProductId = NewProduct.Id,
-                    TargetWarehouseId = defaultWarehouse.Id,
-                    Quantity = Math.Abs(StockAdjustment),
-                    TransactionType = transactionType,
-                    UnitCost = NewProduct.PurchasePrice,
-                    Date = DateTime.UtcNow,
-                    Description = StockAdjustment > 0 ? "Manuel Stok Artışı" : "Manuel Stok Azaltması"
-                };
-                context.StockTransactions.Add(transaction);
-
-                // Ürün toplam stok güncelle
-                NewProduct.TotalStockQuantity += StockAdjustment;
-                context.Products.Update(NewProduct);
-
-                context.SaveChanges();
-            }
-            catch (Exception ex)
-            {
-                _toastService?.ShowWarning("Uyarı", $"Stok düzeltme hatası: {ex.Message}");
-            }
-        }
+        // Eski CreateInitialStock / AdjustStock yardımcıları kaldırıldı:
+        // tüm stok açılış ve düzeltme yazımları SaveAsync içindeki tek atomik transaction'da yapılır.
 
         /// <summary>
         /// Dosya seçici ile resim seç

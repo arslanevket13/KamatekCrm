@@ -63,9 +63,19 @@ namespace KamatekCrm.API.Controllers
                 .Where(s => s.Date >= monthStart && s.Date < monthEnd && s.Status == SalesOrderStatus.Completed)
                 .SumAsync(s => s.TotalAmount));
 
-            var expenseTask = Task.FromResult(await _context.PurchaseInvoices
+            var legacyInvoiceExpenses = await _context.PurchaseInvoices.AsNoTracking()
                 .Where(p => p.Date >= monthStart && p.Date < monthEnd)
-                .SumAsync(p => p.GrandTotal));
+                .SumAsync(p => (decimal?)p.GrandTotal) ?? 0m;
+
+            var purchaseOrderExpenses = await _context.PurchaseOrders.AsNoTracking()
+                .Where(po => po.OrderDate >= monthStart && po.OrderDate < monthEnd &&
+                             (po.Status == KamatekCrm.Shared.Enums.PurchaseStatus.Received ||
+                              po.Status == KamatekCrm.Shared.Enums.PurchaseStatus.PartiallyReceived ||
+                              po.Status == KamatekCrm.Shared.Enums.PurchaseStatus.Completed ||
+                              po.Status == KamatekCrm.Shared.Enums.PurchaseStatus.PartiallyReturned))
+                .SumAsync(po => (decimal?)po.TotalAmount) ?? 0m;
+
+            var expenseTask = Task.FromResult(purchaseOrderExpenses + legacyInvoiceExpenses);
 
             var serviceRevenueTask = Task.FromResult(await _context.ServiceJobs
                 .Where(j => j.CompletedDate >= monthStart && j.CompletedDate < monthEnd && j.Status == JobStatus.Completed)

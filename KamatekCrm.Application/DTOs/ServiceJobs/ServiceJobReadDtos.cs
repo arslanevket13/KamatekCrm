@@ -1,4 +1,5 @@
 using KamatekCrm.Shared.Enums;
+using KamatekCrm.Shared.Models;
 // Satır DTO'sundaki QuotationStatus özelliği enum tip adıyla çakıştığı için alias kullanılır.
 using QuotationStatusEnum = KamatekCrm.Shared.Enums.QuotationStatus;
 
@@ -53,6 +54,7 @@ public sealed class ServiceJobRowDto
 {
     public int Id { get; init; }
     public int CustomerId { get; init; }
+    public int? ServiceProjectId { get; init; }
     public int? CustomerAssetId { get; init; }
     public string CustomerFullName { get; init; } = string.Empty;
     public string CustomerPhone { get; init; } = string.Empty;
@@ -223,6 +225,13 @@ public sealed class ServiceJobRowDto
     }
     public JobCategory JobCategory { get; init; }
     public string CategoriesJson { get; init; } = "[]";
+    public int? RepairDeviceCategoryId { get; init; }
+    public int? RepairDeviceTypeId { get; init; }
+    public string? CustomCategoryName { get; init; }
+    public string? CustomDeviceTypeName { get; init; }
+    public string? DynamicSpecsJson { get; init; }
+    public string? ReceivedAccessoriesJson { get; init; }
+    public string DisplayCategoryName => RepairTaxonomyHelper.ResolveCategoryLabel(CustomCategoryName, JobCategory);
     public DateTime CreatedDate { get; init; }
     public DateTime? CompletedDate { get; set; }
     public DateTime? ScheduledDate { get; init; }

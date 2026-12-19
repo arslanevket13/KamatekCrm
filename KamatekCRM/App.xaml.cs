@@ -60,6 +60,7 @@ namespace KamatekCrm
         private IHost? _host;
 
         private readonly System.Threading.CancellationTokenSource _appCts = new();
+        private Diagnostics.LiveDiagnosticsSensorHost? _liveDiagnosticsSensorHost;
 
 #if DEBUG
         private Diagnostics.DebugAutomationBridge? _debugAutomationBridge;
@@ -89,90 +90,12 @@ namespace KamatekCrm
 
         }
 
-        private static bool _bindingListenerAttached;
-
-        private static void AttachWpfBindingTraceListener()
+        private void StartLiveDiagnosticsSensors()
         {
-            if (_bindingListenerAttached) return;
-            _bindingListenerAttached = true;
-            try
-            {
-                PresentationTraceSources.Refresh();
-                PresentationTraceSources.DataBindingSource.Listeners.Add(new WpfBindingTraceListener());
-                PresentationTraceSources.DataBindingSource.Switch.Level = SourceLevels.Error | SourceLevels.Warning;
-            }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"WpfBindingTraceListener attach failed: {ex.Message}");
-            }
-        }
-
-        private sealed class WpfBindingTraceListener : TraceListener
-        {
-            private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _seen = new();
-            private readonly object _fileLock = new();
-            private readonly string _logPath;
-
-            public WpfBindingTraceListener()
-            {
-                var dir = System.IO.Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "KamatekCrm",
-                    "logs");
-                _logPath = System.IO.Path.Combine(dir, $"wpf-binding-errors-{DateTime.UtcNow:yyyyMMdd}.log");
-
-                try
-                {
-                    if (System.IO.Directory.Exists(dir))
-                    {
-                        var legacyPath = System.IO.Path.Combine(dir, "wpf-binding-errors.log");
-                        if (System.IO.File.Exists(legacyPath))
-                        {
-                            System.IO.File.Delete(legacyPath);
-                        }
-
-                        var cutoffUtc = DateTime.UtcNow.AddDays(-7);
-                        foreach (var oldFile in System.IO.Directory.GetFiles(dir, "wpf-binding-errors-*.log"))
-                        {
-                            if (System.IO.File.GetLastWriteTimeUtc(oldFile) < cutoffUtc)
-                            {
-                                System.IO.File.Delete(oldFile);
-                            }
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"WpfBindingTraceListener retention cleanup failed: {ex.Message}");
-                }
-            }
-
-            public override void Write(string? message) { }
-
-            public override void WriteLine(string? message)
-            {
-                if (string.IsNullOrWhiteSpace(message)) return;
-                var trimmed = message.Trim();
-                if (_seen.Count >= 500 || !_seen.TryAdd(trimmed, 0)) return;
-
-                Log.Warning("[WPF-BINDING] {Message}", trimmed);
-                try
-                {
-                    var dir = System.IO.Path.GetDirectoryName(_logPath);
-                    if (!string.IsNullOrEmpty(dir))
-                        System.IO.Directory.CreateDirectory(dir);
-                    lock (_fileLock)
-                    {
-                        System.IO.File.AppendAllText(
-                            _logPath,
-                            $"[{DateTime.UtcNow:O}] {trimmed}{Environment.NewLine}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    System.Diagnostics.Debug.WriteLine($"WpfBindingTraceListener write failed: {ex.Message}");
-                }
-            }
+            if (_liveDiagnosticsSensorHost != null) return;
+            _liveDiagnosticsSensorHost = new Diagnostics.LiveDiagnosticsSensorHost(
+                KamatekCrm.Shared.Diagnostics.LiveDiagnosticsHub.Instance);
+            _liveDiagnosticsSensorHost.Start(this);
         }
 
 
@@ -197,6 +120,15 @@ namespace KamatekCrm
 
                 System.Diagnostics.Debug.WriteLine($"Velopack bootstrap: {ex.Message}");
 
+            }
+
+            // Headless Inno Setup CLI Modu (--setup-provision / --setup-verify / --setup-uninstall-service)
+            if (KamatekCrm.Services.SetupProvisioningRunner.IsSetupCliMode(e.Args))
+            {
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var exitCode = await KamatekCrm.Services.SetupProvisioningRunner.RunAsync(e.Args, _appCts.Token);
+                Shutdown(exitCode);
+                return;
             }
 
 
@@ -230,8 +162,8 @@ namespace KamatekCrm
 
             AppContext.SetSwitch("Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupport", true);
 
-            // Runtime sessiz WPF binding hatalarını yakala (tekilleştirilmiş Serilog + dosya kaydı)
-            AttachWpfBindingTraceListener();
+            // Canlı tanılama sensörleri (Exception, WPF Binding, UI Watchdog, Event-Storm)
+            StartLiveDiagnosticsSensors();
 
             try
 
@@ -401,6 +333,9 @@ namespace KamatekCrm
 
                         services.AddHostedService(provider => provider.GetRequiredService<ConnectionHeartbeatService>());
 
+                        services.AddSingleton<InteractionSlaMonitorHostedService>();
+                        services.AddHostedService(provider => provider.GetRequiredService<InteractionSlaMonitorHostedService>());
+
                     })
 
                     .Build();
@@ -504,56 +439,36 @@ namespace KamatekCrm
             var connectionProvider = ServiceProvider!.GetRequiredService<IDatabaseConnectionProvider>();
             var navigationService = ServiceProvider!.GetRequiredService<NavigationService>();
 
-            // 1) Yerel yönetilen PostgreSQL modu aktifse: önce halihazırda çalışan örneğe hızlıca bağlan,
-            // çalışmıyorsa yerel PostgreSQL motorunu sessizce ayağa kaldır.
-            if (AppSettings.IsManagedLocalPostgres)
+            // 1) Veritabanı çalışma moduna göre bağlantı hazırlığı (SystemPostgres veya Client LAN)
+            if (AppSettings.DatabaseMode == AppSettings.DatabaseRuntimeMode.SystemPostgres)
             {
-                bool alreadyConnected = false;
                 var savedConn = AppSettings.PostgreSqlConnectionString;
                 if (!string.IsNullOrWhiteSpace(savedConn))
                 {
                     connectionProvider.UpdateConnectionString(savedConn);
-                    connectionProvider.SetServerIp("127.0.0.1");
-                    if (await connectionProvider.TestConnectionAsync("127.0.0.1"))
-                    {
-                        alreadyConnected = true;
-                        connectionProvider.SetConnectionState(true);
-                        Log.Information("Çalışan yerel PostgreSQL örneğine otomatik bağlanıldı (127.0.0.1:{Port}).", AppSettings.ManagedPostgresPort);
-                    }
-                }
+                    var builder = new Npgsql.NpgsqlConnectionStringBuilder(savedConn);
+                    var host = string.IsNullOrWhiteSpace(builder.Host) ? "127.0.0.1" : builder.Host;
+                    var port = builder.Port > 0 ? builder.Port : AppSettings.SystemPostgresPort;
+                    connectionProvider.SetServerIp(host);
 
-                if (!alreadyConnected)
-                {
-                    loginViewModel?.SetStartupStatus("Yerel veritabanı motoru başlatılıyor...", isSearching: true, isFound: false, isNotFound: false);
-                    var managedPg = ServiceProvider!.GetRequiredService<IManagedPostgresService>();
-                    var progress = new Progress<string>(msg =>
-                        loginViewModel?.SetStartupStatus(msg, isSearching: true, isFound: false, isNotFound: false));
-
-                    var pgResult = await managedPg.EnsureProvisionedAndRunningAsync(
-                        AppSettings.AllowLanAccess,
-                        progress,
-                        appCancellationToken);
-
-                    if (pgResult.Success)
+                    var detector = ServiceProvider!.GetRequiredService<ISystemPostgresDetector>();
+                    var portOpen = await detector.IsTcpPortOpenAsync(host, port, 1200, appCancellationToken);
+                    if (!portOpen && !string.IsNullOrWhiteSpace(AppSettings.SystemPostgresServiceName))
                     {
-                        connectionProvider.UpdateConnectionString(pgResult.ConnectionString);
-                        connectionProvider.SetServerIp("127.0.0.1");
-                        connectionProvider.SetConnectionState(true);
-                    }
-                    else
-                    {
-                        Log.Warning("Yönetilen yerel PostgreSQL başlatılamadı: {Error}", pgResult.ErrorMessage);
                         loginViewModel?.SetStartupStatus(
-                            pgResult.ErrorMessage ?? "Yerel veritabanı başlatılamadı.",
-                            isSearching: false,
-                            isFound: false,
-                            isNotFound: true);
-                        return;
+                            $"Sistem PostgreSQL servisi başlatılıyor ({AppSettings.SystemPostgresServiceName})...",
+                            isSearching: true, isFound: false, isNotFound: false);
+                        await detector.EnsureServiceRunningAsync(
+                            AppSettings.SystemPostgresServiceName,
+                            port,
+                            host,
+                            appCancellationToken);
                     }
                 }
             }
             else if (!string.IsNullOrWhiteSpace(AppSettings.PostgreSqlConnectionString))
             {
+                // Client (LAN) modu — kayıtlı ağ bağlantısını kullan
                 connectionProvider.UpdateConnectionString(AppSettings.PostgreSqlConnectionString);
             }
 
@@ -573,7 +488,7 @@ namespace KamatekCrm
             loginViewModel?.SetStartupStatus("Sunucu aranıyor...", isSearching: true, isFound: false, isNotFound: false);
 
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(appCancellationToken);
-            timeoutCts.CancelAfter(TimeSpan.FromSeconds(10));
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(40));
 
             try
             {
@@ -1203,8 +1118,6 @@ namespace KamatekCrm
                     Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "App.xaml.cs");
                 }
 
-                IManagedPostgresService? managedPostgres = null;
-
                 if (_host != null)
                 {
                     try
@@ -1224,8 +1137,37 @@ namespace KamatekCrm
                     try
                     {
                         using var backupScope = _host.Services.CreateScope();
-                        var backupService = backupScope.ServiceProvider.GetRequiredService<IBackupService>();
-                        await Task.Run(() => backupService.BackupDatabase()).WaitAsync(TimeSpan.FromSeconds(15));
+                        var exitConnProvider = backupScope.ServiceProvider.GetService<IDatabaseConnectionProvider>();
+                        var dbFactory = backupScope.ServiceProvider.GetService<IDbContextFactory<KamatekCrm.Infrastructure.Data.AppDbContext>>();
+                        bool dbReady = exitConnProvider != null
+                            && exitConnProvider.IsConnected
+                            && !string.IsNullOrWhiteSpace(exitConnProvider.GetConnectionString());
+                        if (dbReady && dbFactory != null)
+                        {
+                            using var probeCts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(2));
+                            await using var probeDb = await dbFactory.CreateDbContextAsync(probeCts.Token);
+                            dbReady = await probeDb.Database.CanConnectAsync(probeCts.Token);
+                        }
+
+                        if (!dbReady)
+                        {
+                            Log.Information("Veritabanı bağlantısı henüz hazır olmadığı için kapanış yedeği atlandı.");
+                        }
+                        else
+                        {
+                            var backupService = backupScope.ServiceProvider.GetRequiredService<IBackupService>();
+                            await Task.Run(() =>
+                            {
+                                try
+                                {
+                                    backupService.BackupDatabase();
+                                }
+                                catch (Exception innerEx)
+                                {
+                                    Log.Warning(innerEx, "Kapanış yedeği alınamadı (kritik değil)");
+                                }
+                            }).WaitAsync(TimeSpan.FromSeconds(15));
+                        }
                     }
                     catch (TimeoutException)
                     {
@@ -1235,8 +1177,6 @@ namespace KamatekCrm
                     {
                         Log.Warning(backupEx, "Yedekleme sırasında hata oluştu (kritik değil)");
                     }
-
-                    managedPostgres = _host.Services.GetService<IManagedPostgresService>();
 
                     try
                     {
@@ -1258,18 +1198,6 @@ namespace KamatekCrm
                 catch (Exception disposeEx)
                 {
                     Serilog.Log.Debug(disposeEx, "CancellationTokenSource dispose ikincil hatası: {Source}", "App.xaml.cs");
-                }
-
-                if (managedPostgres is not null)
-                {
-                    try
-                    {
-                        await managedPostgres.StopIfSinglePcModeAsync();
-                    }
-                    catch (Exception pgEx)
-                    {
-                        Log.Warning(pgEx, "Gömülü PostgreSQL durdurulurken hata oluştu");
-                    }
                 }
 
                 try
@@ -1296,6 +1224,8 @@ namespace KamatekCrm
 
         protected override void OnExit(ExitEventArgs e)
         {
+            _liveDiagnosticsSensorHost?.Dispose();
+            _liveDiagnosticsSensorHost = null;
             Log.CloseAndFlush();
             base.OnExit(e);
         }

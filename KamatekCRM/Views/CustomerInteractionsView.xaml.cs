@@ -10,6 +10,7 @@ namespace KamatekCrm.Views
         {
             InitializeComponent();
             PreviewKeyDown += OnPreviewKeyDown;
+            Unloaded += OnViewUnloaded;
         }
 
         public CustomerInteractionsView(CustomerInteractionsViewModel viewModel)
@@ -17,6 +18,13 @@ namespace KamatekCrm.Views
             InitializeComponent();
             DataContext = viewModel;
             PreviewKeyDown += OnPreviewKeyDown;
+            Unloaded += OnViewUnloaded;
+        }
+
+        private void OnViewUnloaded(object sender, System.Windows.RoutedEventArgs e)
+        {
+            PreviewKeyDown -= OnPreviewKeyDown;
+            Unloaded -= OnViewUnloaded;
         }
 
         private void PopOutButton_Click(object sender, System.Windows.RoutedEventArgs e)
@@ -25,6 +33,31 @@ namespace KamatekCrm.Views
                 "CustomerInteractions",
                 "İletişim & Talepler",
                 () => new CustomerInteractionsView { DataContext = DataContext });
+        }
+
+        private void OnAttachmentDropZoneDragOver(object sender, System.Windows.DragEventArgs e)
+        {
+            if (e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+                e.Effects = System.Windows.DragDropEffects.Copy;
+            else
+                e.Effects = System.Windows.DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private void OnAttachmentDropZoneDrop(object sender, System.Windows.DragEventArgs e)
+        {
+            if (DataContext is not CustomerInteractionsViewModel vm) return;
+            if (!e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop)) return;
+            if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is not string[] files || files.Length == 0) return;
+
+            foreach (var file in files)
+            {
+                if (!string.IsNullOrWhiteSpace(file) && vm.AddAttachmentFromFileCommand.CanExecute(file))
+                {
+                    vm.AddAttachmentFromFileCommand.Execute(file);
+                }
+            }
+            e.Handled = true;
         }
 
         private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -39,7 +72,19 @@ namespace KamatekCrm.Views
 
             if (isCtrl && e.Key == Key.N)
             {
-                vm.OpenNewDrawer();
+                if (vm.OpenComposerModeCommand.CanExecute(null))
+                    vm.OpenComposerModeCommand.Execute(null);
+                Dispatcher.BeginInvoke(() =>
+                {
+                    ComposerPhoneBox?.Focus();
+                    ComposerPhoneBox?.SelectAll();
+                });
+                e.Handled = true;
+            }
+            else if (isCtrl && e.Key == Key.F)
+            {
+                QueueSearchBox?.Focus();
+                QueueSearchBox?.SelectAll();
                 e.Handled = true;
             }
             else if (isCtrl && e.Key == Key.R)
@@ -48,9 +93,17 @@ namespace KamatekCrm.Views
                     vm.LoadInteractionsCommand.Execute(null);
                 e.Handled = true;
             }
-            else if (isCtrl && e.Key == Key.Enter && vm.HasSelectedInteraction)
+            else if (isCtrl && e.Key == Key.Enter)
             {
-                if (vm.AddThreadEntryCommand.CanExecute(null))
+                if (vm.IsComposerMode)
+                {
+                    if (vm.SaveComposerRequestCommand.CanExecute(null))
+                    {
+                        vm.SaveComposerRequestCommand.Execute(null);
+                        e.Handled = true;
+                    }
+                }
+                else if (vm.HasSelectedInteraction && vm.AddThreadEntryCommand.CanExecute(null))
                 {
                     vm.AddThreadEntryCommand.Execute(null);
                     e.Handled = true;

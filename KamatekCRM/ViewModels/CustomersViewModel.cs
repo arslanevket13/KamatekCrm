@@ -26,8 +26,10 @@ namespace KamatekCrm.ViewModels
     /// Mteri ynetimi ViewModel
     /// </summary>
     // DZELTME 1: Snf ad 'CustomersViewModel' yapld (Sonunda 's' var)
-    public partial class CustomersViewModel : KamatekCrm.ViewModels.Common.PaginationViewModel
+    public partial class CustomersViewModel : KamatekCrm.ViewModels.Common.PaginationViewModel, IDisposable
     {
+        private bool _isSubscribed;
+        private System.Threading.CancellationTokenSource? _liveSyncCts;
         private Customer? _selectedCustomer;
         private string _fullName = string.Empty;
         private string _phoneNumber = string.Empty;
@@ -52,6 +54,8 @@ namespace KamatekCrm.ViewModels
         private int _individualCount;
         private int _corporateCount;
         private int _walkInCount;
+        private readonly List<string?> _pageCursors = new() { null };
+        private (string Search, CustomerType? Type, int PageSize) _lastCursorKey = (string.Empty, null, 0);
 
         // Müşteri tipi ve ilgili alanlar (Yeni müşteri eklerken kullanılacak)
         private CustomerType _newCustomerType = CustomerType.Individual;
@@ -86,7 +90,8 @@ namespace KamatekCrm.ViewModels
                     _debouncedSearch.TriggerAsync(async token =>
                     {
                         if (token.IsCancellationRequested) return;
-                        CurrentPage = 1;
+                        ResetKeysetCursors();
+                        ResetPageWithoutRefresh();
                         await RefreshDataAsync();
                     }).SafeFireAndForget("CustomersViewModel.DebouncedSearch220ms");
                 }
@@ -100,10 +105,19 @@ namespace KamatekCrm.ViewModels
             {
                 if (SetProperty(ref _selectedTypeFilter, value))
                 {
-                    CurrentPage = 1;
+                    ResetKeysetCursors();
+                    ResetPageWithoutRefresh();
                     RefreshDataAsync().SafeFireAndForget("CustomersViewModel.RefreshDataAsync");
                 }
             }
+        }
+
+        public bool ShowPager => TotalPages > 1;
+
+        private void ResetKeysetCursors()
+        {
+            _pageCursors.Clear();
+            _pageCursors.Add(null);
         }
 
         public int TotalCustomers
@@ -392,6 +406,54 @@ namespace KamatekCrm.ViewModels
         private readonly IWorkspaceTabLauncher? _tabLauncher;
         private readonly KamatekCrm.Shared.Services.IDialogService _dialogService;
         private readonly ISavedViewService? _savedViewService;
+        private readonly ICustomerDocumentService? _customerDocumentService;
+        private readonly Helpers.DebouncedSearchController _globalFileDebouncedSearch = new(250);
+        private bool _isGlobalFileFinderOpen;
+        private string _globalFileSearchText = string.Empty;
+        private bool _isGlobalFileSearching;
+        private int _globalFileTotalCount;
+        private CustomerDocumentRowViewModel? _selectedGlobalFile;
+
+        public ObservableCollection<CustomerDocumentRowViewModel> GlobalFileResults { get; } = new();
+
+        public bool IsGlobalFileFinderOpen
+        {
+            get => _isGlobalFileFinderOpen;
+            set => SetProperty(ref _isGlobalFileFinderOpen, value);
+        }
+
+        public string GlobalFileSearchText
+        {
+            get => _globalFileSearchText;
+            set
+            {
+                if (SetProperty(ref _globalFileSearchText, value))
+                {
+                    _globalFileDebouncedSearch.TriggerAsync(async token =>
+                    {
+                        await SearchGlobalFilesAsync(token);
+                    }).SafeFireAndForget("CustomersViewModel.GlobalFileSearch");
+                }
+            }
+        }
+
+        public bool IsGlobalFileSearching
+        {
+            get => _isGlobalFileSearching;
+            private set => SetProperty(ref _isGlobalFileSearching, value);
+        }
+
+        public int GlobalFileTotalCount
+        {
+            get => _globalFileTotalCount;
+            private set => SetProperty(ref _globalFileTotalCount, value);
+        }
+
+        public CustomerDocumentRowViewModel? SelectedGlobalFile
+        {
+            get => _selectedGlobalFile;
+            set => SetProperty(ref _selectedGlobalFile, value);
+        }
 
         public ObservableCollection<SavedViewDto> SavedViews { get; } = new();
 
@@ -430,7 +492,8 @@ namespace KamatekCrm.ViewModels
             IQuotationLauncher quotationLauncher,
             KamatekCrm.Shared.Services.IDialogService dialogService,
             ISavedViewService? savedViewService = null,
-            IWorkspaceTabLauncher? tabLauncher = null)
+            IWorkspaceTabLauncher? tabLauncher = null,
+            ICustomerDocumentService? customerDocumentService = null)
         {
             _navigationService = navigationService;
             _logger = logger;
@@ -442,6 +505,7 @@ namespace KamatekCrm.ViewModels
             _quotationLauncher = quotationLauncher;
             _dialogService = dialogService;
             _savedViewService = savedViewService;
+            _customerDocumentService = customerDocumentService;
             Customers = new ObservableCollection<Customer>();
             Cities = new ObservableCollection<City>();
             Districts = new ObservableCollection<District>();
@@ -451,9 +515,61 @@ namespace KamatekCrm.ViewModels
 
             _logger.LogInformation("CustomersViewModel initialized");
 
+            if (!_isSubscribed)
+            {
+                EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
+                _isSubscribed = true;
+            }
+
             LoadCities();
             LoadSavedViewsAsync().SafeFireAndForget("CustomersViewModel.LoadSavedViewsAsync");
             RefreshDataAsync().SafeFireAndForget("CustomersViewModel.RefreshDataAsync");
+        }
+
+        private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
+        {
+            if (evt.Scope is not ("Customer" or "Interaction")) return;
+            DebounceLiveSyncRefreshAsync().SafeFireAndForget("CustomersViewModel.DebounceLiveSyncRefreshAsync");
+        }
+
+        private async Task DebounceLiveSyncRefreshAsync()
+        {
+            _liveSyncCts?.Cancel();
+            _liveSyncCts?.Dispose();
+            _liveSyncCts = new System.Threading.CancellationTokenSource();
+            var ct = _liveSyncCts.Token;
+
+            try
+            {
+                await Task.Delay(200, ct);
+                if (ct.IsCancellationRequested) return;
+                var dispatcher = Application.Current?.Dispatcher;
+                if (dispatcher != null)
+                {
+                    await dispatcher.InvokeAsync(async () =>
+                    {
+                        if (!ct.IsCancellationRequested)
+                            await RefreshDataAsync();
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Ardışık olaylar 200ms içinde birleştirildi.
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_isSubscribed)
+            {
+                EventAggregator.Instance.Unsubscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
+                _isSubscribed = false;
+            }
+            _liveSyncCts?.Cancel();
+            _liveSyncCts?.Dispose();
+            _liveSyncCts = null;
+            _globalFileDebouncedSearch.Dispose();
         }
 
         private async Task LoadSavedViewsAsync()
@@ -521,6 +637,12 @@ namespace KamatekCrm.ViewModels
             IsInspectorOpen = false;
         }
 
+        [RelayCommand]
+        private Task RefreshCustomersAsync()
+        {
+            return RefreshDataAsync();
+        }
+
         [RelayCommand(CanExecute = nameof(IsCustomerSelected))]
         private async Task ExpandSelectedCustomerToTabAsync()
         {
@@ -535,21 +657,65 @@ namespace KamatekCrm.ViewModels
             {
                 _loadingService.Show("Müşteriler yükleniyor...");
 
-                var result = await _customerReadService.GetPagedAsync(
+                var cursorKey = (SearchText ?? string.Empty, SelectedTypeFilter, PageSize);
+                if (cursorKey != _lastCursorKey)
+                {
+                    _lastCursorKey = cursorKey;
+                    ResetKeysetCursors();
+                    if (CurrentPage != 1)
+                        ResetPageWithoutRefresh();
+                }
+
+                var pageIndex = Math.Max(0, CurrentPage - 1);
+                if (pageIndex >= _pageCursors.Count)
+                {
+                    ResetPageWithoutRefresh();
+                    pageIndex = 0;
+                }
+
+                var afterCursor = _pageCursors[pageIndex];
+                var result = await _customerReadService.GetKeysetPageAsync(
                     SearchText,
                     SelectedTypeFilter,
-                    CurrentPage,
+                    afterCursor,
                     PageSize);
+
+                if (result.IsSuccess && result.Value != null &&
+                    result.Value.Items.Count == 0 && CurrentPage > 1 && result.Value.FilteredCount > 0)
+                {
+                    ResetKeysetCursors();
+                    ResetPageWithoutRefresh();
+                    pageIndex = 0;
+                    result = await _customerReadService.GetKeysetPageAsync(
+                        SearchText,
+                        SelectedTypeFilter,
+                        null,
+                        PageSize);
+                }
 
                 if (result.IsSuccess && result.Value != null)
                 {
                     var pageData = result.Value;
+
+                    var nextIndex = pageIndex + 1;
+                    if (pageData.HasMore && !string.IsNullOrEmpty(pageData.NextCursor))
+                    {
+                        if (nextIndex < _pageCursors.Count)
+                            _pageCursors[nextIndex] = pageData.NextCursor;
+                        else if (nextIndex == _pageCursors.Count)
+                            _pageCursors.Add(pageData.NextCursor);
+                    }
+                    else if (_pageCursors.Count > nextIndex)
+                    {
+                        _pageCursors.RemoveRange(nextIndex, _pageCursors.Count - nextIndex);
+                    }
 
                     TotalCustomers = pageData.TotalCustomers;
                     IndividualCount = pageData.IndividualCount;
                     CorporateCount = pageData.CorporateCount;
                     WalkInCount = pageData.WalkInCount;
                     TotalCount = pageData.FilteredCount;
+                    OnPropertyChanged(nameof(ShowPager));
 
                     Customers.Clear();
                     foreach (var item in pageData.Items)
@@ -590,71 +756,6 @@ namespace KamatekCrm.ViewModels
         // Eski metodların yerine RefreshDataAsync kullanılıyor
         // private bool FilterCustomers... (Kaldırıldı)
         // private void LoadCustomers... (Kaldırıldı)
-
-        private bool CanSaveCustomer()
-        {
-            return !string.IsNullOrWhiteSpace(FullName) &&
-                   !string.IsNullOrWhiteSpace(PhoneNumber) &&
-                   !string.IsNullOrWhiteSpace(City);
-        }
-
-        [RelayCommand(CanExecute = nameof(CanSaveCustomer))]
-        private async Task SaveCustomer()
-        {
-            try
-            {
-                _loadingService.Show("Müşteri kaydediliyor...");
-
-                var dto = new CustomerCreateUpdateDto
-                {
-                    Id = SelectedCustomer?.Id ?? 0,
-                    FullName = FullName,
-                    PhoneNumber = PhoneNumber,
-                    Email = Email,
-                    City = City,
-                    District = District,
-                    Neighborhood = Neighborhood,
-                    Street = Street,
-                    BuildingNo = BuildingNo,
-                    ApartmentNo = ApartmentNo,
-                    Type = NewCustomerType,
-                    TcKimlikNo = NewCustomerType == CustomerType.Individual ? NewTcKimlikNo : null,
-                    CompanyName = NewCustomerType == CustomerType.Corporate ? NewCompanyName : null,
-                    TaxNumber = NewCustomerType == CustomerType.Corporate ? NewTaxNumber : null,
-                    TaxOffice = NewCustomerType == CustomerType.Corporate ? NewTaxOffice : null
-                };
-
-                Result res;
-                if (SelectedCustomer != null)
-                {
-                    res = await _customerAppService.UpdateAsync(dto);
-                }
-                else
-                {
-                    var createRes = await _customerAppService.CreateAsync(dto);
-                    res = createRes.IsSuccess ? Result.Success() : Result.Failure(createRes.Error ?? "Hata");
-                }
-
-                if (res.IsSuccess)
-                {
-                    RefreshDataAsync().SafeFireAndForget("CustomersViewModel.RefreshDataAsync");
-                    ClearForm();
-                    _toastService.ShowSuccess("Müşteri başarıyla kaydedildi!");
-                }
-                else
-                {
-                    _toastService.ShowError($"Hata: {res.Error}");
-                }
-            }
-            catch (Exception ex)
-            {
-                _toastService.ShowError($"Hata: {ex.Message}");
-            }
-            finally
-            {
-                _loadingService.Hide();
-            }
-        }
 
         [RelayCommand]
         private async Task DeleteCustomer(object? parameter = null)
@@ -912,6 +1013,112 @@ namespace KamatekCrm.ViewModels
             finally
             {
                 _loadingService.Hide();
+            }
+        }
+
+        [RelayCommand]
+        private async Task ToggleGlobalFileFinderAsync()
+        {
+            IsGlobalFileFinderOpen = !IsGlobalFileFinderOpen;
+            if (IsGlobalFileFinderOpen)
+            {
+                await SearchGlobalFilesAsync(System.Threading.CancellationToken.None);
+            }
+        }
+
+        [RelayCommand]
+        private void CloseGlobalFileFinder()
+        {
+            IsGlobalFileFinderOpen = false;
+        }
+
+        [RelayCommand]
+        private void OpenGlobalFileDocument(CustomerDocumentRowViewModel? row)
+        {
+            var target = row ?? SelectedGlobalFile;
+            if (target is null || _customerDocumentService is null) return;
+
+            try
+            {
+                var fullPath = _customerDocumentService.ResolveFullPath(target.RelativePath);
+                if (string.IsNullOrWhiteSpace(fullPath) || !System.IO.File.Exists(fullPath))
+                {
+                    _toastService?.ShowWarning("Dosya diskte bulunamadı.");
+                    return;
+                }
+
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(fullPath)
+                {
+                    UseShellExecute = true
+                });
+            }
+            catch (Exception ex)
+            {
+                _toastService?.ShowError($"Dosya açılamadı: {ex.Message}");
+            }
+        }
+
+        [RelayCommand]
+        private async Task JumpToCustomerDocumentsAsync(CustomerDocumentRowViewModel? row)
+        {
+            var target = row ?? SelectedGlobalFile;
+            if (target is null || target.CustomerId <= 0) return;
+
+            try
+            {
+                var detailVm = _navigationService.NavigateTo<CustomerDetailViewModel>();
+                await detailVm.InitializeAsync(target.CustomerId, initialTabIndex: 5, focusDocumentId: target.Id);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Müşteri belgeler sekmesine geçilemedi. CustomerId={CustomerId}", target.CustomerId);
+                _toastService?.ShowError($"Belgeler sekmesi açılamadı: {ex.Message}");
+            }
+        }
+
+        private async Task SearchGlobalFilesAsync(System.Threading.CancellationToken cancellationToken)
+        {
+            if (_customerDocumentService is null)
+                return;
+
+            try
+            {
+                IsGlobalFileSearching = true;
+                var result = await _customerDocumentService.SearchAsync(new CustomerDocumentSearchQuery
+                {
+                    CustomerId = null,
+                    QueryText = GlobalFileSearchText,
+                    Page = 1,
+                    PageSize = 50
+                }, cancellationToken);
+
+                if (cancellationToken.IsCancellationRequested)
+                    return;
+
+                if (!result.IsSuccess || result.Value is null)
+                {
+                    _toastService?.ShowError(string.IsNullOrWhiteSpace(result.Error) ? "Global dosya araması başarısız." : result.Error);
+                    return;
+                }
+
+                GlobalFileTotalCount = result.Value.TotalCount;
+                GlobalFileResults.Clear();
+                foreach (var dto in result.Value.Items)
+                    GlobalFileResults.Add(new CustomerDocumentRowViewModel(dto));
+
+                SelectedGlobalFile = GlobalFileResults.FirstOrDefault();
+            }
+            catch (OperationCanceledException)
+            {
+                // Debounce iptali
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "Global dosya araması sırasında hata oluştu.");
+            }
+            finally
+            {
+                IsGlobalFileSearching = false;
             }
         }
     }

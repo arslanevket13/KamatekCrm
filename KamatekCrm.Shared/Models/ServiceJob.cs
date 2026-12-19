@@ -195,7 +195,8 @@ namespace KamatekCrm.Shared.Models
         public bool HasPendingPurchaseOrder => PurchaseOrders?.Any(p =>
             p.Status == PurchaseStatus.Pending ||
             p.Status == PurchaseStatus.Ordered ||
-            p.Status == PurchaseStatus.Shipped) ?? false;
+            p.Status == PurchaseStatus.Shipped ||
+            p.Status == PurchaseStatus.PartiallyReceived) ?? false;
 
         [NotMapped]
         public string StatusDisplay => Status switch
@@ -257,6 +258,71 @@ namespace KamatekCrm.Shared.Models
         public int? BlockedSupplierId { get; set; }
 
         public int? BlockedProductId { get; set; }
+
+        // ========== Atölye Tezgâh / Profil / Garanti / Tekrar Arıza (B1) ==========
+
+        [MaxLength(80)]
+        public string? BenchLocation { get; set; }
+
+        [MaxLength(500)]
+        public string? BenchCheckpointNote { get; set; }
+
+        public DateTime? BenchPausedAtUtc { get; set; }
+
+        public string? DeviceProfileJson { get; set; }
+
+        public int? PartWarrantyMonths { get; set; }
+
+        [MaxLength(300)]
+        public string? WarrantyScopeNote { get; set; }
+
+        public DateTime? WarrantyEndDateUtc { get; set; }
+
+        public bool IsRepeatRepair { get; set; }
+
+        public int? PreviousRelatedJobId { get; set; }
+
+        // ========== Atölye V2: Teşhis, Fiyat Onayı & Burn-in Test (R2A/R2B) ==========
+
+        [MaxLength(1000)]
+        public string? DiagnosisSummary { get; set; }
+
+        [Column(TypeName = "numeric(18,2)")]
+        public decimal? QuotedPrice { get; set; }
+
+        public DateTime? QuoteApprovedAtUtc { get; set; }
+
+        [Column(TypeName = "numeric(18,2)")]
+        public decimal? QuoteApprovedAmount { get; set; }
+
+        [MaxLength(40)]
+        public string? QuoteApprovalChannel { get; set; }
+
+        public DateTime? BurnInStartedAtUtc { get; set; }
+
+        public DateTime? BurnInTargetEndUtc { get; set; }
+
+        // ========== Evrensel Tamir İstasyonu: Dinamik Taksonomi & Akıllı Alanlar (R1A) ==========
+
+        public int? RepairDeviceCategoryId { get; set; }
+
+        public int? RepairDeviceTypeId { get; set; }
+
+        [MaxLength(120)]
+        public string? CustomCategoryName { get; set; }
+
+        [MaxLength(120)]
+        public string? CustomDeviceTypeName { get; set; }
+
+        public string? DynamicSpecsJson { get; set; }
+
+        public string? ReceivedAccessoriesJson { get; set; }
+
+        [NotMapped]
+        public string DisplayCategoryLabel => RepairTaxonomyHelper.ResolveCategoryLabel(this);
+
+        [NotMapped]
+        public string? DisplayDeviceTypeLabel => RepairTaxonomyHelper.ResolveDeviceTypeLabel(this);
 
         [NotMapped]
         public bool HasPhotos => !string.IsNullOrEmpty(PhotoPathsJson);

@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using KamatekCrm.ApplicationCore.Common;
 using KamatekCrm.ApplicationCore.DTOs.ProjectQuotes;
+using KamatekCrm.ApplicationCore.DTOs.Transactions;
 using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.ApplicationCore.Services;
@@ -11,6 +12,7 @@ using KamatekCrm.Shared.Models;
 using KamatekCrm.Shared.Models.WorkOrders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Logging;
 
 namespace KamatekCrm.Infrastructure.Services;
 
@@ -20,15 +22,24 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly IApplicationAuthorizationService _authorization;
     private readonly ICurrentUserContext _currentUser;
+    private readonly ILogger<ProjectQuoteCommandService>? _logger;
+    private readonly IPurchasingCommandService? _purchasingCommandService;
+    private readonly ICustomerLedgerService? _customerLedgerService;
 
     public ProjectQuoteCommandService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         IApplicationAuthorizationService authorization,
-        ICurrentUserContext currentUser)
+        ICurrentUserContext currentUser,
+        ILogger<ProjectQuoteCommandService>? logger = null,
+        IPurchasingCommandService? purchasingCommandService = null,
+        ICustomerLedgerService? customerLedgerService = null)
     {
         _dbContextFactory = dbContextFactory;
         _authorization = authorization;
         _currentUser = currentUser;
+        _logger = logger;
+        _purchasingCommandService = purchasingCommandService;
+        _customerLedgerService = customerLedgerService;
     }
 
     public async Task<Result<ProjectQuoteSaveResult>> SaveAsync(
@@ -108,6 +119,8 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
                           project.CustomerId == command.CustomerId &&
                           project.DiscountPercent == command.DiscountPercent &&
                           project.KdvRate == command.KdvRate &&
+                          string.Equals(project.CurrencyCode, ProjectQuotePricingPolicy.NormalizeCurrency(command.CurrencyCode), StringComparison.OrdinalIgnoreCase) &&
+                          project.ExchangeRate == (ProjectQuotePricingPolicy.NormalizeCurrency(command.CurrencyCode) == "TRY" ? 1m : command.ExchangeRate) &&
                           BusinessScopeEquals(project.ProjectScopeJson, command.ProjectScopeJson);
 
                 if (!wasNoOp)
@@ -140,12 +153,19 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
 
             if (!wasNoOp)
             {
+                var normalizedCurrency = ProjectQuotePricingPolicy.NormalizeCurrency(command.CurrencyCode);
+                var effectiveRate = normalizedCurrency == "TRY" ? 1m : Math.Max(0.000001m, command.ExchangeRate);
                 project.Title = title;
                 project.Name = string.IsNullOrWhiteSpace(project.Name) ? title : project.Name;
                 project.CustomerId = command.CustomerId;
                 project.ProjectScopeJson = command.ProjectScopeJson;
                 project.DiscountPercent = command.DiscountPercent;
                 project.KdvRate = command.KdvRate;
+                project.CurrencyCode = normalizedCurrency;
+                project.ExchangeRate = effectiveRate;
+                project.ExchangeRateDateUtc = normalizedCurrency == "TRY"
+                    ? null
+                    : (command.ExchangeRateDateUtc ?? now);
                 project.TotalBudget = pricing.NetRevenue;
                 project.TotalCost = pricing.TotalCost;
                 project.TotalProfit = pricing.TotalProfit;
@@ -186,6 +206,11 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
         catch (ProjectQuoteValidationException exception)
         {
             return await FailAsync<ProjectQuoteSaveResult>(transaction, exception.Message, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return await FailAsync<ProjectQuoteSaveResult>(transaction,
+                "Bu teklif başka bir bilgisayarda güncellendi; yenileyip tekrar deneyin.", cancellationToken);
         }
         catch (DbUpdateException exception)
         {
@@ -461,20 +486,26 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
         {
             try
             {
-                var existingJob = await context.ServiceJobs.AsNoTracking()
-                    .FirstOrDefaultAsync(job => job.ServiceProjectId == command.ProjectId &&
-                                                job.Source == "ApprovedProjectQuote" && !job.IsDeleted,
-                        cancellationToken);
-                if (existingJob is not null)
-                {
-                    if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-                    return Result.Success(new ProjectQuoteWorkOrderResult(
-                        command.ProjectId, existingJob.Id, true));
-                }
-
                 var project = await context.ServiceProjects.SingleOrDefaultAsync(
                     item => item.Id == command.ProjectId, cancellationToken)
                     ?? throw new ProjectQuoteValidationException("İş emrine dönüştürülecek teklif bulunamadı.");
+
+                // K1A PQ3 Kilit Koruması: Yalnızca ConvertedJobId veya Kurulum (Installation) iş emri kontrol edilir; DiscoveryJobId ASLA kurulum sayılmaz!
+                var existingJobId = project.ConvertedJobId ?? await context.ServiceJobs.AsNoTracking()
+                    .Where(job => job.ServiceProjectId == command.ProjectId &&
+                                  job.Source == "ApprovedProjectQuote" &&
+                                  job.WorkOrderType == WorkOrderType.Installation &&
+                                  (!project.DiscoveryJobId.HasValue || job.Id != project.DiscoveryJobId.Value) &&
+                                  !job.IsDeleted)
+                    .Select(job => (int?)job.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (existingJobId.HasValue)
+                {
+                    if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+                    return Result.Success(new ProjectQuoteWorkOrderResult(
+                        command.ProjectId, existingJobId.Value, true));
+                }
+
                 EnsureExpectedState(project, command.ExpectedRevisionNumber, command.ExpectedStatus);
                 if (project.QuoteStatus != QuoteStatus.Approved)
                     throw new ProjectQuoteValidationException("Yalnızca onaylanmış teklif iş emrine dönüştürülebilir.");
@@ -517,9 +548,10 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
                         var jsonOptions = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
                         scopeNodes = JsonSerializer.Deserialize<List<ScopeNode>>(project.ProjectScopeJson, jsonOptions);
                     }
-                    catch
+                    catch (JsonException jsonEx)
                     {
-                        // JSON çözümleme hatasında devam et
+                        _logger?.LogWarning(jsonEx, "Proje teklifi kapsam JSON verisi çözümlenemedi. ProjectId={ProjectId}", project.Id);
+                        throw new ProjectQuoteValidationException("Teklif kapsamı (JSON) bozuk olduğu için iş emri oluşturulamadı.");
                     }
                 }
 
@@ -547,11 +579,13 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
                             nodePath += $" (x{nodeMultiplier})";
                         }
 
-                        if (node.Items.Count > 0)
+                        var includedItems = node.Items.Where(item => !item.IsOptional).ToList();
+                        if (includedItems.Count > 0)
                         {
                             technicianNotesBuilder.AppendLine($"• {nodePath}:");
-                            foreach (var item in node.Items)
+                            foreach (var item in includedItems)
                             {
+                                if (item.IsOptional) continue;
                                 var totalQty = (decimal)item.Quantity * effectiveMultiplier;
                                 if (item.ProductId.HasValue && item.ProductId.Value > 0)
                                 {
@@ -625,6 +659,11 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
             {
                 return await FailAsync<ProjectQuoteWorkOrderResult>(transaction, exception.Message, cancellationToken);
             }
+            catch (DbUpdateConcurrencyException)
+            {
+                return await FailAsync<ProjectQuoteWorkOrderResult>(transaction,
+                    "Bu teklif başka bir bilgisayarda güncellendi; yenileyip tekrar deneyin.", cancellationToken);
+            }
             catch (Exception exception)
             {
                 return await FailAsync<ProjectQuoteWorkOrderResult>(transaction,
@@ -668,6 +707,411 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
                     $"Süresi dolan teklifler güncellenemedi: {exception.Message}", cancellationToken);
             }
         }, IsolationLevel.Serializable, cancellationToken);
+    }
+
+    public async Task<Result<QuotePackageTemplateDto>> SavePackageTemplateAsync(
+        SaveQuotePackageTemplateRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorization.Authorize(ApplicationPermission.ManageQuotes);
+        if (authorization.IsFailure) return Result.Failure<QuotePackageTemplateDto>(authorization.Error);
+        if (string.IsNullOrWhiteSpace(request.Name))
+            return Result.Failure<QuotePackageTemplateDto>("Paket şablonu adı boş olamaz.");
+
+        var now = DateTime.UtcNow;
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        QuotePackageTemplate entity;
+        if (request.Id > 0)
+        {
+            entity = await context.QuotePackageTemplates.SingleOrDefaultAsync(t => t.Id == request.Id, cancellationToken)
+                ?? new QuotePackageTemplate { CreatedAtUtc = now, CreatedBy = string.IsNullOrWhiteSpace(request.Actor) ? _currentUser.Username : request.Actor };
+            if (entity.Id == 0) context.QuotePackageTemplates.Add(entity);
+        }
+        else
+        {
+            entity = new QuotePackageTemplate
+            {
+                CreatedAtUtc = now,
+                CreatedBy = string.IsNullOrWhiteSpace(request.Actor) ? _currentUser.Username : request.Actor
+            };
+            context.QuotePackageTemplates.Add(entity);
+        }
+
+        entity.Name = request.Name.Trim();
+        entity.Category = string.IsNullOrWhiteSpace(request.Category) ? "Genel" : request.Category.Trim();
+        entity.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        entity.ScopeNodesJson = string.IsNullOrWhiteSpace(request.ScopeNodesJson) ? "[]" : request.ScopeNodesJson;
+        entity.DefaultDiscountPercent = Math.Clamp(request.DefaultDiscountPercent, 0m, 100m);
+        entity.DefaultKdvRate = Math.Clamp(request.DefaultKdvRate, 0m, 100m);
+        entity.UpdatedAtUtc = now;
+        entity.IsDeleted = false;
+
+        await context.SaveChangesAsync(cancellationToken);
+        return Result.Success(new QuotePackageTemplateDto(
+            entity.Id, entity.Name, entity.Category, entity.Description, entity.ScopeNodesJson,
+            entity.DefaultDiscountPercent, entity.DefaultKdvRate, entity.CreatedAtUtc, entity.CreatedBy));
+    }
+
+    public async Task<Result> SoftDeletePackageTemplateAsync(
+        int templateId,
+        string actor,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorization.Authorize(ApplicationPermission.ManageQuotes);
+        if (authorization.IsFailure) return Result.Failure(authorization.Error);
+        if (templateId <= 0) return Result.Failure("Geçerli bir şablon seçilmelidir.");
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var entity = await context.QuotePackageTemplates.SingleOrDefaultAsync(t => t.Id == templateId, cancellationToken);
+        if (entity is null) return Result.Failure("Paket şablonu bulunamadı.");
+
+        entity.IsDeleted = true;
+        entity.UpdatedAtUtc = DateTime.UtcNow;
+        await context.SaveChangesAsync(cancellationToken);
+        return Result.Success();
+    }
+
+    public async Task<Result<ApprovedQuoteConversionPreviewDto>> PreviewApprovedConversionAsync(
+        int projectId,
+        CancellationToken cancellationToken = default)
+    {
+        var authorization = _authorization.Authorize(ApplicationPermission.ManageQuotes);
+        if (authorization.IsFailure) return Result.Failure<ApprovedQuoteConversionPreviewDto>(authorization.Error);
+        if (projectId <= 0) return Result.Failure<ApprovedQuoteConversionPreviewDto>("Geçerli bir proje teklifi seçilmelidir.");
+
+        var allowCost = _authorization.IsAuthorized(ApplicationPermission.ViewCosts);
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+        var project = await context.ServiceProjects.AsNoTracking()
+            .SingleOrDefaultAsync(p => p.Id == projectId, cancellationToken);
+        if (project is null) return Result.Failure<ApprovedQuoteConversionPreviewDto>("Proje teklifi bulunamadı.");
+
+        // K1A PQ3 Kilit Koruması: DiscoveryJobId asla dönüşmüş kurulum iş emri sayılmaz!
+        var existingJobId = project.ConvertedJobId ?? await context.ServiceJobs.AsNoTracking()
+            .Where(j => j.ServiceProjectId == projectId &&
+                        j.Source == "ApprovedProjectQuote" &&
+                        j.WorkOrderType == WorkOrderType.Installation &&
+                        (!project.DiscoveryJobId.HasValue || j.Id != project.DiscoveryJobId.Value) &&
+                        !j.IsDeleted)
+            .Select(j => (int?)j.Id)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        var pricingRes = ProjectQuotePricingPolicy.CalculateWithCurrency(
+            project.ProjectScopeJson, project.DiscountPercent, project.KdvRate,
+            project.CurrencyCode, project.ExchangeRate);
+        if (pricingRes.IsFailure || pricingRes.Value is null)
+            return Result.Failure<ApprovedQuoteConversionPreviewDto>(pricingRes.Error);
+
+        var requiredByProduct = ExtractRequiredProductsExcludingOptional(project.ProjectScopeJson);
+        var productIds = requiredByProduct.Keys.ToList();
+
+        var reservables = new List<ConversionReservableItemDto>();
+        var shortages = new List<ConversionShortageItemDto>();
+
+        if (productIds.Count > 0)
+        {
+            var nowUtc = DateTime.UtcNow;
+
+            var products = await context.Products.AsNoTracking()
+                .Where(p => productIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.ProductName, p.TotalStockQuantity, p.PurchasePrice, p.SupplierId })
+                .ToListAsync(cancellationToken);
+
+            var physicalMap = await context.Inventories.AsNoTracking()
+                .Where(i => i.ProductId.HasValue && productIds.Contains(i.ProductId.Value))
+                .GroupBy(i => i.ProductId!.Value)
+                .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken);
+
+            var reservedMap = await context.StockReservations.AsNoTracking()
+                .Where(r => r.IsActive && productIds.Contains(r.ProductId) && (!r.ExpiresAt.HasValue || r.ExpiresAt.Value > nowUtc))
+                .GroupBy(r => r.ProductId)
+                .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken);
+
+            var preferredSuppliers = await context.SupplierProducts.AsNoTracking()
+                .Where(sp => productIds.Contains(sp.ProductId))
+                .OrderByDescending(sp => sp.IsPreferred)
+                .ThenBy(sp => sp.LastUnitCost)
+                .Select(sp => new { sp.ProductId, sp.SupplierId, sp.LastUnitCost })
+                .ToListAsync(cancellationToken);
+
+            var preferredByProduct = preferredSuppliers
+                .GroupBy(x => x.ProductId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            var supplierIds = products.Where(p => p.SupplierId.HasValue).Select(p => p.SupplierId!.Value)
+                .Concat(preferredByProduct.Values.Select(v => v.SupplierId))
+                .Distinct()
+                .ToList();
+
+            var supplierNames = supplierIds.Count > 0
+                ? await context.Suppliers.AsNoTracking()
+                    .Where(s => supplierIds.Contains(s.Id))
+                    .ToDictionaryAsync(s => s.Id, s => s.CompanyName, cancellationToken)
+                : new Dictionary<int, string>();
+
+            foreach (var prod in products)
+            {
+                var reqQty = requiredByProduct[prod.Id];
+                var physical = physicalMap.TryGetValue(prod.Id, out var phy) ? phy : prod.TotalStockQuantity;
+                var activeRes = reservedMap.TryGetValue(prod.Id, out var resQty) ? resQty : 0;
+                var available = Math.Max(0, physical - activeRes);
+                var toReserve = Math.Min(reqQty, available);
+                var shortage = Math.Max(0, reqQty - available);
+
+                if (toReserve > 0)
+                {
+                    reservables.Add(new ConversionReservableItemDto(prod.Id, prod.ProductName, reqQty, available, toReserve));
+                }
+
+                if (shortage > 0)
+                {
+                    int? supId = preferredByProduct.TryGetValue(prod.Id, out var pref) ? pref.SupplierId : prod.SupplierId;
+                    string? supName = supId.HasValue && supplierNames.TryGetValue(supId.Value, out var sn) ? sn : null;
+                    decimal estCost = allowCost
+                        ? (preferredByProduct.TryGetValue(prod.Id, out var pref2) && pref2.LastUnitCost > 0m ? pref2.LastUnitCost : prod.PurchasePrice)
+                        : 0m;
+                    shortages.Add(new ConversionShortageItemDto(prod.Id, prod.ProductName, shortage, supId, supName, estCost));
+                }
+            }
+        }
+
+        return Result.Success(new ApprovedQuoteConversionPreviewDto(
+            project.Id,
+            project.QuoteNumber ?? project.ProjectCode,
+            existingJobId.HasValue,
+            existingJobId,
+            requiredByProduct.Count,
+            reservables,
+            shortages,
+            shortages.Count(s => !s.SupplierId.HasValue),
+            pricingRes.Value.GrandTotal,
+            pricingRes.Value.CurrencyCode,
+            pricingRes.Value.ExchangeRate,
+            pricingRes.Value.GrandTotalTryEquivalent));
+    }
+
+    public async Task<Result<ApprovedQuoteConversionResult>> ExecuteApprovedConversionAsync(
+        ApprovedQuoteConversionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var quoteAuth = _authorization.Authorize(ApplicationPermission.ManageQuotes);
+        if (quoteAuth.IsFailure) return Result.Failure<ApprovedQuoteConversionResult>(quoteAuth.Error);
+        var jobAuth = _authorization.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (jobAuth.IsFailure) return Result.Failure<ApprovedQuoteConversionResult>(jobAuth.Error);
+        if (request.IdempotencyKey == Guid.Empty)
+            return Result.Failure<ApprovedQuoteConversionResult>("İşlem anahtarı oluşturulamadı.");
+
+        var previewRes = await PreviewApprovedConversionAsync(request.ProjectId, cancellationToken);
+        if (previewRes.IsFailure || previewRes.Value is null)
+            return Result.Failure<ApprovedQuoteConversionResult>(previewRes.Error);
+        var preview = previewRes.Value;
+        if (preview.IsAlreadyConverted)
+            return Result.Failure<ApprovedQuoteConversionResult>($"Bu teklif daha önce #{preview.ExistingJobId} iş emrine dönüştürülmüş.");
+
+        // Adım 1: Kurulum İş Emri (kendi atomik transaction'ında — nested transaction yok!)
+        var workOrderRes = await ConvertApprovedToWorkOrderAsync(
+            new ConvertApprovedQuoteToWorkOrderCommand(
+                request.IdempotencyKey, request.ProjectId, request.ExpectedRevisionNumber, QuoteStatus.Approved),
+            cancellationToken);
+        if (workOrderRes.IsFailure || workOrderRes.Value is null)
+            return Result.Failure<ApprovedQuoteConversionResult>(workOrderRes.Error);
+
+        var jobId = workOrderRes.Value.WorkOrderId;
+        var nowUtc = DateTime.UtcNow;
+        int customerId = 0;
+
+        // Proje dönüşüm izini kaydet (ayrı kısa DbContext)
+        await using (var updateCtx = await _dbContextFactory.CreateDbContextAsync(cancellationToken))
+        {
+            var project = await updateCtx.ServiceProjects.SingleOrDefaultAsync(p => p.Id == request.ProjectId, cancellationToken);
+            if (project is not null)
+            {
+                customerId = project.CustomerId ?? 0;
+                project.ConvertedJobId = jobId;
+                project.ConvertedAtUtc = nowUtc;
+                project.DepositAmount = Math.Max(0m, request.DepositAmount);
+                await updateCtx.SaveChangesAsync(cancellationToken);
+            }
+        }
+
+        var warnings = new List<string>();
+        var createdPoNumbers = new List<string>();
+        var unassignedNames = preview.ShortageItems.Where(s => !s.SupplierId.HasValue).Select(s => s.ProductName).ToList();
+        int reservedLineCount = 0;
+
+        // Adım 2: Stok Rezervasyonu (UTC, ayrı kısa DbContext)
+        if (request.ReserveAvailableStock && preview.ReservableItems.Count > 0)
+        {
+            try
+            {
+                await using var resCtx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+                var defaultWarehouseId = await resCtx.Warehouses.AsNoTracking()
+                    .Where(w => w.IsActive)
+                    .OrderBy(w => w.Id)
+                    .Select(w => (int?)w.Id)
+                    .FirstOrDefaultAsync(cancellationToken) ?? 1;
+
+                var expiresUtc = nowUtc.AddDays(request.ReservationDays > 0 ? request.ReservationDays : 14);
+                foreach (var item in preview.ReservableItems.Where(i => i.ToReserveQty > 0))
+                {
+                    resCtx.StockReservations.Add(new StockReservation
+                    {
+                        ProductId = item.ProductId,
+                        WarehouseId = defaultWarehouseId,
+                        Quantity = item.ToReserveQty,
+                        ReferenceType = "ProjectQuote",
+                        ReferenceId = $"{request.ProjectId}:{jobId}",
+                        ReservedAt = nowUtc,
+                        ExpiresAt = expiresUtc,
+                        IsActive = true,
+                        ReservedBy = _currentUser.Username
+                    });
+                    reservedLineCount++;
+                }
+
+                await resCtx.SaveChangesAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Teklif dönüşümünde stok rezervasyonu tamamlanamadı. ProjectId={ProjectId}", request.ProjectId);
+                warnings.Add($"Stok rezervasyonu kısmen başarısız: {ex.GetBaseException().Message}");
+            }
+        }
+
+        // Adım 3: Eksik Parçalar İçin Tedarikçiye Göre Gruplu Draft PO (kendi transaction'ında!)
+        if (request.CreateShortageDraftPos && preview.ShortageItems.Any(s => s.SupplierId.HasValue))
+        {
+            if (_purchasingCommandService is null)
+            {
+                warnings.Add("Satın alma servisi bulunamadığı için eksik parça PO'ları açılamadı.");
+            }
+            else
+            {
+                var groups = preview.ShortageItems
+                    .Where(s => s.SupplierId.HasValue && s.SupplierId.Value > 0 && s.ShortageQty > 0)
+                    .GroupBy(s => s.SupplierId!.Value);
+
+                foreach (var grp in groups)
+                {
+                    var poNo = $"PO-PQ{request.ProjectId}-S{grp.Key}-{nowUtc:HHmmss}";
+                    var lines = grp.Select(s => new PurchaseLineInput(
+                        s.ProductId,
+                        s.ProductName,
+                        s.ShortageQty,
+                        s.EstimatedUnitCost,
+                        0m,
+                        20m,
+                        Math.Round(s.EstimatedUnitCost * s.ShortageQty, 2, MidpointRounding.AwayFromZero))).ToList();
+
+                    var poRes = await _purchasingCommandService.CreatePurchaseAsync(new CreatePurchaseCommand(
+                        grp.Key,
+                        poNo,
+                        nowUtc,
+                        lines,
+                        $"Proje Teklifi #{preview.QuoteNumber} (İş Emri #{jobId}) eksik malzeme",
+                        _currentUser.Username,
+                        $"PQ3-PO-{request.IdempotencyKey:N}-S{grp.Key}",
+                        ReceiveImmediately: false), cancellationToken);
+
+                    if (poRes.IsSuccess)
+                        createdPoNumbers.Add(poNo);
+                    else
+                        warnings.Add($"Tedarikçi #{grp.Key} için PO açılamadı: {poRes.Error}");
+                }
+            }
+        }
+
+        // Adım 4: Opsiyonel Kapora / Cari Borçlandırma (kendi transaction'ında, döviz TRY korumalı!)
+        string? ledgerSummary = null;
+        if (request.PostToCustomerLedger && customerId > 0)
+        {
+            if (_customerLedgerService is null)
+            {
+                warnings.Add("Müşteri cari servisi bulunamadığı için cari/kapora kaydı işlenemedi.");
+            }
+            else
+            {
+                var isForeign = !string.Equals(preview.CurrencyCode, "TRY", StringComparison.OrdinalIgnoreCase);
+                var totalTry = preview.GrandTotalTryEquivalent;
+                var depositTry = isForeign
+                    ? Math.Round(Math.Max(0m, request.DepositAmount) * preview.ExchangeRate, 2, MidpointRounding.AwayFromZero)
+                    : Math.Round(Math.Max(0m, request.DepositAmount), 2, MidpointRounding.AwayFromZero);
+
+                var fxNote = isForeign
+                    ? $" ({preview.GrandTotal:N2} {preview.CurrencyCode} @ {preview.ExchangeRate:N4})"
+                    : string.Empty;
+
+                var debtRes = await _customerLedgerService.AddDebtOrInstallmentPlanAsync(new CreateDebtRequest
+                {
+                    CustomerId = customerId,
+                    TotalAmount = totalTry,
+                    DueDateUtc = nowUtc.AddDays(30),
+                    Description = $"Proje Teklifi #{preview.QuoteNumber} Kurulum İş Emri #{jobId}{fxNote}",
+                    ReferenceNo = preview.QuoteNumber,
+                    ServiceJobId = jobId,
+                    InstallmentCount = 1,
+                    DownPaymentAmount = depositTry,
+                    DownPaymentMethodCode = string.IsNullOrWhiteSpace(request.DepositPaymentMethodCode) ? "Cash" : request.DepositPaymentMethodCode,
+                    PerformedBy = _currentUser.Username
+                }, cancellationToken);
+
+                if (debtRes.IsSuccess)
+                    ledgerSummary = depositTry > 0m
+                        ? $"Cari borç: ₺{totalTry:N2}, Kapora: ₺{depositTry:N2}"
+                        : $"Cari borç: ₺{totalTry:N2}";
+                else
+                    warnings.Add($"Cari/kapora işlenemedi: {debtRes.Error}");
+            }
+        }
+
+        return Result.Success(new ApprovedQuoteConversionResult(
+            request.ProjectId,
+            jobId,
+            $"JOB-{jobId}",
+            reservedLineCount,
+            createdPoNumbers,
+            unassignedNames,
+            ledgerSummary,
+            warnings));
+    }
+
+    private static Dictionary<int, int> ExtractRequiredProductsExcludingOptional(string? scopeJson)
+    {
+        var result = new Dictionary<int, int>();
+        if (string.IsNullOrWhiteSpace(scopeJson)) return result;
+
+        List<ScopeNode>? roots;
+        try
+        {
+            roots = JsonSerializer.Deserialize<List<ScopeNode>>(
+                scopeJson, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        }
+        catch (JsonException)
+        {
+            return result;
+        }
+
+        if (roots is null) return result;
+
+        void Walk(ScopeNode node, int cumulativeMultiplier)
+        {
+            var effective = cumulativeMultiplier * Math.Max(1, node.Multiplier);
+            foreach (var item in node.Items)
+            {
+                if (item.IsOptional || !item.ProductId.HasValue || item.ProductId.Value <= 0 || item.Quantity <= 0)
+                    continue;
+                var qty = item.Quantity * effective;
+                result[item.ProductId.Value] = result.TryGetValue(item.ProductId.Value, out var cur) ? cur + qty : qty;
+            }
+            foreach (var child in node.Children)
+                Walk(child, effective);
+        }
+
+        foreach (var root in roots) Walk(root, 1);
+        return result;
     }
 
     private static async Task<Result<ProjectQuoteSaveResult>> BuildReplayResultAsync(

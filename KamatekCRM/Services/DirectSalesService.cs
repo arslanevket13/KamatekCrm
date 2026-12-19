@@ -32,7 +32,8 @@ public sealed class DirectSalesService : IDirectSalesService
         IEnumerable<PosPaymentEntry> payments,
         string? notes,
         string? currentUserName,
-        string idempotencyKey)
+        string idempotencyKey,
+        bool holdInStoreAsCustody = false)
     {
         var command = new CompleteSaleCommand(
             customerId,
@@ -49,7 +50,9 @@ public sealed class DirectSalesService : IDirectSalesService
             payments.Select(item => new PaymentAllocationInput(item.PaymentMethod, item.Amount, item.Reference)).ToList(),
             notes,
             currentUserName ?? "Kasiyer",
-            idempotencyKey);
+            idempotencyKey,
+            DeferPhysicalStockDeduction: holdInStoreAsCustody,
+            CreateCustomerCustodyReservations: holdInStoreAsCustody);
 
         var result = await _transactions.CompleteSaleAsync(command);
         if (result.IsFailure || result.Value is null)
@@ -63,6 +66,33 @@ public sealed class DirectSalesService : IDirectSalesService
         return await context.SalesOrders.AsNoTracking()
             .Include(order => order.Items)
             .Include(order => order.Payments)
+            .Include(order => order.Warehouse)
+            .Include(order => order.Customer)
             .SingleAsync(order => order.Id == result.Value.SalesOrderId);
+    }
+
+    public async Task<SalesOrder?> GetSalesOrderForReceiptAsync(int salesOrderId)
+    {
+        if (salesOrderId <= 0) return null;
+        await using var context = await _dbContextFactory.CreateDbContextAsync();
+        return await context.SalesOrders.AsNoTracking()
+            .Include(order => order.Items)
+            .Include(order => order.Payments)
+            .Include(order => order.Warehouse)
+            .Include(order => order.Customer)
+            .FirstOrDefaultAsync(order => order.Id == salesOrderId);
+    }
+
+    public async Task<SalesReturn?> GetSalesReturnForReceiptAsync(int salesReturnId)
+    {
+        if (salesReturnId <= 0) return null;
+        await using var context = await _dbContextFactory.CreateDbContextAsync();
+        return await context.SalesReturns.AsNoTracking()
+            .Include(r => r.Items)
+                .ThenInclude(i => i.SalesOrderItem)
+            .Include(r => r.Payments)
+            .Include(r => r.SalesOrder)
+                .ThenInclude(o => o.Items)
+            .FirstOrDefaultAsync(r => r.Id == salesReturnId);
     }
 }

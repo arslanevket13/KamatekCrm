@@ -294,7 +294,7 @@
     <SolidColorBrush x:Key="ThemeErrorLight" Color="#F87171" Opacity="0.18"/>
     <SolidColorBrush x:Key="ThemeInfoLight" Color="#60A5FA" Opacity="0.18"/>
     <SolidColorBrush x:Key="AlternatingRowBrush" Color="#14FFFFFF"/>
-    <SolidColorBrush x:Key="TextOnStatusBrush" Color="#0B1220"/>
+    <SolidColorBrush x:Key="TextOnStatusBrush" Color="#F1F5F9"/>
 
     <!-- ─────────── GLOBAL DESIGN SYSTEM v2 TOKENS (GLASSMORPHISM) ─────────── -->
     <SolidColorBrush x:Key="DsCanvasBrush" Color="#0F172A"/>
@@ -333,7 +333,7 @@
     <!-- Solid High-Contrast Boxy Filter Button Tokens (Phase 12B) -->
     <SolidColorBrush x:Key="DsFilterActiveNeutralBgBrush" Color="#475569"/>
     <SolidColorBrush x:Key="DsFilterActiveAccentBgBrush" Color="#2563EB"/>
-    <SolidColorBrush x:Key="DsFilterActiveSuccessBgBrush" Color="#16A34A"/>
+    <SolidColorBrush x:Key="DsFilterActiveSuccessBgBrush" Color="#15803D"/>
     <SolidColorBrush x:Key="DsFilterActiveWarningBgBrush" Color="#D97706"/>
     <SolidColorBrush x:Key="DsFilterActiveCriticalBgBrush" Color="#DC2626"/>
     <SolidColorBrush x:Key="DsFilterActiveInfoBgBrush" Color="#0284C7"/>

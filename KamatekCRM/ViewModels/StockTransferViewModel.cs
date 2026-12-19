@@ -26,6 +26,32 @@ namespace KamatekCrm.ViewModels
         private int _availableStock;
         private string _statusMessage = string.Empty;
         private bool _isActionSuccessful;
+        private string _serialNumber = string.Empty;
+        private string _productSearchText = string.Empty;
+        private System.Threading.CancellationTokenSource? _productSearchCts;
+
+        public ObservableCollection<VehicleStockSummaryItem> VehicleStockItems { get; } = new();
+
+        public string SerialNumber
+        {
+            get => _serialNumber;
+            set => SetProperty(ref _serialNumber, value);
+        }
+
+        public string ProductSearchText
+        {
+            get => _productSearchText;
+            set
+            {
+                if (SetProperty(ref _productSearchText, value))
+                {
+                    _productSearchCts?.Cancel();
+                    _productSearchCts = new System.Threading.CancellationTokenSource();
+                    var token = _productSearchCts.Token;
+                    DebouncedSearchProductsAsync(token).SafeFireAndForget("StockTransferViewModel.DebouncedSearchProductsAsync");
+                }
+            }
+        }
 
         public ObservableCollection<Warehouse> Warehouses { get; set; }
         public ObservableCollection<Product> Products { get; set; }
@@ -136,10 +162,83 @@ namespace KamatekCrm.ViewModels
         {
             _inventoryDomainService = inventoryDomainService;
             _dbContextFactory = dbContextFactory;
-            
-            using var context = _dbContextFactory.CreateDbContext();
-            Warehouses = new ObservableCollection<Warehouse>(context.Warehouses.Where(w => w.IsActive).ToList());
-            Products = new ObservableCollection<Product>(context.Products.ToList());
+
+            Warehouses = new ObservableCollection<Warehouse>();
+            Products = new ObservableCollection<Product>();
+            LoadInitialDataAsync().SafeFireAndForget("StockTransferViewModel.LoadInitialDataAsync");
+        }
+
+        private async Task LoadInitialDataAsync()
+        {
+            try
+            {
+                await using var context = await _dbContextFactory.CreateDbContextAsync();
+                var warehouses = await context.Warehouses
+                    .AsNoTracking()
+                    .Where(w => w.IsActive)
+                    .OrderBy(w => w.Name)
+                    .Take(200)
+                    .ToListAsync();
+
+                var products = await context.Products
+                    .AsNoTracking()
+                    .OrderBy(p => p.ProductName)
+                    .Take(200)
+                    .ToListAsync();
+
+                Warehouses.Clear();
+                foreach (var w in warehouses) Warehouses.Add(w);
+
+                Products.Clear();
+                foreach (var p in products) Products.Add(p);
+
+                var vehicleStocks = await _inventoryDomainService.GetVehicleStockSummaryAsync();
+                VehicleStockItems.Clear();
+                foreach (var v in vehicleStocks) VehicleStockItems.Add(v);
+            }
+            catch (Exception ex)
+            {
+                StatusMessage = $"Depo ve ürün listesi yüklenemedi: {ex.Message}";
+                IsActionSuccessful = false;
+            }
+        }
+
+        private async Task DebouncedSearchProductsAsync(System.Threading.CancellationToken token)
+        {
+            try
+            {
+                await Task.Delay(250, token);
+                if (token.IsCancellationRequested) return;
+
+                await using var context = await _dbContextFactory.CreateDbContextAsync(token);
+                var query = context.Products.AsNoTracking().AsQueryable();
+                if (!string.IsNullOrWhiteSpace(ProductSearchText))
+                {
+                    var term = ProductSearchText.Trim().ToLower();
+                    query = query.Where(p =>
+                        (p.ProductName != null && p.ProductName.ToLower().Contains(term)) ||
+                        (p.SKU != null && p.SKU.ToLower().Contains(term)) ||
+                        (p.Barcode != null && p.Barcode.ToLower().Contains(term)));
+                }
+
+                var matched = await query
+                    .OrderBy(p => p.ProductName)
+                    .Take(100)
+                    .ToListAsync(token);
+
+                if (token.IsCancellationRequested) return;
+
+                Products.Clear();
+                foreach (var p in matched) Products.Add(p);
+            }
+            catch (System.OperationCanceledException cancelEx)
+            {
+                Serilog.Log.Debug(cancelEx, "Transfer ürün araması iptal edildi.");
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"[StockTransfer.SearchProducts] {ex.Message}");
+            }
         }
 
         private bool CanExecuteTransfer()

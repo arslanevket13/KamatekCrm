@@ -1,0 +1,101 @@
+<UserControl x:Class="KamatekCrm.Components.LogoUploadControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+             x:Name="RootControl"
+             AllowDrop="True"
+             DragOver="OnControlDragOver"
+             DragLeave="OnControlDragLeave"
+             Drop="OnControlDrop">
+    <Border x:Name="DropZoneBorder"
+            CornerRadius="10"
+            Padding="10"
+            Background="{DynamicResource DsCanvasBrush}"
+            BorderBrush="{DynamicResource DsDividerBrush}"
+            BorderThickness="1"
+            Cursor="Hand"
+            MouseLeftButtonUp="OnDropZoneClick"
+            AutomationProperties.Name="Logo yükleme alanı">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Rounded Preview / Monogram Fallback -->
+            <Border Grid.Column="0"
+                    Width="{Binding PreviewSize, ElementName=RootControl}"
+                    Height="{Binding PreviewSize, ElementName=RootControl}"
+                    CornerRadius="10"
+                    Background="{DynamicResource ThemePrimaryLight}"
+                    BorderBrush="{DynamicResource DsDividerBrush}"
+                    BorderThickness="1"
+                    ClipToBounds="True"
+                    Margin="0,0,12,0"
+                    VerticalAlignment="Center">
+                <Grid>
+                    <TextBlock x:Name="MonogramTextBlock"
+                               Text="{Binding MonogramText, ElementName=RootControl}"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               Foreground="{DynamicResource ThemePrimary}"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Center"/>
+                    <Image x:Name="PreviewImage"
+                           Source="{Binding EffectivePreviewImage, ElementName=RootControl}"
+                           Stretch="Uniform"
+                           Margin="4"
+                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                </Grid>
+            </Border>
+
+            <!-- Info + Inherited Badge -->
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding TitleText, ElementName=RootControl}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource DsTextPrimaryBrush}"
+                               VerticalAlignment="Center"/>
+                    <Border x:Name="InheritedBadge"
+                            Margin="8,0,0,0"
+                            Padding="6,2"
+                            CornerRadius="8"
+                            Background="{DynamicResource StatusInfoBg}"
+                            Visibility="Collapsed">
+                        <TextBlock Text="{Binding InheritedBadgeText, ElementName=RootControl}"
+                                   FontSize="10"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource StatusInfoFg}"/>
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="{Binding SubtitleText, ElementName=RootControl}"
+                           FontSize="11"
+                           Foreground="{DynamicResource DsTextSecondaryBrush}"
+                           TextWrapping="Wrap"
+                           Margin="0,2,0,0"/>
+            </StackPanel>
+
+            <!-- Action Buttons -->
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                <ui:Button Content="Seç"
+                           Icon="{ui:SymbolIcon Folder24}"
+                           Appearance="Secondary"
+                           Height="30"
+                           Padding="10,0"
+                           Click="OnBrowseButtonClick"
+                           AutomationProperties.Name="Logo dosyası seç"/>
+                <ui:Button x:Name="RemoveButton"
+                           Content="Kaldır"
+                           Appearance="Secondary"
+                           Height="30"
+                           Padding="8,0"
+                           Margin="6,0,0,0"
+                           Visibility="Collapsed"
+                           Click="OnRemoveButtonClick"
+                           AutomationProperties.Name="Logoyu kaldır"/>
+            </StackPanel>
+        </Grid>
+    </Border>
+</UserControl>

@@ -165,10 +165,15 @@ public sealed class StockCountReadService : IStockCountReadService
     public async Task<Result<IReadOnlyList<StockCountHistoryLineDto>>> GetHistoryDetailAsync(
         int? sessionId,
         string referenceNumber,
+        int skip = 0,
+        int take = 200,
         CancellationToken cancellationToken = default)
     {
         var authorization = AuthorizeRead();
         if (authorization.IsFailure) return Result.Failure<IReadOnlyList<StockCountHistoryLineDto>>(authorization.Error);
+
+        var safeSkip = Math.Max(0, skip);
+        var safeTake = Math.Clamp(take, 1, 500);
 
         await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         if (sessionId.HasValue)
@@ -176,6 +181,8 @@ public sealed class StockCountReadService : IStockCountReadService
             var rows = await context.StockCountSessionItems.AsNoTracking()
                 .Where(item => item.StockCountSessionId == sessionId.Value)
                 .OrderBy(item => item.ProductName)
+                .Skip(safeSkip)
+                .Take(safeTake)
                 .Select(item => new StockCountHistoryLineDto(
                     item.ProductCode,
                     item.ProductName,
@@ -192,6 +199,8 @@ public sealed class StockCountReadService : IStockCountReadService
         var legacyRows = await context.StockTransactions.AsNoTracking()
             .Where(item => item.ReferenceId == referenceNumber)
             .OrderBy(item => item.Product!.ProductName)
+            .Skip(safeSkip)
+            .Take(safeTake)
             .Select(item => new StockCountHistoryLineDto(
                 item.Product != null ? item.Product.SKU : $"P-{item.ProductId}",
                 item.Product != null ? item.Product.ProductName : "Ürün",

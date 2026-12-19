@@ -19,30 +19,46 @@ namespace KamatekCrm.API.Controllers
             _context = context;
         }
 
-        /// <summary>Tedarikçi listesi</summary>
+        /// <summary>Tedarikçi listesi (sayfalı, AsNoTracking)</summary>
         [HttpGet]
-        public async Task<IActionResult> GetSuppliers([FromQuery] string? search, [FromQuery] bool? isActive)
+        public async Task<IActionResult> GetSuppliers(
+            [FromQuery] string? search,
+            [FromQuery] bool? isActive,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 40)
         {
-            var query = _context.Suppliers.AsQueryable();
+            var safePage = Math.Max(1, page);
+            var safePageSize = Math.Clamp(pageSize, 1, 100);
+            var query = _context.Suppliers.AsNoTracking().Where(s => !s.IsDeleted);
 
-            if (!string.IsNullOrEmpty(search))
+            if (!string.IsNullOrWhiteSpace(search))
             {
-                search = search.ToLower();
-                query = query.Where(s => s.Name.ToLower().Contains(search) ||
-                                         s.CompanyName.ToLower().Contains(search));
+                var term = search.Trim().ToLower();
+                query = query.Where(s => s.Name.ToLower().Contains(term) ||
+                                         s.CompanyName.ToLower().Contains(term) ||
+                                         s.TaxNumber.ToLower().Contains(term));
             }
             if (isActive.HasValue) query = query.Where(s => s.IsActive == isActive.Value);
 
-            var suppliers = await query.OrderBy(s => s.Name).ToListAsync();
-            return Ok(ApiResponse<object>.Ok(suppliers));
+            var total = await query.CountAsync();
+            var suppliers = await query
+                .OrderBy(s => s.CompanyName)
+                .ThenBy(s => s.Id)
+                .Skip((safePage - 1) * safePageSize)
+                .Take(safePageSize)
+                .ToListAsync();
+
+            var pagination = new PaginationMeta { Page = safePage, PageSize = safePageSize, TotalCount = total };
+            return Ok(ApiResponse<object>.Ok(suppliers, pagination));
         }
 
         [HttpGet("{id}")]
         public async Task<IActionResult> GetSupplier(int id)
         {
-            var supplier = await _context.Suppliers
-                .Include(s => s.PurchaseOrders)
-                .FirstOrDefaultAsync(s => s.Id == id);
+            var supplier = await _context.Suppliers.AsNoTracking()
+                .Where(s => s.Id == id && !s.IsDeleted)
+                .Include(s => s.PurchaseOrders.OrderByDescending(po => po.OrderDate).Take(50))
+                .FirstOrDefaultAsync();
             if (supplier == null) return NotFound();
             return Ok(ApiResponse<Supplier>.Ok(supplier));
         }
@@ -61,8 +77,20 @@ namespace KamatekCrm.API.Controllers
         {
             if (id != supplier.Id) return BadRequest();
             var existing = await _context.Suppliers.FindAsync(id);
-            if (existing == null) return NotFound();
-            _context.Entry(existing).CurrentValues.SetValues(supplier);
+            if (existing == null || existing.IsDeleted) return NotFound();
+
+            // Yalnız profil alanları güncellenir; Balance asla PUT isteğinden ezilmez
+            existing.Name = supplier.Name;
+            existing.CompanyName = supplier.CompanyName;
+            existing.ContactPerson = supplier.ContactPerson;
+            existing.Phone = supplier.Phone;
+            existing.Email = supplier.Email;
+            existing.Address = supplier.Address;
+            existing.TaxNumber = supplier.TaxNumber;
+            existing.PaymentTermDays = Math.Max(0, supplier.PaymentTermDays);
+            existing.CreditLimit = Math.Max(0m, supplier.CreditLimit);
+            existing.Iban = supplier.Iban;
+            existing.IsActive = supplier.IsActive;
             existing.ModifiedDate = DateTime.UtcNow;
             await _context.SaveChangesAsync();
             return NoContent();
@@ -72,20 +100,30 @@ namespace KamatekCrm.API.Controllers
         public async Task<IActionResult> DeleteSupplier(int id)
         {
             var supplier = await _context.Suppliers.FindAsync(id);
-            if (supplier == null) return NotFound();
-            supplier.IsActive = false; // soft deactivate
+            if (supplier == null || supplier.IsDeleted) return NotFound();
+            if (supplier.Balance != 0m) return BadRequest("Bakiyesi sıfır olmayan tedarikçi silinemez.");
+            supplier.IsActive = false;
+            supplier.IsDeleted = true;
+            supplier.DeletedAt = DateTime.UtcNow;
             supplier.ModifiedDate = DateTime.UtcNow;
             await _context.SaveChangesAsync();
             return NoContent();
         }
 
-        /// <summary>Tedarikçi bakiye özeti</summary>
+        /// <summary>Tedarikçi bakiye özeti (sayfalı, AsNoTracking)</summary>
         [HttpGet("balances")]
-        public async Task<IActionResult> GetSupplierBalances()
+        public async Task<IActionResult> GetSupplierBalances([FromQuery] int page = 1, [FromQuery] int pageSize = 50)
         {
-            var balances = await _context.Suppliers
-                .Where(s => s.IsActive)
+            var safePage = Math.Max(1, page);
+            var safePageSize = Math.Clamp(pageSize, 1, 200);
+            var query = _context.Suppliers.AsNoTracking()
+                .Where(s => !s.IsDeleted && s.IsActive);
+
+            var total = await query.CountAsync();
+            var balances = await query
                 .OrderByDescending(s => s.Balance)
+                .Skip((safePage - 1) * safePageSize)
+                .Take(safePageSize)
                 .Select(s => new
                 {
                     s.Id,
@@ -98,7 +136,8 @@ namespace KamatekCrm.API.Controllers
                 })
                 .ToListAsync();
 
-            return Ok(ApiResponse<object>.Ok(balances));
+            var pagination = new PaginationMeta { Page = safePage, PageSize = safePageSize, TotalCount = total };
+            return Ok(ApiResponse<object>.Ok(balances, pagination));
         }
     }
 }

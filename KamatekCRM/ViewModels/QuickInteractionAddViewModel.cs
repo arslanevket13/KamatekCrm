@@ -132,7 +132,7 @@ namespace KamatekCrm.ViewModels
                 {
                     if (value && !FollowUpDate.HasValue)
                     {
-                        FollowUpDate = DateTime.Now.AddDays(1);
+                        FollowUpDate = DateTime.UtcNow.AddDays(1).ToLocalTime();
                     }
                     else if (!value)
                     {
@@ -318,7 +318,7 @@ namespace KamatekCrm.ViewModels
                 DateTime? followUpUtc = null;
                 if (RequiresFollowUp)
                 {
-                    var d = FollowUpDate ?? DateTime.Now.AddDays(1);
+                    var d = FollowUpDate ?? DateTime.UtcNow.AddDays(1).ToLocalTime();
                     followUpUtc = d.Kind switch
                     {
                         DateTimeKind.Utc => d,

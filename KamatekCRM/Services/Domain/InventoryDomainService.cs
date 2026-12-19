@@ -778,11 +778,35 @@ namespace KamatekCrm.Services.Domain
         {
             using var unitOfWork = new UnitOfWork(_dbContextFactory);
             var context = unitOfWork.Context;
+            var nowUtc = DateTime.UtcNow;
 
             return await context.StockReservations
+                .AsNoTracking()
                 .Where(r => r.ProductId == productId && r.WarehouseId == warehouseId && r.IsActive)
-                .Where(r => !r.ExpiresAt.HasValue || r.ExpiresAt > DateTime.Now)
+                .Where(r => !r.ExpiresAt.HasValue || r.ExpiresAt > nowUtc)
                 .SumAsync(r => r.Quantity, cancellationToken);
+        }
+
+        public async Task<Dictionary<int, int>> GetReservedQuantitiesByProductIdsAsync(IEnumerable<int> productIds, CancellationToken cancellationToken = default)
+        {
+            var ids = productIds?
+                .Where(id => id > 0)
+                .Distinct()
+                .ToList();
+
+            if (ids == null || ids.Count == 0)
+                return new Dictionary<int, int>();
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var nowUtc = DateTime.UtcNow;
+
+            return await context.StockReservations
+                .AsNoTracking()
+                .Where(r => ids.Contains(r.ProductId) && r.IsActive)
+                .Where(r => !r.ExpiresAt.HasValue || r.ExpiresAt > nowUtc)
+                .GroupBy(r => r.ProductId)
+                .Select(g => new { ProductId = g.Key, Total = g.Sum(r => r.Quantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Total, cancellationToken);
         }
 
         // ======================== STOK GÖRSELLERİ ========================
@@ -802,7 +826,7 @@ namespace KamatekCrm.Services.Domain
                 ThumbnailPath = request.ThumbnailPath ?? request.ImagePath,
                 Description = request.Description ?? string.Empty,
                 UploadedBy = request.UploadedBy,
-                UploadedAt = DateTime.Now
+                UploadedAt = DateTime.UtcNow
             };
 
             context.InventoryImages.Add(image);
@@ -952,7 +976,8 @@ namespace KamatekCrm.Services.Domain
             using var unitOfWork = new UnitOfWork(_dbContextFactory);
             var context = unitOfWork.Context;
 
-            var thresholdDate = DateTime.Now.AddDays(daysThreshold);
+            var nowUtc = DateTime.UtcNow;
+            var thresholdDate = nowUtc.AddDays(daysThreshold);
 
             var query = from ps in context.ProductSerials
                         join p in context.Products on ps.ProductId equals p.Id
@@ -967,7 +992,7 @@ namespace KamatekCrm.Services.Domain
                             ProductName = p.ProductName,
                             SerialNumber = ps.SerialNumber,
                             ExpiryDate = ps.ExpiryDate!.Value,
-                            DaysUntilExpiry = (ps.ExpiryDate.Value - DateTime.Now).Days,
+                            DaysUntilExpiry = (ps.ExpiryDate.Value - nowUtc).Days,
                             Quantity = i.Quantity,
                             WarehouseName = w.Name
                         };
@@ -978,6 +1003,228 @@ namespace KamatekCrm.Services.Domain
             return await query
                 .OrderBy(x => x.ExpiryDate)
                 .Take(100)
+                .ToListAsync(cancellationToken);
+        }
+
+        // ======================== S3: BURN-RATE, SERİ NO İZLENEBİLİRLİĞİ & ARAÇ STOĞU ========================
+
+        public async Task<IReadOnlyList<BurnRateReorderSuggestion>> GetBurnRateReorderSuggestionsAsync(
+            int lookbackDays = 30,
+            int take = 100,
+            CancellationToken cancellationToken = default)
+        {
+            var safeDays = Math.Clamp(lookbackDays, 7, 180);
+            var safeTake = Math.Clamp(take, 1, 300);
+            var nowUtc = DateTime.UtcNow;
+            var sinceUtc = nowUtc.AddDays(-safeDays);
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+
+            var outgoingTypes = new[]
+            {
+                StockTransactionType.Sale,
+                StockTransactionType.ServiceUsage,
+                StockTransactionType.AdjustmentMinus
+            };
+
+            var burnByProduct = await context.StockTransactions.AsNoTracking()
+                .Where(t => t.ProductId.HasValue && t.Date >= sinceUtc && outgoingTypes.Contains(t.TransactionType))
+                .GroupBy(t => t.ProductId!.Value)
+                .Select(g => new { ProductId = g.Key, TotalOut = g.Sum(t => t.Quantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => x.TotalOut, cancellationToken);
+
+            var candidateIds = burnByProduct.Where(kv => kv.Value > 0).Select(kv => kv.Key).ToList();
+
+            var products = await context.Products.AsNoTracking()
+                .Include(p => p.Supplier)
+                .Where(p =>
+                    (p.MinStockLevel > 0 && p.TotalStockQuantity <= p.MinStockLevel) ||
+                    p.TotalStockQuantity <= 0 ||
+                    candidateIds.Contains(p.Id))
+                .OrderBy(p => p.TotalStockQuantity)
+                .Take(safeTake * 2)
+                .Select(p => new
+                {
+                    p.Id,
+                    p.SKU,
+                    p.ProductName,
+                    p.SupplierId,
+                    SupplierName = p.Supplier != null
+                        ? (string.IsNullOrWhiteSpace(p.Supplier.CompanyName) ? p.Supplier.Name : p.Supplier.CompanyName)
+                        : (string.IsNullOrWhiteSpace(p.SupplierName) ? "Tedarikçi Atanmamış" : p.SupplierName),
+                    SupplierPhone = p.Supplier != null ? p.Supplier.Phone : string.Empty,
+                    p.TotalStockQuantity,
+                    p.MinStockLevel,
+                    LeadTimeDays = p.LeadTimeDays > 0 ? p.LeadTimeDays : 3,
+                    p.PurchasePrice
+                })
+                .ToListAsync(cancellationToken);
+
+            var productIds = products.Select(p => p.Id).ToList();
+            var reservedMap = await GetReservedQuantitiesByProductIdsAsync(productIds, cancellationToken);
+
+            var results = new List<BurnRateReorderSuggestion>();
+            foreach (var p in products)
+            {
+                var reserved = reservedMap.TryGetValue(p.Id, out var r) ? r : 0;
+                var available = Math.Max(0, p.TotalStockQuantity - reserved);
+                var totalOut = burnByProduct.TryGetValue(p.Id, out var o) ? o : 0;
+                var dailyBurn = totalOut > 0 ? Math.Round((decimal)totalOut / safeDays, 2) : 0m;
+                int? daysRemaining = dailyBurn > 0m ? (int)Math.Floor(available / dailyBurn) : (int?)null;
+
+                bool needsReorder = available <= p.MinStockLevel ||
+                                    available <= 0 ||
+                                    (daysRemaining.HasValue && daysRemaining.Value <= p.LeadTimeDays + 10);
+                if (!needsReorder) continue;
+
+                var burnTarget = dailyBurn > 0m
+                    ? (int)Math.Ceiling(dailyBurn * (p.LeadTimeDays + 14))
+                    : 0;
+                var minTarget = p.MinStockLevel > 0 ? p.MinStockLevel * 2 : 5;
+                var targetStock = Math.Max(burnTarget, minTarget);
+                var suggestedQty = Math.Max(1, targetStock - available);
+
+                results.Add(new BurnRateReorderSuggestion
+                {
+                    ProductId = p.Id,
+                    Sku = p.SKU,
+                    ProductName = p.ProductName,
+                    SupplierId = p.SupplierId,
+                    SupplierName = p.SupplierName,
+                    SupplierPhone = p.SupplierPhone,
+                    PhysicalStock = p.TotalStockQuantity,
+                    ReservedStock = reserved,
+                    MinStockLevel = p.MinStockLevel,
+                    LeadTimeDays = p.LeadTimeDays,
+                    DailyBurnRate = dailyBurn,
+                    DaysRemaining = daysRemaining,
+                    SuggestedOrderQuantity = suggestedQty,
+                    PurchasePrice = p.PurchasePrice
+                });
+            }
+
+            return results
+                .OrderBy(x => x.DaysRemaining ?? int.MaxValue)
+                .ThenBy(x => x.AvailableStock)
+                .Take(safeTake)
+                .ToList();
+        }
+
+        public async Task<SerialTraceResult?> TraceSerialNumberAsync(
+            string serialNumber,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(serialNumber)) return null;
+            var normalized = serialNumber.Trim();
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            var serial = await context.ProductSerials.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.SerialNumber.ToLower() == normalized.ToLower(), cancellationToken);
+
+            var movements = await context.StockTransactions.AsNoTracking()
+                .Include(t => t.SourceWarehouse)
+                .Include(t => t.TargetWarehouse)
+                .Where(t => t.SerialNumber != null && t.SerialNumber.ToLower() == normalized.ToLower())
+                .OrderByDescending(t => t.Date)
+                .Take(50)
+                .Select(t => new SerialMovementItem
+                {
+                    DateUtc = t.Date,
+                    TransactionType = t.TransactionType.ToString(),
+                    SourceWarehouse = t.SourceWarehouse != null ? t.SourceWarehouse.Name : "-",
+                    TargetWarehouse = t.TargetWarehouse != null ? t.TargetWarehouse.Name : "-",
+                    ReferenceId = t.ReferenceId,
+                    Description = t.Description
+                })
+                .ToListAsync(cancellationToken);
+
+            if (serial is null && movements.Count == 0)
+                return null;
+
+            Product? product = null;
+            string currentWh = "-";
+            string poInvoice = "-";
+            string supplierName = "-";
+            DateTime? purchasedAt = null;
+            string customerName = "-";
+
+            if (serial != null)
+            {
+                product = await context.Products.AsNoTracking().FirstOrDefaultAsync(p => p.Id == serial.ProductId, cancellationToken);
+                if (serial.CurrentWarehouseId.HasValue)
+                {
+                    currentWh = await context.Warehouses.AsNoTracking()
+                        .Where(w => w.Id == serial.CurrentWarehouseId.Value)
+                        .Select(w => w.Name)
+                        .FirstOrDefaultAsync(cancellationToken) ?? "-";
+                }
+                if (serial.PurchaseOrderId.HasValue)
+                {
+                    var po = await context.PurchaseOrders.AsNoTracking()
+                        .Include(o => o.Supplier)
+                        .Where(o => o.Id == serial.PurchaseOrderId.Value)
+                        .Select(o => new
+                        {
+                            o.InvoiceNumber,
+                            o.OrderDate,
+                            SupplierName = string.IsNullOrWhiteSpace(o.Supplier.CompanyName) ? o.Supplier.Name : o.Supplier.CompanyName
+                        })
+                        .FirstOrDefaultAsync(cancellationToken);
+                    if (po != null)
+                    {
+                        poInvoice = po.InvoiceNumber;
+                        supplierName = po.SupplierName;
+                        purchasedAt = po.OrderDate;
+                    }
+                }
+                if (serial.ServiceJobId.HasValue)
+                {
+                    customerName = await context.ServiceJobs.AsNoTracking()
+                        .Include(j => j.Customer)
+                        .Where(j => j.Id == serial.ServiceJobId.Value)
+                        .Select(j => j.Customer != null
+                            ? (string.IsNullOrWhiteSpace(j.Customer.FullName) ? j.Customer.CompanyName : j.Customer.FullName)
+                            : $"İş Emri #{j.Id}")
+                        .FirstOrDefaultAsync(cancellationToken) ?? "-";
+                }
+            }
+
+            return new SerialTraceResult
+            {
+                SerialNumber = serial?.SerialNumber ?? normalized,
+                ProductId = serial?.ProductId ?? 0,
+                Sku = product?.SKU ?? "-",
+                ProductName = product?.ProductName ?? "Seri No Hareketi",
+                CurrentWarehouseName = currentWh,
+                PurchaseOrderId = serial?.PurchaseOrderId,
+                PurchaseInvoiceNo = poInvoice,
+                SupplierName = supplierName,
+                PurchasedAtUtc = purchasedAt,
+                ServiceJobId = serial?.ServiceJobId,
+                CustomerName = customerName,
+                WarrantyEndDateUtc = serial?.WarrantyEndDateUtc,
+                ExpiryDate = serial?.ExpiryDate,
+                Movements = movements
+            };
+        }
+
+        public async Task<IReadOnlyList<VehicleStockSummaryItem>> GetVehicleStockSummaryAsync(CancellationToken cancellationToken = default)
+        {
+            await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+            return await context.Inventories.AsNoTracking()
+                .Where(i => i.Quantity > 0 && i.Warehouse.IsActive && i.Warehouse.Type == WarehouseType.Vehicle && i.Product != null)
+                .OrderBy(i => i.Warehouse.Name)
+                .ThenBy(i => i.Product!.ProductName)
+                .Take(250)
+                .Select(i => new VehicleStockSummaryItem
+                {
+                    WarehouseId = i.WarehouseId!.Value,
+                    WarehouseName = i.Warehouse.Name,
+                    ProductId = i.ProductId!.Value,
+                    Sku = i.Product!.SKU,
+                    ProductName = i.Product.ProductName,
+                    Quantity = i.Quantity
+                })
                 .ToListAsync(cancellationToken);
         }
     }

@@ -141,6 +141,98 @@ namespace KamatekCrm.Shared.Helpers
             return checkDigit == (trimmed[9] - '0');
         }
 
+        public static string ExtractPhoneDigits(string? phone)
+        {
+            if (string.IsNullOrWhiteSpace(phone))
+                return string.Empty;
+
+            var sb = new System.Text.StringBuilder(16);
+            foreach (char ch in phone)
+            {
+                if (ch >= '0' && ch <= '9')
+                {
+                    sb.Append(ch);
+                    if (sb.Length >= 32) break;
+                }
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Kültürden bağımsız Türkçe karakter katlama (İ/I/ı→i, Ş/ş→s, Ğ/ğ→g, Ü/ü→u, Ö/ö→o, Ç/ç→c).
+        /// Asla ToLowerInvariant() ile İ dönüşümüne güvenmez.
+        /// </summary>
+        public static string FoldForSearch(string? input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+                return string.Empty;
+
+            var sb = new System.Text.StringBuilder(input.Length);
+            bool prevSpace = true;
+
+            foreach (char ch in input)
+            {
+                char mapped = ch switch
+                {
+                    'İ' or 'I' or 'ı' or 'i' => 'i',
+                    'Ş' or 'ş' => 's',
+                    'Ğ' or 'ğ' => 'g',
+                    'Ü' or 'ü' => 'u',
+                    'Ö' or 'ö' => 'o',
+                    'Ç' or 'ç' => 'c',
+                    >= 'A' and <= 'Z' => (char)(ch + ('a' - 'A')),
+                    '\u0307' => '\0', // combining dot above (İ decomposition)
+                    _ => ch
+                };
+
+                if (mapped == '\0')
+                    continue;
+
+                if (char.IsWhiteSpace(mapped))
+                {
+                    if (!prevSpace)
+                    {
+                        sb.Append(' ');
+                        prevSpace = true;
+                    }
+                }
+                else
+                {
+                    sb.Append(mapped);
+                    prevSpace = false;
+                }
+            }
+
+            if (sb.Length > 0 && sb[^1] == ' ')
+                sb.Length--;
+
+            return sb.ToString();
+        }
+
+        public static string BuildCustomerSearchText(
+            string? fullName,
+            string? companyName,
+            string? customerCode,
+            string? phoneDigits,
+            string? city,
+            string? district,
+            string? neighborhood,
+            string? street,
+            string? tags)
+        {
+            var raw = string.Join(' ',
+                fullName,
+                companyName,
+                customerCode,
+                phoneDigits,
+                city,
+                district,
+                neighborhood,
+                street,
+                tags);
+            return FoldForSearch(raw);
+        }
+
         /// <summary>
         /// E-posta biçimini doğrular (boşsa geçerlidir).
         /// </summary>

@@ -5,6 +5,7 @@ using System.Windows.Data;
 using CommunityToolkit.Mvvm.Input;
 using KamatekCrm.ApplicationCore.DTOs.ProjectQuotes;
 using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.ApplicationCore.Services;
 using KamatekCrm.Services;
 using KamatekCrm.Shared.Models;
@@ -24,6 +25,10 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
     private readonly IDialogService _dialogService;
     private readonly IToastService _toastService;
     private readonly PdfService _pdfService;
+    private readonly ICustomerDocumentService? _customerDocumentService;
+    private readonly IApplicationAuthorizationService? _authorizationService;
+    private CancellationTokenSource? _searchDebounceCts;
+    private bool _isDisposed;
     private readonly Dictionary<string, Guid> _operationKeys = new(StringComparer.Ordinal);
 
     public ObservableCollection<ProjectQuoteListItemDto> Quotes { get; } = [];
@@ -79,9 +84,9 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         {
             if (SetProperty(ref _searchText, value))
             {
-                QuotesView?.Refresh();
-                CurrentPage = 1;
-                RefreshPagedQuotes();
+                _currentPage = 1;
+                OnPropertyChanged(nameof(CurrentPage));
+                DebounceLoadPage();
             }
         }
     }
@@ -93,15 +98,15 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         set
         {
             if (!SetProperty(ref _statusFilter, value)) return;
-            QuotesView?.Refresh();
             OnPropertyChanged(nameof(StatusFilterDisplay));
             OnPropertyChanged(nameof(IsAllActive));
             OnPropertyChanged(nameof(IsDraftActive));
             OnPropertyChanged(nameof(IsSentActive));
             OnPropertyChanged(nameof(IsApprovedActive));
             OnPropertyChanged(nameof(IsRejectedActive));
-            CurrentPage = 1;
-            RefreshPagedQuotes();
+            _currentPage = 1;
+            OnPropertyChanged(nameof(CurrentPage));
+            LoadPageAsync().SafeFireAndForget("QuoteListViewModel.LoadPageAsync");
         }
     }
 
@@ -109,17 +114,31 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         ? ProjectQuoteLifecyclePolicy.Display(StatusFilter.Value)
         : "Tümü";
 
-    public int TotalQuoteCount => Quotes.Count;
-    public int DraftCount => Quotes.Count(quote => quote.QuoteStatus == QuoteStatus.Draft);
-    public int SentCount => Quotes.Count(quote => quote.QuoteStatus == QuoteStatus.Sent);
-    public int ApprovedCount => Quotes.Count(quote => quote.QuoteStatus == QuoteStatus.Approved);
-    public int RejectedCount => Quotes.Count(quote => quote.QuoteStatus == QuoteStatus.Rejected);
-    public decimal TotalApprovedAmount => Quotes
-        .Where(quote => quote.QuoteStatus == QuoteStatus.Approved)
-        .Sum(quote => quote.TotalBudget);
-    public decimal TotalPendingAmount => Quotes
-        .Where(quote => quote.QuoteStatus == QuoteStatus.Sent)
-        .Sum(quote => quote.TotalBudget);
+    private int _totalQuoteCount;
+    public int TotalQuoteCount { get => _totalQuoteCount; private set => SetProperty(ref _totalQuoteCount, value); }
+
+    private int _draftCount;
+    public int DraftCount { get => _draftCount; private set => SetProperty(ref _draftCount, value); }
+
+    private int _sentCount;
+    public int SentCount { get => _sentCount; private set => SetProperty(ref _sentCount, value); }
+
+    private int _approvedCount;
+    public int ApprovedCount { get => _approvedCount; private set => SetProperty(ref _approvedCount, value); }
+
+    private int _rejectedCount;
+    public int RejectedCount { get => _rejectedCount; private set => SetProperty(ref _rejectedCount, value); }
+
+    private decimal _winRatePercent;
+    public decimal WinRatePercent { get => _winRatePercent; private set { if (SetProperty(ref _winRatePercent, value)) OnPropertyChanged(nameof(WinRateDisplay)); } }
+    public string WinRateDisplay => $"%{WinRatePercent:N1}";
+
+    private decimal _totalApprovedAmount;
+    public decimal TotalApprovedAmount { get => _totalApprovedAmount; private set { if (SetProperty(ref _totalApprovedAmount, value)) OnPropertyChanged(nameof(TotalApprovedAmountDisplay)); } }
+
+    private decimal _totalPendingAmount;
+    public decimal TotalPendingAmount { get => _totalPendingAmount; private set { if (SetProperty(ref _totalPendingAmount, value)) OnPropertyChanged(nameof(TotalPendingAmountDisplay)); } }
+
     public string TotalApprovedAmountDisplay => $"₺{TotalApprovedAmount:N2}";
     public string TotalPendingAmountDisplay => $"₺{TotalPendingAmount:N2}";
 
@@ -143,7 +162,9 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         IProjectQuoteEditorLauncher editorLauncher,
         IDialogService dialogService,
         IToastService toastService,
-        PdfService pdfService)
+        PdfService pdfService,
+        ICustomerDocumentService? customerDocumentService = null,
+        IApplicationAuthorizationService? authorizationService = null)
     {
         _readService = readService;
         _commandService = commandService;
@@ -151,13 +172,15 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         _dialogService = dialogService;
         _toastService = toastService;
         _pdfService = pdfService;
+        _customerDocumentService = customerDocumentService;
+        _authorizationService = authorizationService;
         EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
         RefreshAsync().SafeFireAndForget("QuoteListViewModel.RefreshAsync");
     }
 
     private void OnWorkstationDataChanged(WorkstationDataChangedEvent evt)
     {
-        if (evt.Scope is "Quote" or "ServiceJob")
+        if (evt.Scope is "Quote" or "ProjectQuote" or "ServiceJob")
         {
             System.Windows.Application.Current?.Dispatcher.InvokeAsync(async () =>
             {
@@ -166,16 +189,10 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         }
     }
 
-    public bool CanViewProfitMargins
-    {
-        get
-        {
-            var role = App.CurrentUser?.Role;
-            return string.Equals(role, "Admin", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(role, "Manager", StringComparison.OrdinalIgnoreCase) ||
-                   string.Equals(role, "Yönetici", StringComparison.OrdinalIgnoreCase);
-        }
-    }
+    public bool CanViewCost =>
+        _authorizationService?.IsAuthorized(ApplicationPermission.ViewCosts) ?? false;
+
+    public bool CanViewProfitMargins => CanViewCost;
 
     public bool IsAllActive => !StatusFilter.HasValue;
     public bool IsDraftActive => StatusFilter == QuoteStatus.Draft;
@@ -192,7 +209,7 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         {
             if (SetProperty(ref _currentPage, Math.Max(1, value)))
             {
-                RefreshPagedQuotes();
+                LoadPageAsync().SafeFireAndForget("QuoteListViewModel.LoadPageAsync");
             }
         }
     }
@@ -231,26 +248,75 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
 
     public ObservableCollection<ProjectQuoteListItemDto> PagedQuotes { get; } = new();
 
-    private void RefreshPagedQuotes()
+    private void DebounceLoadPage()
     {
-        var filtered = Quotes.Where(FilterQuotes).ToList();
-        int total = filtered.Count;
-        int maxPage = Math.Max(1, (int)Math.Ceiling(total / (double)PageSize));
-        if (_currentPage > maxPage) _currentPage = maxPage;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
+        _searchDebounceCts = new CancellationTokenSource();
+        var ct = _searchDebounceCts.Token;
 
-        PagedQuotes.Clear();
-        foreach (var item in filtered.Skip((_currentPage - 1) * PageSize).Take(PageSize))
+        Task.Run(async () =>
         {
+            try
+            {
+                await Task.Delay(250, ct);
+                if (!ct.IsCancellationRequested && !_isDisposed)
+                {
+                    await System.Windows.Application.Current.Dispatcher.InvokeAsync(
+                        () => LoadPageAsync(ct).SafeFireAndForget("QuoteListViewModel.DebouncedLoadPage"));
+                }
+            }
+            catch (OperationCanceledException cancelEx)
+            {
+                Serilog.Log.Debug(cancelEx, "Teklif listesi arama debounce iptal edildi.");
+            }
+        }, ct);
+    }
+
+    private async Task LoadPageAsync(CancellationToken cancellationToken = default)
+    {
+        var result = await _readService.GetPagedListAsync(
+            SearchText, StatusFilter, _currentPage, PageSize, CanViewCost, cancellationToken);
+        if (result.IsFailure || result.Value is null)
+        {
+            SetFailure(result.Error);
+            return;
+        }
+
+        var pageData = result.Value;
+        var selectedId = SelectedQuote?.Id;
+
+        Quotes.Clear();
+        PagedQuotes.Clear();
+        foreach (var item in pageData.Items)
+        {
+            Quotes.Add(item);
             PagedQuotes.Add(item);
         }
 
-        TotalFilteredCount = total;
+        TotalFilteredCount = pageData.TotalFilteredCount;
+        TotalQuoteCount = pageData.Kpi.TotalCount;
+        DraftCount = pageData.Kpi.PendingCount;
+        SentCount = pageData.Kpi.PendingCount;
+        ApprovedCount = pageData.Kpi.ApprovedCount;
+        RejectedCount = pageData.Kpi.RejectedCount;
+        WinRatePercent = pageData.Kpi.WinRatePercent;
+        TotalPendingAmount = pageData.Kpi.PendingVolume;
+        TotalApprovedAmount = pageData.Kpi.ApprovedVolume;
+
+        SelectedQuote = selectedId.HasValue
+            ? PagedQuotes.FirstOrDefault(quote => quote.Id == selectedId.Value)
+            : null;
+
         OnPropertyChanged(nameof(CurrentPage));
         OnPropertyChanged(nameof(PageRangeDisplay));
         OnPropertyChanged(nameof(HasPreviousPage));
         OnPropertyChanged(nameof(HasNextPage));
+        OnPropertyChanged(nameof(CanViewCost));
+        OnPropertyChanged(nameof(CanViewProfitMargins));
         PreviousPageCommand.NotifyCanExecuteChanged();
         NextPageCommand.NotifyCanExecuteChanged();
+        NotifySelectionCommandsChanged();
     }
 
     [RelayCommand(CanExecute = nameof(HasPreviousPage))]
@@ -265,14 +331,26 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
     [RelayCommand]
     private void ClearFilters()
     {
-        SearchText = string.Empty;
-        StatusFilter = null;
-        CurrentPage = 1;
-        RefreshPagedQuotes();
+        _searchText = string.Empty;
+        _statusFilter = null;
+        _currentPage = 1;
+        OnPropertyChanged(nameof(SearchText));
+        OnPropertyChanged(nameof(StatusFilter));
+        OnPropertyChanged(nameof(StatusFilterDisplay));
+        OnPropertyChanged(nameof(IsAllActive));
+        OnPropertyChanged(nameof(IsDraftActive));
+        OnPropertyChanged(nameof(IsSentActive));
+        OnPropertyChanged(nameof(IsApprovedActive));
+        OnPropertyChanged(nameof(IsRejectedActive));
+        OnPropertyChanged(nameof(CurrentPage));
+        LoadPageAsync().SafeFireAndForget("QuoteListViewModel.ClearFilters");
     }
 
     public void Dispose()
     {
+        _isDisposed = true;
+        _searchDebounceCts?.Cancel();
+        _searchDebounceCts?.Dispose();
         EventAggregator.Instance.Unsubscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
     }
 
@@ -303,27 +381,10 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
                 return;
             }
 
-            var result = await _readService.GetListAsync();
-            if (result.IsFailure || result.Value is null)
-            {
-                SetFailure(result.Error);
-                return;
-            }
-
-            var selectedId = SelectedQuote?.Id;
-            Quotes.Clear();
-            foreach (var quote in result.Value) Quotes.Add(quote);
-            QuotesView = CollectionViewSource.GetDefaultView(Quotes);
-            QuotesView.Filter = FilterQuotes;
-            SelectedQuote = selectedId.HasValue
-                ? Quotes.FirstOrDefault(quote => quote.Id == selectedId.Value)
-                : null;
-            NotifySelectionCommandsChanged();
-            NotifyKpiChanged();
-            RefreshPagedQuotes();
+            await LoadPageAsync();
             StatusMessage = expiry.Value!.ExpiredCount > 0
-                ? $"{Quotes.Count} teklif yüklendi; {expiry.Value.ExpiredCount} teklifin süresi doldu."
-                : $"{Quotes.Count} teklif yüklendi.";
+                ? $"{TotalQuoteCount} teklif ({TotalFilteredCount} filtrelenen); {expiry.Value.ExpiredCount} teklifin süresi doldu."
+                : $"{TotalQuoteCount} teklif ({TotalFilteredCount} filtrelenen).";
             IsActionSuccessful = true;
         }
         catch (Exception exception)
@@ -333,9 +394,26 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
         }
     }
 
+    private bool _filterDiscoveryOnly;
+    public bool FilterDiscoveryOnly
+    {
+        get => _filterDiscoveryOnly;
+        set
+        {
+            if (SetProperty(ref _filterDiscoveryOnly, value))
+            {
+                QuotesView?.Refresh();
+            }
+        }
+    }
+
+    [RelayCommand]
+    private void ToggleDiscoveryFilter() => FilterDiscoveryOnly = !FilterDiscoveryOnly;
+
     private bool FilterQuotes(object value)
     {
         if (value is not ProjectQuoteListItemDto quote) return false;
+        if (FilterDiscoveryOnly && !quote.DiscoveryJobId.HasValue) return false;
         if (StatusFilter.HasValue && quote.QuoteStatus != StatusFilter.Value) return false;
         if (string.IsNullOrWhiteSpace(SearchText)) return true;
 
@@ -445,13 +523,34 @@ public partial class QuoteListViewModel : ViewModelBase, IDisposable
             var project = ToProject(export.Value);
             var nodes = ProjectScopeService.Deserialize(project.ProjectScopeJson);
             await Task.Run(() => _pdfService.GenerateProjectQuote(project, nodes, filePath));
+            var archived = false;
+            if (_customerDocumentService is not null && project.CustomerId is int customerId && customerId > 0)
+            {
+                var archiveRes = await _customerDocumentService.UploadFromFileAsync(
+                    new CustomerDocumentUploadRequest
+                    {
+                        CustomerId = customerId,
+                        Category = CustomerDocumentCategory.QuoteContract,
+                        Title = string.IsNullOrWhiteSpace(project.Title)
+                            ? $"Proje Teklifi ({DateTime.UtcNow:dd.MM.yyyy})"
+                            : $"Proje Teklifi — {project.Title}",
+                        Tags = "#teklif,#proje",
+                        SourceModule = "QuoteList",
+                        SourceEntityType = "ServiceProject",
+                        SourceEntityId = project.Id > 0 ? project.Id : null
+                    },
+                    filePath);
+                archived = archiveRes.IsSuccess;
+            }
             if (await _dialogService.ShowConfirmationAsync(
                     "PDF oluşturuldu. Şimdi açmak ister misiniz?", "Teklif PDF'i Hazır"))
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(filePath)
                 {
                     UseShellExecute = true
                 });
-            SetSuccess("PDF oluşturuldu.");
+            SetSuccess(archived
+                ? "PDF oluşturuldu ve müşteri belgelerine arşivlendi"
+                : "PDF oluşturuldu.");
         }
         catch (Exception exception)
         {

@@ -17,6 +17,7 @@
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter"/>
         <converters:ImagePathConverter x:Key="ImagePathConverter"/>
+        <helpers:BindingProxy x:Key="ViewModelProxy" Data="{Binding}"/>
     </UserControl.Resources>
 
     <Grid Style="{StaticResource PageRoot}">
@@ -36,6 +37,13 @@
             </StackPanel>
 
             <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                <ui:Button Content="Seri No İzle"
+                           Icon="{ui:SymbolIcon BarcodeScanner24}"
+                           Command="{Binding OpenSerialTraceDrawerCommand}"
+                           Appearance="Secondary"
+                           Height="38" Padding="12,0" Margin="0,0,8,0"
+                           AutomationProperties.Name="Seri numarası izleme çekmecesini aç"/>
+
                 <ui:Button Content="Excel'den Yükle" 
                            Icon="{ui:SymbolIcon DocumentTable24}"
                            Command="{Binding ImportExcelCommand}"
@@ -126,20 +134,21 @@
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="Kritik Stok (≤5)" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
-                        <TextBlock Text="{Binding LowStockCount}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource StatusErrorFg}"/>
+                        <TextBlock Text="{Binding LowStockCount}" FontSize="18" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusErrorFg}"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
 
-            <!-- Card 4: Total Inventory Value -->
-            <Border Grid.Column="6" Style="{DynamicResource CardPanel}" Padding="12,8">
+            <!-- Card 4: Total Inventory Value (RBAC ViewCosts) -->
+            <Border Grid.Column="6" Style="{DynamicResource CardPanel}" Padding="12,8"
+                    Visibility="{Binding CanViewCost, Converter={StaticResource BooleanToVisibilityConverter}}">
                 <DockPanel>
                     <Border Width="36" Height="36" CornerRadius="8" Background="{DynamicResource StatusSuccessBg}" VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="Money24" FontSize="18" Foreground="{DynamicResource StatusSuccessFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <StackPanel Margin="10,0,0,0" VerticalAlignment="Center">
                         <TextBlock Text="Toplam Envanter Değeri" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
-                        <TextBlock Text="{Binding TotalInventoryValueDisplay}" FontSize="18" FontWeight="Bold" Foreground="{DynamicResource StatusSuccessFg}"/>
+                        <TextBlock Text="{Binding TotalInventoryValueDisplay}" FontSize="18" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource StatusSuccessFg}"/>
                     </StackPanel>
                 </DockPanel>
             </Border>
@@ -244,13 +253,38 @@
                                             Binding="{Binding SKU}" 
                                             Width="140"/>
 
-                        <!-- Ürün Adı & Marka -->
+                        <!-- Ürün Adı & Marka (28x28 Logo Thumbnail: Product -> Brand -> Monogram) -->
                         <DataGridTemplateColumn Header="Ürün Adı &amp; Marka" Width="*">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
-                                    <StackPanel VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding ProductName}" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
-                                        <TextBlock Text="{Binding Brand.BrandName}" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border Width="28" Height="28" CornerRadius="6" Margin="0,0,10,0"
+                                                Background="{DynamicResource ThemePrimaryLight}"
+                                                BorderBrush="{DynamicResource DsDividerBrush}"
+                                                BorderThickness="1"
+                                                ClipToBounds="True"
+                                                VerticalAlignment="Center">
+                                            <Grid>
+                                                <TextBlock Text="{Binding ProductName, Converter={StaticResource MonogramText}}"
+                                                           FontSize="10"
+                                                           FontWeight="Bold"
+                                                           Foreground="{DynamicResource ThemePrimary}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"/>
+                                                <Image Stretch="Uniform" Margin="2" RenderOptions.BitmapScalingMode="HighQuality">
+                                                    <Image.Source>
+                                                        <MultiBinding Converter="{StaticResource ProductDisplayLogoConverter}" ConverterParameter="64">
+                                                            <Binding Path="LogoPath"/>
+                                                            <Binding Path="Brand.LogoPath"/>
+                                                        </MultiBinding>
+                                                    </Image.Source>
+                                                </Image>
+                                            </Grid>
+                                        </Border>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding ProductName}" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                                            <TextBlock Text="{Binding Brand.Name}" FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                                        </StackPanel>
                                     </StackPanel>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
@@ -261,8 +295,42 @@
                                             Binding="{Binding Category.Name}" 
                                             Width="140"/>
 
-                        <!-- Stok Miktarı Badge -->
-                        <DataGridTemplateColumn Header="Stok Miktarı" Width="120">
+                        <!-- Fiziksel Stok -->
+                        <DataGridTemplateColumn Header="Fiziksel" Width="92">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding TotalStockQuantity}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text=" "/>
+                                        <TextBlock Text="{Binding Unit}" FontSize="11" Opacity="0.75"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- Rezerve Stok -->
+                        <DataGridTemplateColumn Header="Rezerve" Width="80">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBlock Text="{Binding ReservedStockQuantity}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Typography.NumeralAlignment="Tabular" FontWeight="SemiBold">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource DsTextSecondaryBrush}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ReservedStockQuantity}" Value="0">
+                                                        <Setter Property="Opacity" Value="0.55"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+
+                        <!-- Kullanılabilir Stok Badge -->
+                        <DataGridTemplateColumn Header="Kullanılabilir" Width="108">
                             <DataGridTemplateColumn.CellTemplate>
                                 <DataTemplate>
                                     <Border CornerRadius="10" Padding="10,4" HorizontalAlignment="Center">
@@ -270,49 +338,57 @@
                                             <Style TargetType="Border">
                                                 <Setter Property="Background" Value="{DynamicResource ThemeSuccessLight}"/>
                                                 <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding TotalStockQuantity}" Value="0">
+                                                    <DataTrigger Binding="{Binding AvailableStockQuantity}" Value="0">
                                                         <Setter Property="Background" Value="{DynamicResource ThemeErrorLight}"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding TotalStockQuantity}" Value="1">
+                                                    <DataTrigger Binding="{Binding AvailableStockQuantity}" Value="1">
                                                         <Setter Property="Background" Value="{DynamicResource ThemeWarningLight}"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding TotalStockQuantity}" Value="2">
+                                                    <DataTrigger Binding="{Binding AvailableStockQuantity}" Value="2">
                                                         <Setter Property="Background" Value="{DynamicResource ThemeWarningLight}"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding TotalStockQuantity}" Value="3">
+                                                    <DataTrigger Binding="{Binding AvailableStockQuantity}" Value="3">
                                                         <Setter Property="Background" Value="{DynamicResource ThemeWarningLight}"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding TotalStockQuantity}" Value="4">
+                                                    <DataTrigger Binding="{Binding AvailableStockQuantity}" Value="4">
                                                         <Setter Property="Background" Value="{DynamicResource ThemeWarningLight}"/>
                                                     </DataTrigger>
-                                                    <DataTrigger Binding="{Binding TotalStockQuantity}" Value="5">
+                                                    <DataTrigger Binding="{Binding AvailableStockQuantity}" Value="5">
                                                         <Setter Property="Background" Value="{DynamicResource ThemeWarningLight}"/>
                                                     </DataTrigger>
                                                 </Style.Triggers>
                                             </Style>
                                         </Border.Style>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding TotalStockQuantity}" FontWeight="Bold"/>
-                                            <TextBlock Text=" "/>
-                                            <TextBlock Text="{Binding Unit}" FontSize="11" Opacity="0.8"/>
-                                        </StackPanel>
+                                        <TextBlock Text="{Binding AvailableStockQuantity}" FontWeight="Bold" Typography.NumeralAlignment="Tabular"/>
                                     </Border>
                                 </DataTemplate>
                             </DataGridTemplateColumn.CellTemplate>
                         </DataGridTemplateColumn>
 
-                        <!-- Alış Fiyatı -->
-                        <DataGridTextColumn Header="Alış Fiyatı" 
-                                            Binding="{Binding PurchasePrice, StringFormat='{}₺{0:N2}'}" 
-                                            Width="110"/>
+                        <!-- Alış Fiyatı (RBAC ViewCosts) -->
+                        <DataGridTextColumn Header="Alış Fiyatı"
+                                            Binding="{Binding PurchasePrice, StringFormat='{}₺{0:N2}'}"
+                                            Visibility="{Binding Data.CanViewCost, Source={StaticResource ViewModelProxy}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                            Width="105">
+                            <DataGridTextColumn.ElementStyle>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    <Setter Property="HorizontalAlignment" Value="Right"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
+                                </Style>
+                            </DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
 
                         <!-- Satış Fiyatı -->
-                        <DataGridTextColumn Header="Satış Fiyatı" 
-                                            Binding="{Binding SalePrice, StringFormat='{}₺{0:N2}'}" 
-                                            Width="110">
+                        <DataGridTextColumn Header="Satış Fiyatı"
+                                            Binding="{Binding SalePrice, StringFormat='{}₺{0:N2}'}"
+                                            Width="105">
                             <DataGridTextColumn.ElementStyle>
                                 <Style TargetType="TextBlock">
                                     <Setter Property="FontWeight" Value="Bold"/>
+                                    <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    <Setter Property="HorizontalAlignment" Value="Right"/>
+                                    <Setter Property="VerticalAlignment" Value="Center"/>
                                     <Setter Property="Foreground" Value="{DynamicResource ThemePrimary}"/>
                                 </Style>
                             </DataGridTextColumn.ElementStyle>
@@ -353,19 +429,157 @@
                                          AutomationProperties.Name="Ürün listesi boş"
                                          Visibility="{Binding HasItems, ElementName=ProductsDataGrid, Converter={StaticResource InvertedBoolToVis}}"/>
 
-                <!-- Status Message -->
-                <TextBlock Grid.Row="1" Text="{Binding StatusMessage}" Margin="0,12,0,0" FontWeight="Medium">
-                    <TextBlock.Style>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsActionSuccessful}" Value="True">
-                                    <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </TextBlock.Style>
-                </TextBlock>
+                <!-- Status Message + Paging Bar -->
+                <DockPanel Grid.Row="1" Margin="0,10,0,0">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <ui:Button Content="Önceki" Command="{Binding PreviousPageCommand}"
+                                   Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,6,0"
+                                   AutomationProperties.Name="Önceki ürün sayfası"/>
+                        <TextBlock Text="{Binding PageDisplay}" VerticalAlignment="Center" Margin="4,0,10,0"
+                                   FontSize="12" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                        <ui:Button Content="Sonraki" Command="{Binding NextPageCommand}"
+                                   Appearance="Secondary" Height="30" Padding="10,0"
+                                   AutomationProperties.Name="Sonraki ürün sayfası"/>
+                    </StackPanel>
+                    <TextBlock Text="{Binding StatusMessage}" VerticalAlignment="Center" FontWeight="Medium">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource StatusErrorFg}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsActionSuccessful}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource StatusSuccessFg}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DockPanel>
+            </Grid>
+        </Border>
+
+        <!-- S3: HIZLI STOK GİRİŞ / ÇIKIŞ OVERLAY ÇEKMECESİ (0 ShowDialog) -->
+        <Border Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="15"
+                Background="{DynamicResource SurfaceOverlayBrush}"
+                Visibility="{Binding IsQuickStockDrawerOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        <Border Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="20"
+                HorizontalAlignment="Right" Width="360" MaxWidth="380"
+                Visibility="{Binding IsQuickStockDrawerOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1,0,0,0"
+                Padding="20" AutomationProperties.Name="Hızlı stok giriş çıkış çekmecesi">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="0,0,0,16">
+                    <ui:Button DockPanel.Dock="Right" Command="{Binding CloseQuickStockDrawerCommand}"
+                               Icon="{ui:SymbolIcon Dismiss24}" Appearance="Secondary" Height="32" Width="32" Padding="0"
+                               AutomationProperties.Name="Hızlı stok çekmecesini kapat"/>
+                    <StackPanel>
+                        <TextBlock Text="Hızlı Stok Giriş / Çıkış" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding QuickStockProduct.ProductName}" FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <StackPanel Grid.Row="1">
+                    <TextBlock Text="Depo" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <ComboBox ItemsSource="{Binding QuickStockWarehouses}" SelectedItem="{Binding SelectedQuickStockWarehouse}"
+                              DisplayMemberPath="Name" Height="36" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="Miktar Değişimi (+ Giriş / - Çıkış)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <ui:TextBox Text="{Binding QuickStockDelta, UpdateSourceTrigger=PropertyChanged}"
+                                Typography.NumeralAlignment="Tabular" Height="38" Margin="0,0,0,14"/>
+
+                    <TextBlock Text="Gerekçe (Zorunlu)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,6"/>
+                    <ui:TextBox Text="{Binding QuickStockReason, UpdateSourceTrigger=PropertyChanged}"
+                                PlaceholderText="Örn: Fire, numune, hızlı depo girişi..." Height="38"/>
+                </StackPanel>
+
+                <ui:Button Grid.Row="2" Command="{Binding ApplyQuickStockAdjustmentCommand}"
+                           Content="Hareketi İşle" Icon="{ui:SymbolIcon Checkmark24}"
+                           Appearance="Primary" Height="42" HorizontalAlignment="Stretch"
+                           AutomationProperties.Name="Hızlı stok hareketini onayla"/>
+            </Grid>
+        </Border>
+
+        <!-- S3: SERİ NO İZLENEBİLİRLİK OVERLAY ÇEKMECESİ (0 ShowDialog) -->
+        <Border Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="25"
+                Background="{DynamicResource SurfaceOverlayBrush}"
+                Visibility="{Binding IsSerialTraceOpen, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+        <Border Grid.Row="0" Grid.RowSpan="4" Panel.ZIndex="30"
+                HorizontalAlignment="Right" Width="460" MaxWidth="480"
+                Visibility="{Binding IsSerialTraceOpen, Converter={StaticResource BooleanToVisibilityConverter}}"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1,0,0,0"
+                Padding="20" AutomationProperties.Name="Seri numarası izlenebilirlik çekmecesi">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="0,0,0,14">
+                    <ui:Button DockPanel.Dock="Right" Command="{Binding CloseSerialTraceDrawerCommand}"
+                               Icon="{ui:SymbolIcon Dismiss24}" Appearance="Secondary" Height="32" Width="32" Padding="0"
+                               AutomationProperties.Name="Seri no çekmecesini kapat"/>
+                    <StackPanel>
+                        <TextBlock Text="Seri No İzlenebilirliği" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                        <TextBlock Text="Alış -&gt; Depo/Araç -&gt; Müşteri/Tamir -&gt; Garanti zinciri" FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <DockPanel Grid.Row="1" Margin="0,0,0,14">
+                    <ui:Button DockPanel.Dock="Right" Command="{Binding SearchSerialTraceCommand}" Content="Sorgula"
+                               Appearance="Primary" Height="38" Padding="14,0" Margin="8,0,0,0"
+                               AutomationProperties.Name="Seri numarasını sorgula"/>
+                    <ui:TextBox Text="{Binding SerialTraceQuery, UpdateSourceTrigger=PropertyChanged}"
+                                PlaceholderText="Seri no okutun veya yazın..." Height="38"/>
+                </DockPanel>
+
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding HasSerialTraceResult, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <StackPanel>
+                        <Border CornerRadius="8" Padding="12" Background="{DynamicResource DsCanvasBrush}"
+                                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" Margin="0,0,0,12">
+                            <StackPanel>
+                                <TextBlock Text="{Binding SerialTraceResult.ProductName}" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,4,0,0">
+                                    <Run Text="SKU: "/>
+                                    <Run Text="{Binding SerialTraceResult.Sku, Mode=OneWay}" FontWeight="SemiBold"/>
+                                    <Run Text="  |  Konum: "/>
+                                    <Run Text="{Binding SerialTraceResult.CurrentWarehouseName, Mode=OneWay}" FontWeight="SemiBold"/>
+                                </TextBlock>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,4,0,0">
+                                    <Run Text="Tedarikçi / Fatura: "/>
+                                    <Run Text="{Binding SerialTraceResult.SupplierName, Mode=OneWay}"/>
+                                    <Run Text=" ("/>
+                                    <Run Text="{Binding SerialTraceResult.PurchaseInvoiceNo, Mode=OneWay}"/>
+                                    <Run Text=")"/>
+                                </TextBlock>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,4,0,0">
+                                    <Run Text="Müşteri / Tamir: "/>
+                                    <Run Text="{Binding SerialTraceResult.CustomerName, Mode=OneWay}" FontWeight="SemiBold"/>
+                                    <Run Text="  |  Garanti Bitiş: "/>
+                                    <Run Text="{Binding SerialTraceResult.WarrantyEndDateUtc, StringFormat='dd.MM.yyyy', TargetNullValue='-', Mode=OneWay}"/>
+                                </TextBlock>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="Hareket Geçmişi" FontSize="12" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}" Margin="0,0,0,6"/>
+                        <DataGrid ItemsSource="{Binding SerialTraceResult.Movements}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  HeadersVisibility="Column" GridLinesVisibility="Horizontal" MaxHeight="260">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="Tarih" Binding="{Binding DateUtc, StringFormat='dd.MM.yyyy'}" Width="86"/>
+                                <DataGridTextColumn Header="İşlem" Binding="{Binding TransactionType}" Width="90"/>
+                                <DataGridTextColumn Header="Kaynak" Binding="{Binding SourceWarehouse}" Width="90"/>
+                                <DataGridTextColumn Header="Hedef" Binding="{Binding TargetWarehouse}" Width="*"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </StackPanel>
+                </ScrollViewer>
             </Grid>
         </Border>
     </Grid>

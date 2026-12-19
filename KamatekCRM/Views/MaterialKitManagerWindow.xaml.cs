@@ -1,19 +1,52 @@
+using System;
 using System.Windows;
+using System.Windows.Interop;
 using KamatekCrm.ViewModels;
 
 namespace KamatekCrm.Views
 {
     public partial class MaterialKitManagerWindow : Window
     {
+        private readonly MaterialKitManagerViewModel _viewModel;
+        private bool _isClosed;
+
         public MaterialKitManagerWindow(MaterialKitManagerViewModel viewModel)
         {
             InitializeComponent();
+            _viewModel = viewModel;
             DataContext = viewModel;
-            viewModel.RequestClose += () =>
+            _viewModel.RequestClose += OnRequestClose;
+            Closed += OnWindowClosed;
+        }
+
+        private void OnRequestClose()
+        {
+            if (_isClosed || !IsLoaded)
             {
-                DialogResult = viewModel.HasChanges;
-                Close();
-            };
+                return;
+            }
+
+            if (ComponentDispatcher.IsThreadModal)
+            {
+                try
+                {
+                    DialogResult = _viewModel.HasChanges;
+                    return;
+                }
+                catch (InvalidOperationException)
+                {
+                    // Pencere modal değilse veya zaten kapanıyorsa Close() ile devam et.
+                }
+            }
+
+            Close();
+        }
+
+        private void OnWindowClosed(object? sender, EventArgs e)
+        {
+            _isClosed = true;
+            _viewModel.RequestClose -= OnRequestClose;
+            Closed -= OnWindowClosed;
         }
     }
 }

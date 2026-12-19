@@ -228,6 +228,118 @@ namespace KamatekCrm.Infrastructure.Repositories
             }
         }
 
+        public void SetOriginalConcurrencyToken<TEntity>(TEntity entity, uint originalRowVersion) where TEntity : class
+        {
+            if (entity == null || originalRowVersion == 0) return;
+            if (_context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true) return;
+
+            var entry = _context.Entry(entity);
+            var prop = entry.Metadata.FindProperty("xmin");
+            if (prop != null)
+            {
+                entry.Property("xmin").OriginalValue = originalRowVersion;
+            }
+        }
+
+        public uint GetCurrentConcurrencyToken<TEntity>(TEntity entity) where TEntity : class
+        {
+            if (entity == null) return 0u;
+            if (_context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true) return 0u;
+
+            var entry = _context.Entry(entity);
+            var prop = entry.Metadata.FindProperty("xmin");
+            if (prop != null && entry.Property("xmin").CurrentValue is uint currentVal)
+            {
+                return currentVal;
+            }
+            return 0u;
+        }
+
+        public async Task<(bool Saved, bool ConcurrencyConflict)> TrySaveChangesAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+                return (true, false);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return (false, true);
+            }
+        }
+
+        public async Task<uint> GetCustomerRowVersionAsync(int customerId, CancellationToken cancellationToken = default)
+        {
+            if (customerId <= 0) return 0u;
+            if (_context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+                return 0u;
+
+            return await _context.Customers
+                .AsNoTracking()
+                .Where(c => c.Id == customerId)
+                .Select(c => EF.Property<uint>(c, "xmin"))
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        public async Task<(int Id, string CustomerCode, string FullName, string PhoneNumber, string MatchReason)?> FindDuplicateCustomerAsync(
+            int? excludeCustomerId,
+            string? normalizedPhone,
+            string? tcKimlikNo,
+            string? taxNumber,
+            string? email,
+            CancellationToken cancellationToken = default)
+        {
+            var cleanPhone = string.IsNullOrWhiteSpace(normalizedPhone) ? null : normalizedPhone.Trim();
+            var phoneDigits = cleanPhone != null ? new string(cleanPhone.Where(char.IsDigit).ToArray()) : string.Empty;
+            var phoneLast10 = phoneDigits.Length >= 10 ? phoneDigits[^10..] : string.Empty;
+            var cleanTc = string.IsNullOrWhiteSpace(tcKimlikNo) ? null : tcKimlikNo.Trim();
+            var cleanTax = string.IsNullOrWhiteSpace(taxNumber) ? null : taxNumber.Trim();
+            var cleanEmail = string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
+
+            if (cleanPhone == null && cleanTc == null && cleanTax == null && cleanEmail == null)
+                return null;
+
+            var query = _context.Customers.AsNoTracking().Where(c => !c.IsDeleted);
+            if (excludeCustomerId.HasValue && excludeCustomerId.Value > 0)
+            {
+                int exId = excludeCustomerId.Value;
+                query = query.Where(c => c.Id != exId);
+            }
+
+            var match = await query
+                .Where(c =>
+                    (cleanPhone != null && (
+                        c.PhoneNumber == cleanPhone ||
+                        (phoneLast10.Length == 10 && c.PhoneNumber != null &&
+                         c.PhoneNumber.Replace(" ", "").Replace("-", "").Replace("(", "").Replace(")", "").Replace("+", "").EndsWith(phoneLast10)))) ||
+                    (cleanTc != null && c.TcKimlikNo == cleanTc) ||
+                    (cleanTax != null && c.TaxNumber == cleanTax) ||
+                    (cleanEmail != null && c.Email != null && c.Email.ToLower() == cleanEmail))
+                .Select(c => new
+                {
+                    c.Id,
+                    c.CustomerCode,
+                    c.FullName,
+                    c.PhoneNumber,
+                    c.TcKimlikNo,
+                    c.TaxNumber,
+                    c.Email
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (match == null) return null;
+
+            string reason = "Telefon";
+            if (cleanTc != null && string.Equals(match.TcKimlikNo, cleanTc, StringComparison.Ordinal))
+                reason = "TC Kimlik No";
+            else if (cleanTax != null && string.Equals(match.TaxNumber, cleanTax, StringComparison.Ordinal))
+                reason = "Vergi No";
+            else if (cleanEmail != null && string.Equals(match.Email?.Trim(), cleanEmail, StringComparison.OrdinalIgnoreCase))
+                reason = "E-posta";
+
+            return (match.Id, match.CustomerCode ?? string.Empty, match.FullName ?? string.Empty, match.PhoneNumber ?? string.Empty, reason);
+        }
+
         public void Dispose()
         {
             Dispose(true);

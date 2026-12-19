@@ -448,6 +448,7 @@
                                     <Setter.Value>
                                         <ContextMenu DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
                                             <MenuItem Header="Çalışma Alanını Aç" Command="{Binding Tag.ViewJobDetailCommand}" CommandParameter="{Binding DataContext}"/>
+                                            <MenuItem Header="Proje &amp; Teklifi Aç" Command="{Binding Tag.OpenLinkedProjectQuoteCommand}" CommandParameter="{Binding DataContext}"/>
                                             <MenuItem Header="Düzenle" Command="{Binding Tag.EditJobCommand}" CommandParameter="{Binding DataContext}"/>
                                             <Separator/>
                                             <MenuItem Header="Teklife Dönüştür" Command="{Binding Tag.ConvertToQuoteCommand}" CommandParameter="{Binding DataContext}"/>

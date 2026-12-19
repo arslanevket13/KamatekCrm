@@ -100,6 +100,30 @@ namespace KamatekCrm.Shared.Models
 
         public int? LinkedEntityId { get; set; }
 
+        public DateTime? SlaDueAtUtc { get; set; }
+
+        /// <summary>SLA yaklaşma uyarısı bir kez üretilsin diye işaretlenen UTC zaman damgası.</summary>
+        public DateTime? SlaWarnedAtUtc { get; set; }
+
+        /// <summary>SLA ihlali yönetici eskalasyonu bir kez üretilsin diye işaretlenen UTC zaman damgası.</summary>
+        public DateTime? SlaEscalatedAtUtc { get; set; }
+
+        [MaxLength(48)]
+        public string? ConvertedEntityType { get; set; }
+
+        public int? ConvertedEntityId { get; set; }
+
+        [MaxLength(80)]
+        public string? ConvertedEntityNumber { get; set; }
+
+        public bool IsArchived { get; set; }
+
+        /// <summary>
+        /// İstemcinin gönderdiği idempotency anahtarı; aynı isteğin mükerrer kayıt üretmesini DB unique index'i ile engeller.
+        /// Eski kayıtlarda null olabilir (ActivityLog.ReferenceId fallback'i CreateAsync içinde korunur).
+        /// </summary>
+        public Guid? IdempotencyKey { get; set; }
+
         [Column(TypeName = "jsonb")]
         public string EntriesJson { get; set; } = "[]";
 

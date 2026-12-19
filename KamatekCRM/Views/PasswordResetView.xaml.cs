@@ -25,11 +25,12 @@ namespace KamatekCrm.Views
             User user,
             IAuthService authService,
             Microsoft.EntityFrameworkCore.IDbContextFactory<KamatekCrm.Infrastructure.Data.AppDbContext> dbContextFactory,
-            bool isSelfServiceForcedChange = false)
+            bool isSelfServiceForcedChange = false,
+            KamatekCrm.ApplicationCore.Interfaces.IUserManagementCommandService? userCommandService = null)
         {
             InitializeComponent();
 
-            var viewModel = new PasswordResetViewModel(user, authService, dbContextFactory, isSelfServiceForcedChange);
+            var viewModel = new PasswordResetViewModel(user, authService, dbContextFactory, isSelfServiceForcedChange, userCommandService);
             viewModel.SaveSuccessful += () => CloseWithResult(true);
             viewModel.CancelRequested += () => CloseWithResult(false);
 

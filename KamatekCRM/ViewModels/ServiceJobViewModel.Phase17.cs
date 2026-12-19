@@ -352,7 +352,18 @@ namespace KamatekCrm.ViewModels
             try
             {
                 await Task.Delay(250, ct);
-                RefreshFilteredCustomers(query);
+                if (ct.IsCancellationRequested) return;
+                if (string.IsNullOrWhiteSpace(query))
+                {
+                    RefreshFilteredCustomers(query);
+                    return;
+                }
+
+                var result = await _serviceJobReadService.SearchCustomersLookupAsync(query, take: 50, cancellationToken: ct);
+                if (ct.IsCancellationRequested || result.IsFailure || result.Value is null) return;
+
+                FilteredCustomers.Clear();
+                foreach (var c in result.Value) FilteredCustomers.Add(c);
             }
             catch (OperationCanceledException ex)
             {
@@ -370,11 +381,22 @@ namespace KamatekCrm.ViewModels
             try
             {
                 await Task.Delay(250, ct);
-                RefreshFilteredProducts(query);
+                if (ct.IsCancellationRequested) return;
+                if (string.IsNullOrWhiteSpace(query))
+                {
+                    RefreshFilteredProducts(query);
+                    return;
+                }
+
+                var result = await _serviceJobReadService.SearchProductsLookupAsync(query, take: 50, cancellationToken: ct);
+                if (ct.IsCancellationRequested || result.IsFailure || result.Value is null) return;
+
+                FilteredProducts.Clear();
+                foreach (var p in result.Value) FilteredProducts.Add(p);
             }
             catch (OperationCanceledException ex)
             {
-                Serilog.Log.Verbose(ex, "Müşteri hızlı arama iptal edildi.");
+                Serilog.Log.Verbose(ex, "Ürün hızlı arama iptal edildi.");
             }
         }
 
@@ -432,8 +454,11 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void ToggleMaterials() => IsMaterialsExpanded = !IsMaterialsExpanded;
 
+        public bool CanViewCost =>
+            _authorizationService?.IsAuthorized(KamatekCrm.ApplicationCore.Security.ApplicationPermission.ViewCosts) ?? false;
+
         public decimal MaterialCostTotal =>
-            IsDiscoveryOnly ? 0m : FinancialCalculator.RoundMoney(CurrentJobItems.Sum(x => x.UnitCost * x.QuantityUsed));
+            !CanViewCost || IsDiscoveryOnly ? 0m : FinancialCalculator.RoundMoney(CurrentJobItems.Sum(x => x.UnitCost * x.QuantityUsed));
 
         public decimal EffectiveSubTotal => IsDiscoveryOnly
             ? FinancialCalculator.RoundMoney(Math.Max(0m, DiscoveryFee))

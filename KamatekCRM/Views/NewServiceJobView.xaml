@@ -224,15 +224,22 @@
                                 </StackPanel>
                                 <StackPanel Grid.Column="2">
                                     <TextBlock Text="Yapı Türü" Style="{StaticResource FieldLabel}"/>
-                                    <ComboBox ItemsSource="{Binding StructureTypes}" SelectedItem="{Binding SelectedStructureType}" Height="32"/>
+                                    <ComboBox ItemsSource="{Binding StructureTypeOptions}"
+                                              DisplayMemberPath="Label"
+                                              SelectedValuePath="Value"
+                                              SelectedValue="{Binding SelectedStructureType, Mode=TwoWay}"
+                                              AutomationProperties.Name="Yapı türü"
+                                              Height="32"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="4">
                                     <TextBlock Text="Blok" Style="{StaticResource FieldLabel}"/>
-                                    <ui:TextBox Text="{Binding BlockCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource SafeIntConverter}, ConverterParameter=1, TargetNullValue=1, FallbackValue=1}" Height="32"/>
+                                    <ui:TextBox Text="{Binding BlockCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource SafeIntConverter}, ConverterParameter=1, TargetNullValue=1, FallbackValue=1}"
+                                                Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Blok sayısı" Height="32"/>
                                 </StackPanel>
                                 <StackPanel Grid.Column="6">
                                     <TextBlock Text="Daire" Style="{StaticResource FieldLabel}"/>
-                                    <ui:TextBox Text="{Binding FlatCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource SafeIntConverter}, ConverterParameter=1, TargetNullValue=1, FallbackValue=1}" Height="32"/>
+                                    <ui:TextBox Text="{Binding FlatCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource SafeIntConverter}, ConverterParameter=1, TargetNullValue=1, FallbackValue=1}"
+                                                Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Daire sayısı" Height="32"/>
                                 </StackPanel>
                             </Grid>
 
@@ -631,7 +638,7 @@
                                 <TextBlock Text="{Binding MaterialTotal, StringFormat='{}{0:N2} ₺'}" FontSize="12" FontWeight="SemiBold"
                                            HorizontalAlignment="Right" Foreground="{DynamicResource TextHeadingBrush}" Typography.NumeralAlignment="Tabular"/>
                             </Grid>
-                            <Grid Margin="0,2">
+                            <Grid Margin="0,2" Visibility="{Binding CanViewCost, Converter={StaticResource BoolToVis}}">
                                 <TextBlock Text="Malzeme Maliyet" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}"/>
                                 <TextBlock Text="{Binding MaterialCostTotal, StringFormat='{}{0:N2} ₺'}" FontSize="12"
                                            HorizontalAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Typography.NumeralAlignment="Tabular"/>
@@ -656,7 +663,8 @@
                             </Border>
 
                             <Border Background="{DynamicResource StatusSuccessBgBrush}" BorderBrush="{DynamicResource SuccessBrush}"
-                                    BorderThickness="1" CornerRadius="5" Padding="10,7">
+                                    BorderThickness="1" CornerRadius="5" Padding="10,7"
+                                    Visibility="{Binding CanViewCost, Converter={StaticResource BoolToVis}}">
                                 <Grid>
                                     <TextBlock Text="Tahmini Brüt Kâr" FontSize="11.5" FontWeight="SemiBold"
                                                Foreground="{DynamicResource StatusSuccessFgBrush}" VerticalAlignment="Center"/>
@@ -668,8 +676,69 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- 2B. KEŞİF TALEBİ MODU: KEŞİF KONTROL LİSTESİ & OPSİYONEL KEŞİF ÜCRETİ -->
+                    <!-- 2B. KEŞİF TALEBİ MODU: PROJE BAĞLANTISI + KEŞİF KONTROL LİSTESİ & OPSİYONEL KEŞİF ÜCRETİ -->
                     <StackPanel Visibility="{Binding IsDiscoveryOnly, Converter={StaticResource BoolToVis}}">
+                        <!-- K1B: Keşif -> Proje & Fiyat Teklifi Köprü Kartı -->
+                        <Border Style="{StaticResource FormCard}">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Proje &amp; Keşif Detayları" Style="{StaticResource CardHeading}" VerticalAlignment="Center"/>
+                                    <Border Grid.Column="1" Background="{DynamicResource BadgeInfoBgBrush}" CornerRadius="4" Padding="7,2">
+                                        <TextBlock Text="Teklife Otomatik Düşer" FontSize="10.5" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource BadgeInfoFgBrush}"/>
+                                    </Border>
+                                </Grid>
+
+                                <StackPanel Margin="0,0,0,8">
+                                    <TextBlock Text="Proje Seçimi" Style="{StaticResource FieldLabel}"/>
+                                    <ComboBox ItemsSource="{Binding DiscoveryProjectChoices}"
+                                              DisplayMemberPath="Name"
+                                              SelectedValuePath="Id"
+                                              SelectedValue="{Binding SelectedDiscoveryProjectId, Mode=TwoWay}"
+                                              AutomationProperties.Name="Keşif proje seçimi"
+                                              Height="32"/>
+                                </StackPanel>
+
+                                <Grid Margin="0,0,0,8" Visibility="{Binding IsCreatingNewDiscoveryProject, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition Width="78"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Proje Adı / Başlığı" Style="{StaticResource FieldLabel}"/>
+                                        <ui:TextBox Text="{Binding DiscoveryProjectTitle, UpdateSourceTrigger=PropertyChanged}"
+                                                    PlaceholderText="Boş bırakılırsa müşteri adıyla otomatik açılır..."
+                                                    AutomationProperties.Name="Yeni proje başlığı"
+                                                    Height="32"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Kat" Style="{StaticResource FieldLabel}"/>
+                                        <ui:TextBox Text="{Binding DiscoveryFloorCount, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged, Converter={StaticResource SafeIntConverter}, ConverterParameter=1, TargetNullValue=1, FallbackValue=1}"
+                                                    Typography.NumeralAlignment="Tabular"
+                                                    AutomationProperties.Name="Tahmini kat sayısı"
+                                                    Height="32"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <StackPanel Margin="0,0,0,6">
+                                    <TextBlock Text="Bilinen Proje Detayları &amp; Keşif Notları" Style="{StaticResource FieldLabel}"/>
+                                    <ui:TextBox Text="{Binding DiscoveryProjectDetails, UpdateSourceTrigger=PropertyChanged}"
+                                                PlaceholderText="İstenen sistemler, kamera/interkom sayısı, saha notları..."
+                                                AcceptsReturn="True" TextWrapping="Wrap" MinHeight="54" MaxHeight="110"
+                                                VerticalScrollBarVisibility="Auto"
+                                                AutomationProperties.Name="Bilinen proje detayları ve keşif notları"/>
+                                </StackPanel>
+
+                                <TextBlock Text="Kaydedildiğinde Proje &amp; Fiyat Teklifi ekranına taslak olarak otomatik aktarılır."
+                                           FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+
                         <Border Style="{StaticResource FormCard}">
                             <StackPanel>
                                 <TextBlock Text="Keşif Kontrol Listesi" Style="{StaticResource CardHeading}" Margin="0,0,0,8"/>
