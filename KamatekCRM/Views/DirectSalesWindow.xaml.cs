@@ -1,7 +1,10 @@
 using System;
 using System.ComponentModel;
 using System.Windows;
+using KamatekCrm.Helpers;
+using KamatekCrm.Services;
 using KamatekCrm.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace KamatekCrm.Views
 {
@@ -20,6 +23,8 @@ namespace KamatekCrm.Views
             _viewModel = viewModel;
             DataContext = viewModel;
 
+            DirectSalesExplainDrawer.CloseRequested += (_, _) => DirectSalesExplainDrawer.Visibility = Visibility.Collapsed;
+
             Loaded += DirectSalesWindow_Loaded;
             Closing += DirectSalesWindow_Closing;
             Closed += DirectSalesWindow_Closed;
@@ -28,6 +33,17 @@ namespace KamatekCrm.Views
             {
                 npc.PropertyChanged += ViewModel_PropertyChanged;
             }
+        }
+
+        private void OnExplainWhyClick(object sender, RoutedEventArgs e)
+        {
+            var explainService = App.ServiceProvider?.GetService<IExplainWhyService>();
+            if (explainService == null || _viewModel == null) return;
+
+            var steps = _viewModel.BuildCartExplainSteps();
+            DirectSalesExplainDrawer.Visibility = Visibility.Visible;
+            DirectSalesExplainDrawer.LoadAsync(explainService, "Perakende Satış — Tutar Açıklaması", "SalesOrder", string.Empty, steps)
+                .SafeFireAndForget("DirectSalesWindow.ExplainWhy");
         }
 
         private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)

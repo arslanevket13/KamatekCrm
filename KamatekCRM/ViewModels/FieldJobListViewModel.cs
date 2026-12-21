@@ -144,7 +144,10 @@ namespace KamatekCrm.ViewModels
                         AssignedTechnician = job.AssignedTechnician ?? "Atanmadı",
                         Status = job.Status,
                         Description = job.Description,
-                        Priority = job.Priority
+                        Priority = job.Priority,
+                        HasCoordinates = KamatekCrm.Shared.Helpers.GeoDistanceCalculator.IsValidCoordinate(
+                            job.Latitude ?? job.Customer?.Latitude ?? 0,
+                            job.Longitude ?? job.Customer?.Longitude ?? 0)
                     });
                 }
 
@@ -205,6 +208,23 @@ namespace KamatekCrm.ViewModels
             EndDate = null;
             foreach (var cat in CategoryFilters) cat.IsSelected = false;
             FilteredFieldJobs?.Refresh();
+        }
+
+        [RelayCommand]
+        private void SendToRoute(object? parameter)
+        {
+            if (parameter is not FieldJobDisplayItem job) return;
+            var nav = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                .GetService<Services.NavigationService>(App.ServiceProvider!);
+            if (nav is null)
+            {
+                _toastService?.ShowWarning("Rota ekranı açılamadı.");
+                return;
+            }
+
+            var vm = nav.NavigateTo<RoutePlanningViewModel>();
+            if (vm != null)
+                _ = vm.PreselectJobAsync(job.Id);
         }
 
         [RelayCommand]
@@ -314,7 +334,7 @@ namespace KamatekCrm.ViewModels
                     if (await vm.InitializeAsync())
                     {
                         var window = new DeliveryEditorWindow(vm) { Owner = Application.Current.MainWindow };
-                        if (window.ShowDialog() == true)
+                        if (WpfDialogService.ShowModalWindow(window) == true)
                         {
                             job.Status = JobStatus.Delivered;
                             FilteredFieldJobs?.Refresh();
@@ -506,6 +526,8 @@ namespace KamatekCrm.ViewModels
         }
 
         // Computed
+        public bool HasCoordinates { get; set; }
+        public string CoordinateStatusDisplay => HasCoordinates ? "Konum OK" : "Harita Yedeği";
         public string LocationDisplay => !string.IsNullOrEmpty(City) ? $"{Address}, {City}" : Address;
         public string ScheduleDisplay => ScheduledDate?.ToString("dd MMM yyyy HH:mm") ?? "Planlanmadı";
         

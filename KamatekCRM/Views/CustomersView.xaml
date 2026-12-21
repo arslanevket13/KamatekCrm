@@ -87,8 +87,44 @@
                                    Margin="0,0,0,0"/>
         </UniformGrid>
 
+        <!-- SU2B U06: Kayıp Riski (Churn) Hızlı Paneli -->
+        <StackPanel Grid.Row="2">
+        <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="8"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                AutomationProperties.Name="Kayıp riski müşteri paneli">
+            <StackPanel>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Kayıp Riski (Churn)" Style="{DynamicResource BtnSecondary}" Height="26" Padding="10,0" FontSize="11"
+                            Command="{Binding ToggleChurnPanelCommand}" AutomationProperties.Name="Kayıp riskli müşterileri göster"/>
+                    <TextBlock Text="6+ aydır etkileşimi olmayan değerli müşterileri kazanım mesajıyla görüntüleyin." FontSize="11" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </DockPanel>
+                <DataGrid ItemsSource="{Binding ChurnRiskCustomers}" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" ColumnHeaderHeight="36" MaxHeight="190" Margin="0,8,0,0"
+                          Visibility="{Binding IsChurnPanelOpen, Converter={StaticResource BoolToVis}}"
+                          AutomationProperties.Name="Kayıp riski müşteri listesi">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Müşteri" Binding="{Binding FullName}" Width="*"/>
+                        <DataGridTextColumn Header="Telefon" Binding="{Binding PhoneDisplay}" Width="120"/>
+                        <DataGridTextColumn Header="Toplam Harcama" Binding="{Binding TotalSpent, StringFormat={}{0:N2} ₺}" Width="120"/>
+                        <DataGridTextColumn Header="Gün" Binding="{Binding DaysSinceLastActivity}" Width="60"/>
+                        <DataGridTextColumn Header="Risk" Binding="{Binding RiskLevel}" Width="75"/>
+                        <DataGridTemplateColumn Header="" Width="110">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Content="WA Kazanım" Style="{DynamicResource BtnSecondary}" Height="24" Padding="6,0" FontSize="10.5"
+                                            Command="{Binding DataContext.SendChurnWinBackWhatsAppCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                            CommandParameter="{Binding}" AutomationProperties.Name="WhatsApp Kazanım Mesajı Gönder"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+        </Border>
         <!-- ═══════════════ ROW 2: SEARCH & FILTER TOOLBAR ═══════════════ -->
-        <Border Grid.Row="2" Style="{DynamicResource FilterToolbarCard}">
+        <Border Style="{DynamicResource FilterToolbarCard}">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" MaxWidth="360"/>
@@ -180,6 +216,7 @@
                 </StackPanel>
             </Grid>
         </Border>
+        </StackPanel>
 
         <!-- ═══════════════ ROW 3: CROSS-CUSTOMER SMART FILE FINDER (INLINE DRAWER, 0 MODAL) ═══════════════ -->
         <Border Grid.Row="3"

@@ -24,6 +24,8 @@ namespace KamatekCrm.Shared.Models
         public decimal TaxTotal { get; set; }
         public decimal TotalAmount { get; set; }
         public string Notes { get; set; } = string.Empty;
+        [System.ComponentModel.DataAnnotations.MaxLength(128)]
+        public string? CreatedBy { get; set; }
         public SalesOrderStatus Status { get; set; } = SalesOrderStatus.Completed;
         
         /// <summary>

@@ -52,11 +52,11 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
                 }
                 catch (Exception ex)
                 {
-                    _logger?.LogWarning(ex, "PostgreSQL advisory migration kilidi alınamadı; normal migration ile devam ediliyor.");
+                    _logger?.LogWarning(ex, "PostgreSQL advisory migration kilidi alÄ±namadÄ±; normal migration ile devam ediliyor.");
                 }
             }
 
-            _logger?.LogInformation("Veritabanı şema uyumluluğu kontrol ediliyor...");
+            _logger?.LogInformation("VeritabanÄ± ÅŸema uyumluluÄŸu kontrol ediliyor...");
             await dbContext.Database.MigrateAsync(cancellationToken);
 
             if (isNpgsql)
@@ -68,9 +68,16 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
                 await EnsureCustomerNotesSchemaAndLegacyMigrationAsync(dbContext, cancellationToken);
                 await EnsureCustomerLedgerSchemaAsync(dbContext, cancellationToken);
                 await EnsurePurchasingAndSupplierLedgerSchemaAsync(dbContext, cancellationToken);
+                await EnsureAnalyticsSchemaAsync(dbContext, cancellationToken);
+                await EnsureBackupAndHealthSchemaAsync(dbContext, cancellationToken);
+                await EnsureWf2SmartWorkflowSchemaAsync(dbContext, cancellationToken);
+                await EnsureWf3MaintenanceSchemaAsync(dbContext, cancellationToken);
+                await EnsureRp1RouteAutopilotSchemaAsync(dbContext, cancellationToken);
+                await EnsureSu3SmartOperationsSchemaAsync(dbContext, cancellationToken);
+                await EnsureSu4SmartFieldAndCommsSchemaAsync(dbContext, cancellationToken);
                 await EnsureRepairTaxonomySchemaAndSeedAsync(dbContext, cancellationToken);
             }
-            _logger?.LogInformation("Veritabanı şeması güncel.");
+            _logger?.LogInformation("VeritabanÄ± ÅŸemasÄ± gÃ¼ncel.");
 
             var userCount = await dbContext.Users.CountAsync(cancellationToken);
             if (userCount == 0)
@@ -89,13 +96,13 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
         }
         catch (OperationCanceledException)
         {
-            _logger?.LogWarning("Veritabanı kurulum/şema kontrolü iptal edildi veya zaman aşımına uğradı.");
+            _logger?.LogWarning("VeritabanÄ± kurulum/ÅŸema kontrolÃ¼ iptal edildi veya zaman aÅŸÄ±mÄ±na uÄŸradÄ±.");
             throw;
         }
         catch (Exception ex)
         {
-            _logger?.LogError(ex, "Veritabanı otomatik kurulum veya şema güncelleme hatası.");
-            throw new Exception("Veritabanı güncellenirken bir sorun oluştu. Sistem bakım modunda. Lütfen sistem yöneticinizle iletişime geçin.", ex);
+            _logger?.LogError(ex, "VeritabanÄ± otomatik kurulum veya ÅŸema gÃ¼ncelleme hatasÄ±.");
+            throw new Exception("VeritabanÄ± gÃ¼ncellenirken bir sorun oluÅŸtu. Sistem bakÄ±m modunda. LÃ¼tfen sistem yÃ¶neticinizle iletiÅŸime geÃ§in.", ex);
         }
         finally
         {
@@ -109,7 +116,7 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
                 }
                 catch (Exception ex)
                 {
-                    _logger?.LogDebug(ex, "PostgreSQL advisory migration kilidi serbest bırakılırken önemsiz hata.");
+                    _logger?.LogDebug(ex, "PostgreSQL advisory migration kilidi serbest bÄ±rakÄ±lÄ±rken Ã¶nemsiz hata.");
                 }
             }
 
@@ -928,7 +935,7 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
 
               ""FullName"" varchar(150) NOT NULL,
 
-              ""RoleTitle"" varchar(80) NOT NULL DEFAULT 'Satış',
+              ""RoleTitle"" varchar(80) NOT NULL DEFAULT 'SatÄ±ÅŸ',
 
               ""Phone"" varchar(40) NOT NULL DEFAULT '',
 
@@ -1076,7 +1083,7 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
 
 
 
-            -- PQ2 / PQ3: ServiceProjects döviz/dönüşüm kolonları & QuotePackageTemplates
+            -- PQ2 / PQ3: ServiceProjects dÃ¶viz/dÃ¶nÃ¼ÅŸÃ¼m kolonlarÄ± & QuotePackageTemplates
 
             ALTER TABLE ""ServiceProjects""
 
@@ -1102,7 +1109,7 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
 
 
 
-            -- K1A: Keşif Talebi -> Proje & Fiyat Teklifi Köprüsü
+            -- K1A: KeÅŸif Talebi -> Proje & Fiyat Teklifi KÃ¶prÃ¼sÃ¼
 
             ALTER TABLE ""ServiceProjects""
 
@@ -1400,9 +1407,9 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
 
               ('Ana Nakit Kasa', 'Cash', true),
 
-              ('Banka Hesabı', 'Bank', false),
+              ('Banka HesabÄ±', 'Bank', false),
 
-              ('POS Hesabı', 'Pos', false)
+              ('POS HesabÄ±', 'Pos', false)
 
             ) AS v(""Name"", ""AccountType"", ""IsDefault"")
 
@@ -1490,7 +1497,7 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
             CREATE INDEX IF NOT EXISTS ""IX_SupplierReminders_Supplier_DueAtUtc""
               ON ""SupplierReminders"" (""SupplierId"", ""DueAtUtc"");
 
-            -- IAM 360 U1A: Users güvenlik/limit kolonları, UserPermissionOverrides, UserSessions & SecurityStamp backfill
+            -- IAM 360 U1A: Users gÃ¼venlik/limit kolonlarÄ±, UserPermissionOverrides, UserSessions & SecurityStamp backfill
             ALTER TABLE ""Users""
               ADD COLUMN IF NOT EXISTS ""SecurityStamp"" varchar(64) NOT NULL DEFAULT '',
               ADD COLUMN IF NOT EXISTS ""FailedLoginCount"" integer NOT NULL DEFAULT 0,
@@ -1574,6 +1581,281 @@ public sealed class DatabaseInitializationService : IDatabaseInitializationServi
         await dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
     }
 
+    public static async Task EnsureBackupAndHealthSchemaAsync(AppDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+            return;
+
+        const string sql = @"
+            CREATE TABLE IF NOT EXISTS ""BackupHistoryRecords"" (
+                ""Id"" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""FilePath"" text NOT NULL DEFAULT '',
+                ""Sha256"" text NOT NULL DEFAULT '',
+                ""SizeBytes"" bigint NOT NULL DEFAULT 0,
+                ""BackupType"" character varying(32) NOT NULL DEFAULT 'Manual',
+                ""MirrorPath"" text NULL,
+                ""IntegrityVerified"" boolean NOT NULL DEFAULT false,
+                ""Status"" character varying(32) NOT NULL DEFAULT 'Verified',
+                ""ErrorMessage"" text NULL,
+                ""CreatedBy"" text NOT NULL DEFAULT '',
+                ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT now()
+            );
+
+            CREATE TABLE IF NOT EXISTS ""SystemAutomationSettings"" (
+                ""Key"" character varying(128) PRIMARY KEY,
+                ""ValueJson"" text NOT NULL DEFAULT '{{}}',
+                ""UpdatedBy"" text NOT NULL DEFAULT '',
+                ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT now()
+            );";
+
+        await dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+    }
+
+    // @anchor: wf3a-w07-maintenance-contracts-ddl
+    private static async Task EnsureWf3MaintenanceSchemaAsync(AppDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+            return;
+
+        const string sql = @"
+            CREATE TABLE IF NOT EXISTS ""MaintenanceContracts"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""Title"" character varying(200) NOT NULL DEFAULT '',
+                ""IsActive"" boolean NOT NULL DEFAULT true,
+                ""NextDueDate"" timestamp with time zone NOT NULL,
+                ""CustomerId"" integer NULL REFERENCES ""Customers""(""Id""),
+                ""JobDescriptionTemplate"" text NOT NULL DEFAULT '',
+                ""PricePerVisit"" numeric(18,2) NOT NULL DEFAULT 0,
+                ""FrequencyInMonths"" integer NOT NULL DEFAULT 12,
+                ""LastGeneratedPeriodKey"" character varying(32) NULL
+            );
+
+            ALTER TABLE ""MaintenanceContracts""
+                ADD COLUMN IF NOT EXISTS ""LastGeneratedPeriodKey"" character varying(32) NULL;
+
+            CREATE INDEX IF NOT EXISTS ""IX_MaintenanceContracts_Due_Active""
+                ON ""MaintenanceContracts"" (""IsActive"", ""NextDueDate"")
+                WHERE ""IsActive"" = true;";
+
+        await dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+    }
+
+    // @anchor: an1a-analytics-ddl-restored
+    private static async Task EnsureAnalyticsSchemaAsync(AppDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+            return;
+
+        await ExecuteDdlSafeAsync(dbContext, "SalesOrders.CreatedBy",
+            @"ALTER TABLE ""SalesOrders"" ADD COLUMN IF NOT EXISTS ""CreatedBy"" character varying(128) NULL;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "SavedReportTemplates",
+            @"CREATE TABLE IF NOT EXISTS ""SavedReportTemplates"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""Name"" text NOT NULL DEFAULT '',
+                ""ModuleKey"" text NOT NULL DEFAULT 'Summary',
+                ""PeriodKey"" text NOT NULL DEFAULT 'Month',
+                ""FiltersJson"" text NOT NULL DEFAULT '{{}}',
+                ""IsPinned"" boolean NOT NULL DEFAULT false,
+                ""CreatedBy"" text NOT NULL DEFAULT '',
+                ""CreatedAtUtc"" timestamp with time zone NOT NULL DEFAULT now()
+            );", cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "ScheduledReportRuns",
+            @"CREATE TABLE IF NOT EXISTS ""ScheduledReportRuns"" (
+                ""Id"" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""TemplateId"" integer NULL,
+                ""PeriodStartUtc"" timestamp with time zone NOT NULL DEFAULT now(),
+                ""PeriodEndUtc"" timestamp with time zone NOT NULL DEFAULT now(),
+                ""OutputFormat"" text NOT NULL DEFAULT 'Pdf',
+                ""FilePath"" text NOT NULL DEFAULT '',
+                ""Status"" text NOT NULL DEFAULT 'Completed',
+                ""ErrorMessage"" text NULL,
+                ""ExecutedAtUtc"" timestamp with time zone NOT NULL DEFAULT now()
+            );", cancellationToken);
+    }
+
+    // @anchor: wf2-smart-workflow-ddl-restored
+    private static async Task EnsureWf2SmartWorkflowSchemaAsync(AppDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+            return;
+
+        await ExecuteDdlSafeAsync(dbContext, "Products.MinMarginPercent",
+            @"ALTER TABLE ""Products"" ADD COLUMN IF NOT EXISTS ""MinMarginPercent"" numeric(5,2) NULL;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "CustomerAssets.WarrantyCols",
+            @"ALTER TABLE ""CustomerAssets""
+                ADD COLUMN IF NOT EXISTS ""ProductId"" integer NULL,
+                ADD COLUMN IF NOT EXISTS ""InstalledDateUtc"" timestamp with time zone NULL,
+                ADD COLUMN IF NOT EXISTS ""WarrantyEndDateUtc"" timestamp with time zone NULL;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "ServiceJobLoaners",
+            @"CREATE TABLE IF NOT EXISTS ""ServiceJobLoaners"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""ServiceJobId"" integer NOT NULL,
+                ""CustomerId"" integer NULL,
+                ""ProductId"" integer NULL,
+                ""WarehouseId"" integer NULL,
+                ""DeviceDescription"" character varying(200) NOT NULL DEFAULT '',
+                ""SerialNumber"" character varying(100) NULL,
+                ""IssuedAtUtc"" timestamp with time zone NOT NULL DEFAULT now(),
+                ""ReturnedAtUtc"" timestamp with time zone NULL,
+                ""IssuedBy"" character varying(100) NOT NULL DEFAULT '',
+                ""Notes"" character varying(500) NULL
+            );", cancellationToken);
+    }
+
+    // @anchor: rp1a-route-autopilot-ddl
+    private static async Task EnsureRp1RouteAutopilotSchemaAsync(AppDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+            return;
+
+        // Her ALTER TABLE bağımsız çalıştırılır; opsiyonel indeks hatası kolon eklemeyi bloklayamaz!
+        await ExecuteDdlSafeAsync(dbContext, "Users.RP1A",
+            @"ALTER TABLE ""Users""
+                ADD COLUMN IF NOT EXISTS ""VehicleWarehouseId"" integer NULL,
+                ADD COLUMN IF NOT EXISTS ""ShiftMinutesCap"" integer NOT NULL DEFAULT 480;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "Customers.RP1A",
+            @"ALTER TABLE ""Customers""
+                ADD COLUMN IF NOT EXISTS ""LocationUrl"" character varying(500) NULL,
+                ADD COLUMN IF NOT EXISTS ""GeocodedAtUtc"" timestamp with time zone NULL;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "ServiceJobs.RP1A",
+            @"ALTER TABLE ""ServiceJobs""
+                ADD COLUMN IF NOT EXISTS ""Latitude"" double precision NULL,
+                ADD COLUMN IF NOT EXISTS ""Longitude"" double precision NULL,
+                ADD COLUMN IF NOT EXISTS ""LocationUrl"" character varying(500) NULL,
+                ADD COLUMN IF NOT EXISTS ""GeocodedAtUtc"" timestamp with time zone NULL,
+                ADD COLUMN IF NOT EXISTS ""IsRouteLocked"" boolean NOT NULL DEFAULT false;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "RoutePoints.RP1A",
+            @"ALTER TABLE ""RoutePoints""
+                ADD COLUMN IF NOT EXISTS ""IsLocked"" boolean NOT NULL DEFAULT false,
+                ADD COLUMN IF NOT EXISTS ""EstimatedTravelKm"" double precision NOT NULL DEFAULT 0,
+                ADD COLUMN IF NOT EXISTS ""EstimatedTravelMinutes"" integer NOT NULL DEFAULT 0;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "IX_RoutePoints_User_Date_Order",
+            @"CREATE INDEX IF NOT EXISTS ""IX_RoutePoints_User_Date_Order""
+                ON ""RoutePoints"" (""UserId"", ""Date"", ""OrderIndex"");",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "IX_PurchaseOrders_Supplier_InvoiceNo",
+            @"CREATE INDEX IF NOT EXISTS ""IX_PurchaseOrders_Supplier_InvoiceNo""
+                ON ""PurchaseOrders"" (""SupplierId"", ""InvoiceNumber"")
+                WHERE ""InvoiceNumber"" IS NOT NULL AND ""InvoiceNumber"" <> '';",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "IX_ServiceJobs_ScheduledDate_Active",
+            @"CREATE INDEX IF NOT EXISTS ""IX_ServiceJobs_ScheduledDate_Active""
+                ON ""ServiceJobs"" (""ScheduledDate"", ""AssignedUserId"")
+                WHERE ""IsDeleted"" = false;",
+            cancellationToken);
+    }
+
+    // @anchor: su3a-smart-operations-ddl
+    private static async Task EnsureSu3SmartOperationsSchemaAsync(AppDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+            return;
+
+        await ExecuteDdlSafeAsync(dbContext, "BankStatementImports",
+            @"CREATE TABLE IF NOT EXISTS ""BankStatementImports"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""FileName"" character varying(260) NOT NULL DEFAULT '',
+                ""FileHashSha256"" character varying(64) NOT NULL DEFAULT '',
+                ""BankAccountId"" integer NOT NULL DEFAULT 0,
+                ""ImportedAtUtc"" timestamp with time zone NOT NULL DEFAULT now(),
+                ""ImportedBy"" character varying(100) NOT NULL DEFAULT '',
+                ""TotalRows"" integer NOT NULL DEFAULT 0,
+                ""MatchedRows"" integer NOT NULL DEFAULT 0,
+                ""AppliedRows"" integer NOT NULL DEFAULT 0
+            );", cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "BankStatementImportLines",
+            @"CREATE TABLE IF NOT EXISTS ""BankStatementImportLines"" (
+                ""Id"" bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""BankStatementImportId"" integer NOT NULL,
+                ""RowHashSha256"" character varying(64) NOT NULL DEFAULT '',
+                ""TransactionDateUtc"" timestamp with time zone NOT NULL DEFAULT now(),
+                ""Amount"" numeric(18,2) NOT NULL DEFAULT 0,
+                ""Description"" character varying(300) NOT NULL DEFAULT '',
+                ""MatchType"" character varying(32) NOT NULL DEFAULT 'Unmatched',
+                ""MatchedEntityId"" integer NULL,
+                ""AppliedAtUtc"" timestamp with time zone NOT NULL DEFAULT now()
+            );", cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "IX_BankStatementImportLines_RowHash",
+            @"CREATE UNIQUE INDEX IF NOT EXISTS ""IX_BankStatementImportLines_RowHash""
+                ON ""BankStatementImportLines"" (""RowHashSha256"");",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "ProductBundleItems",
+            @"CREATE TABLE IF NOT EXISTS ""ProductBundleItems"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""ParentProductId"" integer NOT NULL,
+                ""ChildProductId"" integer NOT NULL,
+                ""Quantity"" numeric(18,4) NOT NULL DEFAULT 1,
+                ""IsActive"" boolean NOT NULL DEFAULT true,
+                CONSTRAINT ""CK_ProductBundleItems_NoSelfRef"" CHECK (""ParentProductId"" <> ""ChildProductId"")
+            );", cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "IX_ProductBundleItems_Parent_Child",
+            @"CREATE UNIQUE INDEX IF NOT EXISTS ""IX_ProductBundleItems_Parent_Child""
+                ON ""ProductBundleItems"" (""ParentProductId"", ""ChildProductId"");",
+            cancellationToken);
+    }
+    // @anchor: su4a-smart-field-comms-ddl
+    private static async Task EnsureSu4SmartFieldAndCommsSchemaAsync(AppDbContext dbContext, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) != true)
+            return;
+
+        await ExecuteDdlSafeAsync(dbContext, "Customers.DoNotContact",
+            @"ALTER TABLE ""Customers""
+                ADD COLUMN IF NOT EXISTS ""DoNotContact"" boolean NOT NULL DEFAULT false;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "ServiceJobs.FuelExpense",
+            @"ALTER TABLE ""ServiceJobs""
+                ADD COLUMN IF NOT EXISTS ""FuelExpense"" numeric(18,2) NULL;",
+            cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "VehicleKitTemplates",
+            @"CREATE TABLE IF NOT EXISTS ""VehicleKitTemplates"" (
+                ""Id"" integer GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                ""Name"" character varying(120) NOT NULL DEFAULT 'Standart Çanta',
+                ""ProductId"" integer NOT NULL,
+                ""MinQuantity"" integer NOT NULL DEFAULT 1,
+                ""IsActive"" boolean NOT NULL DEFAULT true,
+                ""UpdatedAtUtc"" timestamp with time zone NOT NULL DEFAULT now()
+            );", cancellationToken);
+
+        await ExecuteDdlSafeAsync(dbContext, "IX_VehicleKitTemplates_Name_Product",
+            @"CREATE UNIQUE INDEX IF NOT EXISTS ""IX_VehicleKitTemplates_Name_Product""
+                ON ""VehicleKitTemplates"" (""Name"", ""ProductId"");",
+            cancellationToken);
+    }
+    private static async Task ExecuteDdlSafeAsync(AppDbContext dbContext, string label, string sql, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await dbContext.Database.ExecuteSqlRawAsync(sql, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Trace.TraceError($"Startup idempotent DDL failed ({label}): {ex}");
+        }
+    }
     private static string GenerateTemporaryPassword()
     {
         const string uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";

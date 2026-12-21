@@ -111,7 +111,25 @@
         </Border>
 
         <!-- ===== DATA GRID ===== -->
-        <Border Grid.Row="3" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="0">
+        <StackPanel Grid.Row="3">
+        <!-- SU4B U10: Fotoğraf Kapısı + Yakıt Gideri Çubuğu (0 ShowDialog) -->
+        <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="8"
+                Background="{DynamicResource StatusWarningBg}"
+                BorderBrush="{DynamicResource StatusWarningFg}" BorderThickness="1"
+                Visibility="{Binding IsPhotoGateWarningOpen, Converter={StaticResource BoolToVis}}"
+                AutomationProperties.Name="Montaj fotoğraf kapısı uyarısı">
+            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <TextBlock Text="{Binding PhotoGateWarningText}" FontSize="11" FontWeight="SemiBold" Margin="0,0,10,0"
+                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                <TextBox Text="{Binding PhotoGateOverrideReason, UpdateSourceTrigger=PropertyChanged}"
+                         Width="200" Height="24" FontSize="11" Margin="0,0,6,0"
+                         ToolTip="İstisna gerekçesi (en az 5 karakter)"
+                         AutomationProperties.Name="Fotoğraf kapısı istisna gerekçesi"/>
+                <Button Content="Gerekçe ile Kapat" Style="{DynamicResource BtnSecondary}" Height="24" Padding="8,0" FontSize="10.5"
+                        Command="{Binding SubmitPhotoGateOverrideCommand}" AutomationProperties.Name="Fotoğraf kapısı istisnası kaydet"/>
+            </WrapPanel>
+        </Border>
+        <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" CornerRadius="8" Padding="0">
             <Border.Effect>
                 <DropShadowEffect BlurRadius="10" Opacity="0.08" ShadowDepth="2"/>
             </Border.Effect>
@@ -185,6 +203,9 @@
                                     <TextBlock Text="{Binding LocationDisplay}" 
                                                FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                TextTrimming="CharacterEllipsis"/>
+                                    <TextBlock Text="{Binding CoordinateStatusDisplay}"
+                                               FontSize="10" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource StatusInfoFg}"/>
                                 </StackPanel>
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
@@ -231,10 +252,17 @@
                     </DataGridTemplateColumn>
 
                     <!-- Aksiyonlar -->
-                    <DataGridTemplateColumn Header="" Width="120">
+                    <DataGridTemplateColumn Header="" Width="180">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <Button Content="Rotaya"
+                                            Style="{StaticResource BtnSecondary}"
+                                            Height="26" Padding="8,2" FontSize="11" Margin="0,0,4,0"
+                                            ToolTip="Bu işi Rota Otopilotu ekranına gönder"
+                                            AutomationProperties.Name="Rotaya Gönder"
+                                            Command="{Binding DataContext.SendToRouteCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                            CommandParameter="{Binding}"/>
                                     <Button Content="📍" 
                                             Style="{StaticResource IconActionButton}"
                                             ToolTip="Haritada Aç"
@@ -267,6 +295,7 @@
                 </DataGrid.Columns>
             </DataGrid>
         </Border>
+        </StackPanel>
 
         <components:KmEmptyState Grid.Row="3" Panel.ZIndex="1"
                                  Icon="&#xE787;" Title="Saha İşi Bulunamadı"

@@ -294,6 +294,37 @@ namespace KamatekCrm.ViewModels
                    !string.IsNullOrWhiteSpace(Summary);
         }
 
+        // @anchor: ia1-quick-interaction-prefill
+        public async Task PrefillForCustomerAsync(int customerId, string presetSubject)
+        {
+            if (!string.IsNullOrWhiteSpace(presetSubject))
+                Subject = presetSubject.Trim();
+            if (customerId <= 0) return;
+
+            try
+            {
+                var factory = App.ServiceProvider?.GetService(typeof(Microsoft.EntityFrameworkCore.IDbContextFactory<KamatekCrm.Infrastructure.Data.AppDbContext>))
+                    as Microsoft.EntityFrameworkCore.IDbContextFactory<KamatekCrm.Infrastructure.Data.AppDbContext>;
+                if (factory is null) return;
+
+                await using var ctx = await factory.CreateDbContextAsync();
+                var customer = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.SingleOrDefaultAsync(
+                    Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.AsNoTracking(ctx.Customers),
+                    c => c.Id == customerId);
+                if (customer is null) return;
+
+                _selectedCustomerId = customer.Id;
+                _selectedCustomerName = !string.IsNullOrWhiteSpace(customer.FullName) ? customer.FullName : (customer.CompanyName ?? string.Empty);
+                CallerName = _selectedCustomerName ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(customer.PhoneNumber))
+                    CallerPhone = customer.PhoneNumber;
+            }
+            catch (Exception ex)
+            {
+                Serilog.Log.Warning(ex, "Hızlı talep müşteri ön dolumu başarısız: {CustomerId}", customerId);
+            }
+        }
+
         [RelayCommand(CanExecute = nameof(CanSave))]
         private async Task SaveAsync(Window? window)
         {

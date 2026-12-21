@@ -51,6 +51,11 @@ namespace KamatekCrm.Extensions
             services.AddTransient<InvoiceScannerService>();
             services.AddTransient<NotificationService>();
             services.AddTransient<PdfInvoiceParserService>();
+            // H1A: Müşteri ekranı, gelen kutusu, önce/sonra karşılaştırma, açıkla-neden
+            services.AddSingleton<ICustomerDisplayService, CustomerDisplayService>();
+            services.AddSingleton<IInboxDropZoneService, InboxDropZoneService>();
+            services.AddTransient<IRepairCompareService, RepairCompareService>();
+            services.AddTransient<IExplainWhyService, ExplainWhyService>();
 
             // PDF Engine Services
             services.AddTransient<PdfService>();
@@ -64,6 +69,8 @@ namespace KamatekCrm.Extensions
             services.AddTransient<KamatekCrm.ApplicationCore.Interfaces.IFinancePdfService>(sp => sp.GetRequiredService<PdfService>());
             services.AddTransient<KamatekCrm.ApplicationCore.Interfaces.IIamAuditPdfService>(sp => sp.GetRequiredService<PdfService>());
             services.AddTransient<KamatekCrm.ApplicationCore.Interfaces.IInteractionSummaryPdfService>(sp => sp.GetRequiredService<PdfService>());
+            services.AddTransient<KamatekCrm.Services.SitePlan.ISitePlanPdfService>(sp => sp.GetRequiredService<PdfService>());
+            services.AddSingleton<KamatekCrm.Services.SitePlan.ISitePlanStorageService, KamatekCrm.Services.SitePlan.SitePlanStorageService>();
 
             services.AddTransient<ReportService>();
             services.AddTransient<SmsService>();
@@ -101,6 +108,16 @@ namespace KamatekCrm.Extensions
             services.AddTransient<ISlaService, SlaService>();
             services.AddTransient<IBackupService, BackupService>();
             services.AddSingleton<IBackupIntegrityService, BackupIntegrityService>();
+            services.AddTransient<Services.Backup.IBackupManagementService, Services.Backup.BackupManagementService>();
+            services.AddTransient<Services.Backup.ISystemHealthService, Services.Backup.SystemHealthService>();
+            services.AddTransient<Services.Backup.IAutomationSettingsService, Services.Backup.AutomationSettingsService>();
+            services.AddSingleton<Services.Backup.IAutomatedBackupScheduler, Services.Backup.AutomatedBackupScheduler>();
+            services.AddTransient<Services.Backup.ISettingsTransferService, Services.Backup.SettingsTransferService>();
+            services.AddSingleton<Services.LanSync.IPostgresLanSyncService, Services.LanSync.PostgresLanSyncService>();
+            services.AddTransient<Services.Import.IBulkImportService, Services.Import.BulkImportService>();
+            services.AddTransient<Services.Messaging.IQuickMessageTemplateService, Services.Messaging.QuickMessageTemplateService>();
+            services.AddTransient<Services.Messaging.IRouteBriefingBuilder, Services.Messaging.RouteBriefingBuilder>();
+            services.AddTransient<Services.Analytics.IScheduledReportRunner, Services.Analytics.ScheduledReportRunner>();
             services.AddSingleton<Services.Update.IUpdateService, Services.Update.VelopackUpdateService>();
 
             // ViewModels
@@ -128,6 +145,7 @@ namespace KamatekCrm.Extensions
             services.AddTransient<SuppliersViewModel>();
 
             services.AddTransient<AnalyticsViewModel>();
+            services.AddTransient<BulkImportViewModel>();
             services.AddTransient<RoutePlanningViewModel>();
             services.AddTransient<FinancialHealthViewModel>();
             services.AddTransient<PurchasingViewModel>();
@@ -136,6 +154,7 @@ namespace KamatekCrm.Extensions
             services.AddTransient<AddUserViewModel>();
 
             services.AddTransient<ProjectQuoteEditorViewModel>();
+            services.AddTransient<SitePlanStudioViewModel>();
             services.AddTransient<QuoteListViewModel>();
             services.AddTransient<EditUserViewModel>();
             services.AddTransient<PasswordResetViewModel>();

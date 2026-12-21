@@ -90,7 +90,7 @@ namespace KamatekCrm.ViewModels
         public bool HasOverdue => OverdueCount > 0;
     }
 
-    public partial class CustomerInteractionsViewModel : ViewModelBase
+    public partial class CustomerInteractionsViewModel : ViewModelBase, IDisposable
     {
         private readonly ICustomerInteractionReadService _readService;
         private readonly ICustomerInteractionCommandService _commandService;
@@ -936,9 +936,45 @@ namespace KamatekCrm.ViewModels
             _alertEngine = alertEngine;
             _savedViewService = savedViewService;
 
-            EventAggregator.Instance.Subscribe<CustomerInteractionChangedEvent>(OnInteractionChanged);
+            _interactionChangedSubscription = EventAggregator.Instance.Subscribe<CustomerInteractionChangedEvent>(OnInteractionChanged);
 
             InitializeAsync().SafeFireAndForget("CustomerInteractionsViewModel.InitializeAsync");
+        }
+
+        private readonly object _reloadDebounceLock = new();
+        private IDisposable? _interactionChangedSubscription;
+        private CancellationTokenSource? _eventReloadDebounceCts;
+        private bool _disposed;
+
+        // @anchor: ia1-customer-interactions-dispose
+        public void Dispose()
+        {
+            CancellationTokenSource? debounceCts;
+            lock (_reloadDebounceLock)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                debounceCts = _eventReloadDebounceCts;
+                _eventReloadDebounceCts = null;
+            }
+
+            _interactionChangedSubscription?.Dispose();
+            _interactionChangedSubscription = null;
+
+            debounceCts?.Cancel();
+            debounceCts?.Dispose();
+
+            _lookupCts?.Cancel();
+            _lookupCts?.Dispose();
+            _lookupCts = null;
+
+            _composerLookupCts?.Cancel();
+            _composerLookupCts?.Dispose();
+            _composerLookupCts = null;
+
+            _smartQueueSearchCts?.Cancel();
+            _smartQueueSearchCts?.Dispose();
+            _smartQueueSearchCts = null;
         }
 
         private async Task InitializeAsync()
@@ -951,22 +987,71 @@ namespace KamatekCrm.ViewModels
             await InitializeCommandCenterAsync();
         }
 
+        // @anchor: ia1-debounced-safe-reload
         private void OnInteractionChanged(CustomerInteractionChangedEvent evt)
         {
-            Application.Current?.Dispatcher.InvokeAsync(async () =>
+            CancellationTokenSource newCts;
+            CancellationTokenSource? prevCts;
+            lock (_reloadDebounceLock)
             {
-                await LoadInteractionsAsync();
-                await LoadCalendarCountsAsync();
-                await LoadSmartPriorityQueueAsync(CancellationToken.None);
-                if (SelectedInteraction != null && SelectedInteraction.Id == evt.InteractionId)
+                if (_disposed) return;
+                prevCts = _eventReloadDebounceCts;
+                newCts = new CancellationTokenSource();
+                _eventReloadDebounceCts = newCts;
+            }
+
+            if (prevCts != null)
+            {
+                prevCts.Cancel();
+                prevCts.Dispose();
+            }
+
+            var ct = newCts.Token;
+
+            _ = Task.Run(async () =>
+            {
+                try
                 {
-                    var updated = await _readService.GetByIdAsync(evt.InteractionId);
-                    if (updated.IsSuccess && updated.Value != null)
+                    await Task.Delay(400, ct);
+                    if (_disposed || ct.IsCancellationRequested) return;
+
+                    var dispatcher = Application.Current?.Dispatcher;
+                    if (dispatcher is null) return;
+
+                    await dispatcher.InvokeAsync(async () =>
                     {
-                        SelectedInteraction = updated.Value;
-                    }
+                        if (_disposed || ct.IsCancellationRequested) return;
+                        try
+                        {
+                            await LoadInteractionsAsync();
+                            await LoadCalendarCountsAsync();
+                            await LoadSmartPriorityQueueAsync(ct);
+                            if (SelectedInteraction != null && SelectedInteraction.Id == evt.InteractionId)
+                            {
+                                var updated = await _readService.GetByIdAsync(evt.InteractionId, ct);
+                                if (updated.IsSuccess && updated.Value != null)
+                                    SelectedInteraction = updated.Value;
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            // Beklenen debounce iptali.
+                        }
+                        catch (Exception ex)
+                        {
+                            Serilog.Log.Warning(ex, "İletişim otomatik yenileme hatası.");
+                        }
+                    }).Task.Unwrap();
                 }
-            });
+                catch (OperationCanceledException)
+                {
+                    // Beklenen debounce iptali.
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "İletişim debounce görevi hatası.");
+                }
+            }, ct);
         }
 
         private async Task LoadUsersAsync()
@@ -1489,21 +1574,27 @@ namespace KamatekCrm.ViewModels
                 var phone = DrawerCallerPhone?.Trim();
                 if (string.IsNullOrWhiteSpace(phone) || phone.Length < 4)
                 {
-                    Application.Current?.Dispatcher.Invoke(() =>
+                    var disp1 = Application.Current?.Dispatcher;
+                    if (disp1 is not null)
                     {
-                        DrawerCallerContext = null;
-                        IsLoadingDrawerContext = false;
-                    });
+                        await disp1.InvokeAsync(() =>
+                        {
+                            DrawerCallerContext = null;
+                            IsLoadingDrawerContext = false;
+                        });
+                    }
                     return;
                 }
 
-                Application.Current?.Dispatcher.Invoke(() => IsLoadingDrawerContext = true);
+                var disp2 = Application.Current?.Dispatcher;
+                if (disp2 is not null)
+                    await disp2.InvokeAsync(() => IsLoadingDrawerContext = true);
                 try
                 {
                     var res = await _readService.LookupCallerContextAsync(phone, token);
-                    if (!token.IsCancellationRequested && res.IsSuccess && res.Value != null)
+                    if (!token.IsCancellationRequested && res.IsSuccess && res.Value != null && disp2 is not null)
                     {
-                        Application.Current?.Dispatcher.Invoke(() =>
+                        await disp2.InvokeAsync(() =>
                         {
                             DrawerCallerContext = res.Value;
                             if (res.Value.CustomerId.HasValue)
@@ -1528,9 +1619,9 @@ namespace KamatekCrm.ViewModels
                 }
                 finally
                 {
-                    if (!token.IsCancellationRequested)
+                    if (!token.IsCancellationRequested && disp2 is not null)
                     {
-                        Application.Current?.Dispatcher.Invoke(() => IsLoadingDrawerContext = false);
+                        await disp2.InvokeAsync(() => IsLoadingDrawerContext = false);
                     }
                 }
             }, TaskScheduler.Default);

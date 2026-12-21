@@ -815,8 +815,24 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
 
             var products = await context.Products.AsNoTracking()
                 .Where(p => productIds.Contains(p.Id))
-                .Select(p => new { p.Id, p.ProductName, p.TotalStockQuantity, p.PurchasePrice, p.SupplierId })
+                .Select(p => new { p.Id, p.ProductName, p.TotalStockQuantity, p.PurchasePrice, p.SupplierId, p.VatRate })
                 .ToListAsync(cancellationToken);
+
+            var openPoStatuses = new[]
+            {
+                PurchaseStatus.Pending,
+                PurchaseStatus.Ordered,
+                PurchaseStatus.Shipped,
+                PurchaseStatus.PartiallyReceived
+            };
+            var openPoPendingMap = await context.PurchaseOrderItems.AsNoTracking()
+                .Where(item => item.ProductId.HasValue
+                               && productIds.Contains(item.ProductId.Value)
+                               && item.PurchaseOrder != null
+                               && openPoStatuses.Contains(item.PurchaseOrder.Status))
+                .GroupBy(item => item.ProductId!.Value)
+                .Select(g => new { ProductId = g.Key, Pending = g.Sum(i => i.Quantity - i.ReceivedQuantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => Math.Max(0, x.Pending), cancellationToken);
 
             var physicalMap = await context.Inventories.AsNoTracking()
                 .Where(i => i.ProductId.HasValue && productIds.Contains(i.ProductId.Value))
@@ -857,9 +873,10 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
                 var reqQty = requiredByProduct[prod.Id];
                 var physical = physicalMap.TryGetValue(prod.Id, out var phy) ? phy : prod.TotalStockQuantity;
                 var activeRes = reservedMap.TryGetValue(prod.Id, out var resQty) ? resQty : 0;
+                var openPoPending = openPoPendingMap.TryGetValue(prod.Id, out var pendingPo) ? pendingPo : 0;
                 var available = Math.Max(0, physical - activeRes);
                 var toReserve = Math.Min(reqQty, available);
-                var shortage = Math.Max(0, reqQty - available);
+                var shortage = Math.Max(0, reqQty - available - openPoPending);
 
                 if (toReserve > 0)
                 {
@@ -873,7 +890,8 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
                     decimal estCost = allowCost
                         ? (preferredByProduct.TryGetValue(prod.Id, out var pref2) && pref2.LastUnitCost > 0m ? pref2.LastUnitCost : prod.PurchasePrice)
                         : 0m;
-                    shortages.Add(new ConversionShortageItemDto(prod.Id, prod.ProductName, shortage, supId, supName, estCost));
+                    var vatRate = prod.VatRate > 0 ? prod.VatRate : 20;
+                    shortages.Add(new ConversionShortageItemDto(prod.Id, prod.ProductName, shortage, supId, supName, estCost, vatRate));
                 }
             }
         }
@@ -997,14 +1015,20 @@ public sealed class ProjectQuoteCommandService : IProjectQuoteCommandService
                 foreach (var grp in groups)
                 {
                     var poNo = $"PO-PQ{request.ProjectId}-S{grp.Key}-{nowUtc:HHmmss}";
-                    var lines = grp.Select(s => new PurchaseLineInput(
-                        s.ProductId,
-                        s.ProductName,
-                        s.ShortageQty,
-                        s.EstimatedUnitCost,
-                        0m,
-                        20m,
-                        Math.Round(s.EstimatedUnitCost * s.ShortageQty, 2, MidpointRounding.AwayFromZero))).ToList();
+                    var lines = grp.Select(s =>
+                    {
+                        var taxRate = (decimal)(s.VatRate > 0 ? s.VatRate : 20);
+                        var subTotal = Math.Round(s.EstimatedUnitCost * s.ShortageQty, 2, MidpointRounding.AwayFromZero);
+                        var lineTotal = Math.Round(subTotal * (1m + (taxRate / 100m)), 2, MidpointRounding.AwayFromZero);
+                        return new PurchaseLineInput(
+                            s.ProductId,
+                            s.ProductName,
+                            s.ShortageQty,
+                            s.EstimatedUnitCost,
+                            0m,
+                            taxRate,
+                            lineTotal);
+                    }).ToList();
 
                     var poRes = await _purchasingCommandService.CreatePurchaseAsync(new CreatePurchaseCommand(
                         grp.Key,

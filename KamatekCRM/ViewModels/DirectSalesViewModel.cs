@@ -2130,6 +2130,7 @@ namespace KamatekCrm.ViewModels
                     saleNotes += $" | [Maliyet Altı Yönetici Onayı: {BelowCostOverrideReason.Trim()} - {currentUserName}]";
                 }
 
+                var transferredQuoteId = SourceStandardQuoteId;
                 var salesOrder = await _directSalesService.ProcessSaleAsync(
                     SelectedCustomer?.Id,
                     CustomerDisplayName,
@@ -2139,7 +2140,15 @@ namespace KamatekCrm.ViewModels
                     saleNotes,
                     currentUserName,
                     _saleAttemptId.ToString(),
-                    holdInStoreAsCustody: isCustodySale);
+                    holdInStoreAsCustody: isCustodySale,
+                    sourceStandardQuoteId: transferredQuoteId,
+                    quoteConversionIdempotencyKey: QuoteConversionIdempotencyKey);
+
+                if (transferredQuoteId.HasValue)
+                {
+                    EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Quote", transferredQuoteId.Value));
+                    ClearSourceQuoteBridge();
+                }
 
                 LastCompletedOrder = salesOrder;
                 _lastCashReceived = TenderedAmount > 0m ? TenderedAmount : null;
@@ -2494,6 +2503,7 @@ namespace KamatekCrm.ViewModels
             OnPropertyChanged(nameof(ChangeAmount));
             OnPropertyChanged(nameof(HasChangeDue));
             OnPropertyChanged(nameof(HasBelowCostOverride));
+            PushCartToCustomerDisplay();
         }
 
         private void NotifyCommandStates()

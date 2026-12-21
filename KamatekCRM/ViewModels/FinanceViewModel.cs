@@ -673,6 +673,8 @@ namespace KamatekCrm.ViewModels
             _tabLauncher = tabLauncher;
             _financePdfService = financePdfService;
 
+            InitializeSmartStudio();
+
             EventAggregator.Instance.Subscribe<WorkstationDataChangedEvent>(OnWorkstationDataChanged);
 
             if (CanViewFinance)

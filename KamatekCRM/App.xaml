@@ -124,6 +124,10 @@
                 <views:AnalyticsView/>
             </DataTemplate>
 
+            <DataTemplate DataType="{x:Type vm:BulkImportViewModel}">
+                <views:BulkImportView/>
+            </DataTemplate>
+
             <DataTemplate DataType="{x:Type vm:FinancialHealthViewModel}">
                 <views:FinancialHealthView/>
             </DataTemplate>
@@ -188,6 +192,10 @@
 
             <DataTemplate DataType="{x:Type vm:StaffHandoverViewModel}">
                 <views:StaffHandoverView/>
+            </DataTemplate>
+
+            <DataTemplate DataType="{x:Type vm:SitePlanStudioViewModel}">
+                <views:SitePlanStudioView/>
             </DataTemplate>
 
             <!-- Global Converters -->

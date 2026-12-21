@@ -9,6 +9,7 @@ namespace KamatekCrm.Shared.Models
     {
         public int Id { get; set; }
         public int? CustomerId { get; set; }
+        public int? ProductId { get; set; }
         public JobCategory Category { get; set; } = JobCategory.Other;
         [Required] [MaxLength(100)] public string Brand { get; set; } = string.Empty;
         [Required] [MaxLength(100)] public string Model { get; set; } = string.Empty;
@@ -16,6 +17,8 @@ namespace KamatekCrm.Shared.Models
         [MaxLength(200)] public string? Location { get; set; }
         public AssetStatus Status { get; set; } = AssetStatus.Active;
         public DateTime CreatedDate { get; set; } = DateTime.UtcNow;
+        public DateTime? InstalledDateUtc { get; set; }
+        public DateTime? WarrantyEndDateUtc { get; set; }
         public string FullName => $"{Brand} {Model}";
         [ForeignKey(nameof(CustomerId))]
         public virtual Customer? Customer { get; set; }
@@ -33,6 +36,23 @@ namespace KamatekCrm.Shared.Models
         public string JobDescriptionTemplate { get; set; } = "";
         public decimal PricePerVisit { get; set; }
         public int FrequencyInMonths { get; set; }
+        [MaxLength(32)] public string? LastGeneratedPeriodKey { get; set; }
+    }
+
+    // @anchor: wf2a-w06-service-job-loaner
+    public class ServiceJobLoaner
+    {
+        public int Id { get; set; }
+        public int ServiceJobId { get; set; }
+        public int? CustomerId { get; set; }
+        public int? ProductId { get; set; }
+        public int? WarehouseId { get; set; }
+        [Required] [MaxLength(200)] public string DeviceDescription { get; set; } = string.Empty;
+        [MaxLength(100)] public string? SerialNumber { get; set; }
+        public DateTime IssuedAtUtc { get; set; } = DateTime.UtcNow;
+        public DateTime? ReturnedAtUtc { get; set; }
+        [MaxLength(100)] public string IssuedBy { get; set; } = string.Empty;
+        [MaxLength(500)] public string? Notes { get; set; }
     }
 
     public class Attachment

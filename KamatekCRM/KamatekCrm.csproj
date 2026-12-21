@@ -125,6 +125,12 @@
 
   <ItemGroup>
 
+    <None Update="Assets\SitePlan\siteplan.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Assets\RepairCompare\compare.html">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <None Update="turkiye_ilce_mahalle.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>

@@ -355,6 +355,10 @@ namespace KamatekCrm.ViewModels
             SaveRepairMetadataCommand.NotifyCanExecuteChanged();
             ExecutePrimaryNextActionCommand.NotifyCanExecuteChanged();
             SaveFollowUpCommand.NotifyCanExecuteChanged();
+            PrintQrLabelCommand.NotifyCanExecuteChanged();
+            NotifyCustomerWhatsAppCommand.NotifyCanExecuteChanged();
+            NotifyCustomerSmsCommand.NotifyCanExecuteChanged();
+            NotifyCustomerEmailCommand.NotifyCanExecuteChanged();
             ToggleCustomerApprovedCommand.NotifyCanExecuteChanged();
             AddPhotoCommand.NotifyCanExecuteChanged();
             DeleteEvidenceCommand.NotifyCanExecuteChanged();
@@ -1667,7 +1671,7 @@ namespace KamatekCrm.ViewModels
             {
                 Owner = Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
             };
-            if (regWindow.ShowDialog() == true)
+            if (WpfDialogService.ShowModalWindow(regWindow) == true)
             {
                 await RefreshAsync();
                 if (regWindow.CreatedJobId.HasValue)

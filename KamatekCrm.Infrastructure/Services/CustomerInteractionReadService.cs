@@ -662,26 +662,31 @@ namespace KamatekCrm.Infrastructure.Services
             int month,
             CancellationToken cancellationToken = default)
         {
-            var startUtc = new DateTime(year, month, 1, 0, 0, 0, DateTimeKind.Utc);
-            var endUtc = startUtc.AddMonths(1);
+            // @anchor: ia1-utc-plus-3-calendar-boundaries
+            var localMonthStart = DateTime.SpecifyKind(new DateTime(year, month, 1), DateTimeKind.Local);
+            var startUtc = localMonthStart.ToUniversalTime();
+            var endUtc = localMonthStart.AddMonths(1).ToUniversalTime();
             var nowUtc = DateTime.UtcNow;
 
             await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-            // Takvim ayı içindeki kayıtlar
-            var list = await context.CustomerInteractions
+            // Hafif SQL projeksiyonu -> yerel gün (.ToLocalTime().Date) gruplaması (00:00-02:59 UTC+3 kayması önlenir)
+            var rawRows = await context.CustomerInteractions
                 .AsNoTracking()
                 .Where(i => i.IsActive && !i.IsDraft &&
                             ((i.FollowUpDate >= startUtc && i.FollowUpDate < endUtc) ||
                              (i.FollowUpDate == null && i.InteractionDate >= startUtc && i.InteractionDate < endUtc)))
                 .Select(i => new
                 {
-                    TargetDate = (i.FollowUpDate ?? i.InteractionDate).Date,
+                    TargetUtc = i.FollowUpDate ?? i.InteractionDate,
                     IsOverdue = i.FollowUpDate.HasValue && i.FollowUpDate.Value < nowUtc &&
                                 i.Status != InteractionStatus.Completed && i.Status != InteractionStatus.Cancelled,
                     IsManager = i.RequiresManagerAttention || i.BallInCourt == BallInCourtStatus.Manager || i.RequestType == InteractionRequestType.ManagerAgenda
                 })
-                .GroupBy(x => x.TargetDate)
+                .ToListAsync(cancellationToken);
+
+            var list = rawRows
+                .GroupBy(x => x.TargetUtc.ToLocalTime().Date)
                 .Select(g => new CalendarDaySummaryDto
                 {
                     Date = g.Key,
@@ -691,7 +696,7 @@ namespace KamatekCrm.Infrastructure.Services
                     HasManagerAgenda = g.Any(x => x.IsManager)
                 })
                 .OrderBy(x => x.Day)
-                .ToListAsync(cancellationToken);
+                .ToList();
 
             return Result.Success(list);
         }

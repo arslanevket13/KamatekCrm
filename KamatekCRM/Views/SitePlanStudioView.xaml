@@ -1,0 +1,330 @@
+<UserControl x:Class="KamatekCrm.Views.SitePlanStudioView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+             xmlns:viewmodels="clr-namespace:KamatekCrm.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=viewmodels:SitePlanStudioViewModel, IsDesignTimeCreatable=False}">
+
+    <Grid Background="{DynamicResource SurfaceSubtleBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Üst Özet & Aksiyon Şeridi -->
+        <Border Grid.Row="0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1" Padding="12,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <WrapPanel Grid.Column="0" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,2">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Kamera: " FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{Binding TotalCameras}" FontSize="12" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,2">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Önerilen NVR: " FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{Binding RecommendedNvrChannels, StringFormat='{}{0} Kanal'}" FontSize="12" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,2">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="PoE: " FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{Binding TotalPoEWatts, StringFormat='{}{0:0.#}W'}" FontSize="12" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                            <TextBlock Text=" / " FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{Binding RecommendedPoeBudgetWatts, StringFormat='{}{0:0}W'}" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource ThemePrimary}" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                            BorderThickness="1" CornerRadius="6" Padding="8,4" Margin="0,0,6,2">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="Cat6 Toplam: " FontSize="11.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock Text="{Binding TotalCableWithSlackMeters, StringFormat='{}{0:0} m'}" FontSize="12" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Background="{DynamicResource ThemePrimaryLight}" CornerRadius="6" Padding="8,4" Margin="0,0,6,2">
+                        <TextBlock Text="Ön Keşif ±%10" FontSize="11" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource ThemePrimary}" VerticalAlignment="Center"/>
+                    </Border>
+                </WrapPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="PoE / ΔV &amp; NVR" Command="{Binding ToggleEngineeringPanelCommand}"
+                            Style="{DynamicResource SecondaryButton}" Height="32" Padding="10,0" Margin="0,0,6,0"
+                            AutomationProperties.Name="PoE gerilim düşümü ve NVR depolama paneli"/>
+                    <Button Content="Görsel Yapıştır / Seç" Command="{Binding RequestPickImageCommand}"
+                            Style="{DynamicResource SecondaryButton}" Height="32" Padding="10,0" Margin="0,0,6,0"
+                            AutomationProperties.Name="Kat planı görseli seç"/>
+                    <Button Content="Taslağı Kaydet" Command="{Binding SaveDraftCommand}"
+                            Style="{DynamicResource SecondaryButton}" Height="32" Padding="10,0" Margin="0,0,6,0"
+                            AutomationProperties.Name="Kat planı taslağını kaydet"/>
+                    <Button Content="PDF Çıktısı Al" Command="{Binding RequestExportPdfCommand}"
+                            Style="{DynamicResource SecondaryButton}" Height="32" Padding="10,0" Margin="0,0,6,0"
+                            AutomationProperties.Name="Kat planı PDF çıktısı al"/>
+                    <Button Content="Teklife Aktar" Command="{Binding RequestTransferToQuoteCommand}"
+                            Style="{DynamicResource ModernButton}" Height="32" Padding="12,0"
+                            AutomationProperties.Name="BOM kalemlerini teklife aktar"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Satır İçi Durum / Uyarı Bandı -->
+        <StackPanel Grid.Row="1">
+            <Border Background="{DynamicResource StatusSuccessBg}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                    BorderThickness="0,0,0,1" Padding="12,6"
+                    Visibility="{Binding HasStatusMessage, Converter={StaticResource BoolToVis}}">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Dosyayı Aç" Command="{Binding OpenLastExportedFileCommand}"
+                            Visibility="{Binding HasLastExportedFilePath, Converter={StaticResource BoolToVis}}"
+                            Style="{DynamicResource SecondaryButton}" Height="26" Padding="8,0"
+                            AutomationProperties.Name="Dışa aktarılan dosyayı aç"/>
+                    <TextBlock Text="{Binding StatusMessage}" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource StatusSuccessFg}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                </DockPanel>
+            </Border>
+
+            <Border Background="{DynamicResource StatusWarningBg}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                    BorderThickness="0,0,0,1" Padding="12,5"
+                    Visibility="{Binding HasWarnings, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding Warnings}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding}" FontSize="11.5" Foreground="{DynamicResource StatusWarningFg}" TextWrapping="Wrap"/>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Border>
+        </StackPanel>
+
+        <!-- Ana Çalışma Alanı: Sol Katalog & İnceleyici | Sağ WebView2 Tuval -->
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="260"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Sol Panel -->
+            <Border Grid.Column="0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,1,0" Padding="10">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Katalog Arama & Filtre -->
+                    <StackPanel Grid.Row="0" Margin="0,0,0,8">
+                        <TextBlock Text="Cihaz Kataloğu" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                        <TextBox Text="{Binding SearchText, UpdateSourceTrigger=PropertyChanged}"
+                                 Height="30" Padding="8,4" Margin="0,0,0,6"
+                                 ToolTip="Ürün adı veya SKU ara"
+                                 AutomationProperties.Name="Katalogda ara"/>
+                        <ComboBox ItemsSource="{Binding CategoryFilters}"
+                                  SelectedItem="{Binding SelectedCategoryFilter}"
+                                  Height="30"
+                                  AutomationProperties.Name="Katalog kategori filtresi"/>
+                    </StackPanel>
+
+                    <!-- Katalog Listesi -->
+                    <ListBox Grid.Row="1" ItemsSource="{Binding FilteredCatalog}"
+                             SelectedItem="{Binding SelectedCatalogItem}"
+                             BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             AutomationProperties.Name="Kat planı cihaz kataloğu">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <StackPanel Margin="2,3">
+                                    <TextBlock Text="{Binding Name}" FontSize="11.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding FovDeg, StringFormat='FOV {0:0}°'}" FontSize="10"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,6,0" Typography.NumeralAlignment="Tabular"/>
+                                        <TextBlock Text="{Binding PoeWatts, StringFormat='PoE {0:0.#}W'}" FontSize="10"
+                                                   Foreground="{DynamicResource ThemePrimary}" Typography.NumeralAlignment="Tabular"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+
+                    <!-- Seçili Düğüm İnceleyici & Genel Kablo Ayarları -->
+                    <ScrollViewer Grid.Row="2" MaxHeight="260" VerticalScrollBarVisibility="Auto" Margin="0,8,0,0">
+                        <StackPanel>
+                            <Border Background="{DynamicResource SurfaceSubtleBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}"
+                                    BorderThickness="1" CornerRadius="6" Padding="8" Margin="0,0,0,8"
+                                    Visibility="{Binding HasSelectedNode, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <Button DockPanel.Dock="Right" Content="Sil" Command="{Binding DeleteSelectedNodeCommand}"
+                                                Style="{DynamicResource SecondaryButton}" Height="24" Padding="8,0"
+                                                AutomationProperties.Name="Seçili düğümü sil"/>
+                                        <TextBlock Text="Seçili Öğe" FontSize="12" FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                                    </DockPanel>
+
+                                    <TextBlock Text="Etiket" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox Text="{Binding SelectedNodeLabel, UpdateSourceTrigger=PropertyChanged}"
+                                             Height="28" Margin="0,2,0,6" AutomationProperties.Name="Düğüm etiketi"/>
+
+                                    <Grid Margin="0,0,0,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="6"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0">
+                                            <TextBlock Text="FOV (°)" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBox Text="{Binding SelectedNodeFovDeg, UpdateSourceTrigger=LostFocus}"
+                                                     Height="28" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Görüş açısı derece"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2">
+                                            <TextBlock Text="PoE (W)" FontSize="10.5" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                            <TextBox Text="{Binding SelectedNodePoeWatts, UpdateSourceTrigger=LostFocus}"
+                                                     Height="28" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="PoE watt değeri"/>
+                                        </StackPanel>
+                                    </Grid>
+
+                                    <CheckBox Content="PoE Beslemeli" IsChecked="{Binding SelectedNodeIsPoE}"
+                                              Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5"
+                                              AutomationProperties.Name="PoE beslemeli mi"/>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Text="Kablo Payları" FontSize="11.5" FontWeight="Bold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4"/>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="6"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="Dikey İniş (m/kam)" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox Text="{Binding VerticalDropMetersPerCamera, UpdateSourceTrigger=LostFocus}"
+                                             Height="28" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Dikey iniş payı metre"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="Kablo Payı (%)" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    <TextBox Text="{Binding CableSlackPercent, UpdateSourceTrigger=LostFocus}"
+                                             Height="28" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Kablo kıvrım payı yüzdesi"/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <!-- Sağ Etkileşimli WebView2 Tuval -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- SP2B: Kompakt Açılır PoE / ΔV & NVR Depolama Şeridi (1366x768 uyumlu, 0 ShowDialog) -->
+                <Border Grid.Row="0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="0,0,0,1"
+                        Padding="12,8"
+                        Visibility="{Binding IsEngineeringPanelOpen, Converter={StaticResource BoolToVis}}"
+                        AutomationProperties.Name="PoE ve NVR mühendislik hesaplama şeridi">
+                    <StackPanel>
+                        <WrapPanel Margin="0,0,0,6">
+                            <StackPanel Margin="0,0,10,4">
+                                <TextBlock Text="Besleme Modu" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox ItemsSource="{Binding PowerModeOptions}" SelectedItem="{Binding SelectedPowerMode}"
+                                          Width="115" Height="26" FontSize="11" AutomationProperties.Name="Güç besleme modu"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,10,4">
+                                <TextBlock Text="Kablo Kesiti" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox ItemsSource="{Binding CablePresetOptions}" SelectedItem="{Binding SelectedCablePreset}"
+                                          Width="145" Height="26" FontSize="11" AutomationProperties.Name="Kablo kesit seçimi"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,10,4">
+                                <TextBlock Text="Codec" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox ItemsSource="{Binding CodecOptions}" SelectedItem="{Binding SelectedCodec}"
+                                          Width="80" Height="26" FontSize="11" AutomationProperties.Name="Video codec seçimi"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,10,4">
+                                <TextBlock Text="Saklama (Gün)" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBox Text="{Binding StorageDays, UpdateSourceTrigger=PropertyChanged}"
+                                         Width="65" Height="26" FontSize="11" Typography.NumeralAlignment="Tabular"
+                                         AutomationProperties.Name="Kayıt saklama süresi gün"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,10,4">
+                                <TextBlock Text="Hareket (%)" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBox Text="{Binding MotionDutyPercent, UpdateSourceTrigger=PropertyChanged}"
+                                         Width="65" Height="26" FontSize="11" Typography.NumeralAlignment="Tabular"
+                                         AutomationProperties.Name="Hareket oranı yüzde"/>
+                            </StackPanel>
+                            <StackPanel Margin="0,0,10,4">
+                                <TextBlock Text="RAID" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox ItemsSource="{Binding RaidOptions}" SelectedItem="{Binding SelectedRaidMode}"
+                                          Width="85" Height="26" FontSize="11" AutomationProperties.Name="RAID modu"/>
+                            </StackPanel>
+                        </WrapPanel>
+                        <WrapPanel>
+                            <Border CornerRadius="5" Padding="8,3" Margin="0,0,8,2">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="{DynamicResource BadgeSuccessBgBrush}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding HasVoltageWarning}" Value="True">
+                                                <Setter Property="Background" Value="{DynamicResource BadgeWarningBgBrush}"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <TextBlock Text="{Binding EngineeringPoeBadge}" FontSize="11" FontWeight="SemiBold"
+                                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            </Border>
+                            <Border Background="{DynamicResource BadgeInfoBgBrush}" CornerRadius="5" Padding="8,3" Margin="0,0,8,2">
+                                <TextBlock Text="{Binding EngineeringStorageSummary}" FontSize="11" FontWeight="SemiBold"
+                                           Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource BadgeInfoFgBrush}"/>
+                            </Border>
+                            <TextBlock Text="{Binding EngineeringCopperNote}" FontSize="10.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </WrapPanel>
+                    </StackPanel>
+                </Border>
+
+                <wv2:WebView2 Grid.Row="1" x:Name="StudioWebView"
+                              Visibility="{Binding IsWebViewUnavailable, Converter={StaticResource InvertedBoolToVis}}"/>
+
+                <Border Grid.Row="1" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        Visibility="{Binding IsWebViewUnavailable, Converter={StaticResource BoolToVis}}"
+                        Padding="24">
+                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" MaxWidth="460">
+                        <TextBlock Text="WebView2 Runtime Gerekli" FontSize="16" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" Margin="0,0,0,8"/>
+                        <TextBlock Text="{Binding WebViewFallbackMessage}" FontSize="12.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap" TextAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>

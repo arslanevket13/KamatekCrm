@@ -63,7 +63,33 @@
         </Grid>
 
         <!-- ═══════════════ ROW 1: ACTIONABLE MICRO KPI CHIPS ═══════════════ -->
-        <DockPanel Grid.Row="1" Margin="0,0,0,10">
+        <StackPanel Grid.Row="1" Margin="0,0,0,10">
+            <!-- SU1B U02: Açık Teklif Maliyet Sapma Uyarısı (0 ShowDialog) -->
+            <Border Margin="0,0,0,8" Padding="10,7" CornerRadius="8"
+                    Background="{DynamicResource StatusWarningBg}"
+                    BorderBrush="{DynamicResource StatusWarningFg}" BorderThickness="1"
+                    Visibility="{Binding HasCostDriftWarning, Converter={StaticResource BoolToVis}}"
+                    AutomationProperties.Name="Açık teklif maliyet sapma uyarısı">
+                <StackPanel>
+                    <DockPanel>
+                        <ui:Button DockPanel.Dock="Right" Content="Fiyatları İncele" Appearance="Secondary" Height="24" Padding="8,0" FontSize="10.5"
+                                   Command="{Binding ToggleCostDriftExpandedCommand}" AutomationProperties.Name="Maliyet sapması detaylarını aç"/>
+                        <TextBlock Text="{Binding CostDriftBannerText}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </DockPanel>
+                    <DataGrid ItemsSource="{Binding CostDriftItems}" AutoGenerateColumns="False" IsReadOnly="True"
+                              CanUserAddRows="False" ColumnHeaderHeight="36" MaxHeight="160" Margin="0,6,0,0"
+                              Visibility="{Binding IsCostDriftExpanded, Converter={StaticResource BoolToVis}}"
+                              AutomationProperties.Name="Maliyet sapması olan teklif satırları">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Teklif" Binding="{Binding QuoteNumber}" Width="120"/>
+                            <DataGridTextColumn Header="Ürün" Binding="{Binding ProductName}" Width="*"/>
+                            <DataGridTextColumn Header="Artış %" Binding="{Binding CostIncreasePct, StringFormat={}{0:N1}%}" Width="80"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </StackPanel>
+            </Border>
+            <DockPanel>
             <WrapPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
                 <components:MicroKpiChip IconGlyph="&#xE8A5;" Label="Toplam Teklif"
                                          Count="{Binding TotalQuoteCount}" Tone="Neutral"
@@ -102,6 +128,7 @@
                            Foreground="{DynamicResource DsSuccessFgBrush}" VerticalAlignment="Center"/>
             </StackPanel>
         </DockPanel>
+        </StackPanel>
 
         <!-- ═══════════════ ROW 2: FILTER TOOLBAR ═══════════════ -->
         <Border Grid.Row="2" Style="{DynamicResource FilterToolbarCard}">

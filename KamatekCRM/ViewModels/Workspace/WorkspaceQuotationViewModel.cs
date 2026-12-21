@@ -333,7 +333,7 @@ namespace KamatekCrm.ViewModels
                 }
 
                 var window = new WorkOrderQuotationWindow(vm) { Owner = _ownerProvider() };
-                window.ShowDialog();
+                WpfDialogService.ShowModalWindow(window);
                 await _refresh();
             }
             catch (Exception ex)

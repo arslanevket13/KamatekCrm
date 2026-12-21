@@ -179,6 +179,36 @@
             </Grid>
         </Border>
 
+        <!-- SU2B U06: Sıradaki En İyi Aksiyon (NBA) Kartı -->
+        <Border Grid.Row="2" Margin="0,4,0,6" Padding="10,6" CornerRadius="8"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource StatusInfoFg}" BorderThickness="1"
+                Visibility="{Binding HasNextBestActions, Converter={StaticResource BoolToVis}}"
+                AutomationProperties.Name="Sıradaki en iyi aksiyon önerileri">
+            <ItemsControl ItemsSource="{Binding NextBestActions}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><WrapPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Margin="0,0,8,2" Padding="8,4" CornerRadius="6"
+                                Background="{DynamicResource ThemeSurface}" BorderBrush="{DynamicResource ThemeBorder}" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontSize="11" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimaryBrush}">
+                                    <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold"/>
+                                    <Run Text=" — "/>
+                                    <Run Text="{Binding DetailText, Mode=OneWay}" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </TextBlock>
+                                <Button Content="WA Taslak" Style="{DynamicResource BtnSecondary}" Height="22" Padding="6,0" FontSize="10"
+                                        Command="{Binding DataContext.ExecuteNextBestActionWhatsAppCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                        CommandParameter="{Binding}" AutomationProperties.Name="WhatsApp Taslağı Aç"/>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </Border>
+
         <!-- ========== TABS ========== -->
         <TabControl Grid.Row="3"
                     SelectedIndex="{Binding SelectedTabIndex, Mode=TwoWay}"

@@ -30,4 +30,7 @@ public interface IStandardQuoteCommandService
         int quoteId,
         string actor,
         CancellationToken cancellationToken = default);
+    Task<Result<ApprovedQuoteCartPayloadDto>> GetApprovedQuoteCartPayloadAsync(
+        int quoteId,
+        CancellationToken cancellationToken = default);
 }

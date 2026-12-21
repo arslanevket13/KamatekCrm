@@ -24,6 +24,7 @@ namespace KamatekCrm.Services
         public string CategoryColor { get; set; } = "#757575";
         public int Id { get; set; }
         public string EntityType { get; set; } = string.Empty;
+        public bool IsExactCodeMatch { get; set; }
     }
 
     public interface ISearchService
@@ -201,28 +202,106 @@ namespace KamatekCrm.Services
                     });
                 }
 
+                // Servis İşleri (#Id ve KAMATEK:JOB:#123 QR etiketi dahil)
+                var normalizedJobToken = search.StartsWith("kamatek:job:", StringComparison.OrdinalIgnoreCase)
+                    ? search["kamatek:job:".Length..].Trim().TrimStart('#')
+                    : search.TrimStart('#');
+                int.TryParse(normalizedJobToken, out var exactJobId);
                 var jobs = await context.ServiceJobs.AsNoTracking()
-                    .Where(j => j.Description.ToLower().Contains(search))
-                    .Take(perCategory)
+                    .Where(j => (exactJobId > 0 && j.Id == exactJobId) ||
+                                j.Description.ToLower().Contains(search))
+                    .Take(6)
                     .ToListAsync(cancellationToken);
 
                 foreach (var j in jobs)
                 {
                     results.Add(new SearchResult
                     {
-                        Icon = "🔧",
+                        Icon = "S",
                         Title = $"İş #{j.Id}",
                         Subtitle = j.Description.Length > 50 ? j.Description.Substring(0, 50) + "..." : j.Description,
                         Category = GetStatusText(j.Status),
                         CategoryColor = GetStatusColor(j.Status),
                         Id = j.Id,
-                        EntityType = "ServiceJob"
+                        EntityType = "ServiceJob",
+                        IsExactCodeMatch = exactJobId > 0 && j.Id == exactJobId
+                    });
+                }
+
+                // Tedarikçiler (P4A)
+                var suppliers = await context.Suppliers.AsNoTracking()
+                    .Where(s => !s.IsDeleted &&
+                                (s.CompanyName.ToLower().Contains(search) ||
+                                 s.Name.ToLower().Contains(search) ||
+                                 (s.TaxNumber != "" && s.TaxNumber.Contains(search)) ||
+                                 (s.Phone != "" && s.Phone.Contains(search))))
+                    .Take(6)
+                    .ToListAsync(cancellationToken);
+
+                foreach (var s in suppliers)
+                {
+                    results.Add(new SearchResult
+                    {
+                        Icon = "T",
+                        Title = string.IsNullOrWhiteSpace(s.CompanyName) ? s.Name : s.CompanyName,
+                        Subtitle = s.Phone,
+                        Category = "Tedarikçi",
+                        CategoryColor = "#00897B",
+                        Id = s.Id,
+                        EntityType = "Supplier"
+                    });
+                }
+
+                // Teklifler (P4A)
+                var quotes = await context.Quotes.AsNoTracking()
+                    .Where(q => q.QuoteNumber.ToLower().Contains(search) ||
+                                q.QuoteTitle.ToLower().Contains(search))
+                    .Take(6)
+                    .ToListAsync(cancellationToken);
+
+                foreach (var q in quotes)
+                {
+                    results.Add(new SearchResult
+                    {
+                        Icon = "Q",
+                        Title = $"{q.QuoteNumber} — {q.QuoteTitle}",
+                        Subtitle = $"{q.GrandTotal:N2} {q.Currency}",
+                        Category = "Teklif",
+                        CategoryColor = "#5E35B1",
+                        Id = q.Id,
+                        EntityType = "Quote",
+                        IsExactCodeMatch = string.Equals(q.QuoteNumber, query.Trim(), StringComparison.OrdinalIgnoreCase)
+                    });
+                }
+
+                // Satış Siparişleri (P4A)
+                var sales = await context.SalesOrders.AsNoTracking()
+                    .Where(o => o.OrderNumber.ToLower().Contains(search) ||
+                                o.CustomerName.ToLower().Contains(search))
+                    .Take(6)
+                    .ToListAsync(cancellationToken);
+
+                foreach (var o in sales)
+                {
+                    results.Add(new SearchResult
+                    {
+                        Icon = "$",
+                        Title = $"{o.OrderNumber} — {o.CustomerName}",
+                        Subtitle = $"{o.TotalAmount:N2} ₺",
+                        Category = "Satış",
+                        CategoryColor = "#2E7D32",
+                        Id = o.Id,
+                        EntityType = "SalesOrder",
+                        IsExactCodeMatch = string.Equals(o.OrderNumber, query.Trim(), StringComparison.OrdinalIgnoreCase)
                     });
                 }
             }
             catch (Exception catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "SearchService.cs"); }
 
-            return results.Take(boundedMax).ToList();
+            return results
+                .OrderByDescending(r => r.IsExactCodeMatch)
+                .Take(boundedMax)
+                .ToList();
         }
 
         private static string GetStatusText(JobStatus status)

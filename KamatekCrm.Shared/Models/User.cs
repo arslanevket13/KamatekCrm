@@ -88,6 +88,16 @@ namespace KamatekCrm.Shared.Models
         public string? VehiclePlate { get; set; }
 
         /// <summary>
+        /// Varsayılan mobil araç deposu ID'si (W09 Pick-List entegrasyonu)
+        /// </summary>
+        public int? VehicleWarehouseId { get; set; }
+
+        /// <summary>
+        /// Günlük vardiya süresi kapasite limiti (dakika, varsayılan 480 = 8 saat)
+        /// </summary>
+        public int ShiftMinutesCap { get; set; } = 480;
+
+        /// <summary>
         /// Hizmet/Saha Bölgesi (Örn: "İstanbul Avrupa", "Kadıköy")
         /// </summary>
         [MaxLength(100)]

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Data;
 using System.IO;
@@ -18,7 +18,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KamatekCrm.Infrastructure.Services;
 
-public sealed class Supplier360Service : ISupplier360Service
+public sealed partial class Supplier360Service : ISupplier360Service
 {
     private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
     private readonly IWorkstationDataChangeNotifier? _workstationNotifier;
@@ -31,7 +31,7 @@ public sealed class Supplier360Service : ISupplier360Service
         _workstationNotifier = workstationNotifier;
     }
 
-    // ======================== ÇOKLU YETKİLİ KİŞİLER ========================
+    // ======================== Ãƒâ€¡OKLU YETKÃ„Â°LÃ„Â° KÃ„Â°Ã…ÂÃ„Â°LER ========================
 
     public async Task<Result<IReadOnlyList<SupplierContactDto>>> GetContactsAsync(
         int supplierId,
@@ -57,7 +57,7 @@ public sealed class Supplier360Service : ISupplier360Service
         CancellationToken cancellationToken = default)
     {
         if (request.SupplierId <= 0 || string.IsNullOrWhiteSpace(request.FullName))
-            return Result.Failure<SupplierContactDto>("Tedarikçi ve yetkili ad soyad zorunludur.");
+            return Result.Failure<SupplierContactDto>("TedarikÃƒÂ§i ve yetkili ad soyad zorunludur.");
 
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ctx.ExecuteInTransactionAsync(async tx =>
@@ -76,7 +76,7 @@ public sealed class Supplier360Service : ISupplier360Service
                 if (request.Id > 0)
                 {
                     entity = await ctx.SupplierContacts.SingleOrDefaultAsync(c => c.Id == request.Id && !c.IsDeleted, cancellationToken)
-                        ?? throw new InvalidOperationException("Yetkili kaydı bulunamadı.");
+                        ?? throw new InvalidOperationException("Yetkili kaydÃ„Â± bulunamadÃ„Â±.");
                 }
                 else
                 {
@@ -89,7 +89,7 @@ public sealed class Supplier360Service : ISupplier360Service
                 }
 
                 entity.FullName = request.FullName.Trim();
-                entity.RoleTitle = string.IsNullOrWhiteSpace(request.RoleTitle) ? "Satış" : request.RoleTitle.Trim();
+                entity.RoleTitle = string.IsNullOrWhiteSpace(request.RoleTitle) ? "SatÃ„Â±Ã…Å¸" : request.RoleTitle.Trim();
                 entity.Phone = request.Phone?.Trim() ?? string.Empty;
                 entity.Email = request.Email?.Trim() ?? string.Empty;
                 entity.IsPrimary = request.IsPrimary;
@@ -112,17 +112,17 @@ public sealed class Supplier360Service : ISupplier360Service
 
     public async Task<Result> SoftDeleteContactAsync(int contactId, CancellationToken cancellationToken = default)
     {
-        if (contactId <= 0) return Result.Failure("Geçersiz yetkili kaydı.");
+        if (contactId <= 0) return Result.Failure("GeÃƒÂ§ersiz yetkili kaydÃ„Â±.");
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var entity = await ctx.SupplierContacts.FindAsync([contactId], cancellationToken);
-        if (entity is null) return Result.Failure("Yetkili bulunamadı.");
+        if (entity is null) return Result.Failure("Yetkili bulunamadÃ„Â±.");
         entity.IsDeleted = true;
         entity.IsPrimary = false;
         await ctx.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }
 
-    // ======================== TEDARİKÇİ BELGE DMS (NO FAKE CUSTOMER FK) ========================
+    // ======================== TEDARÃ„Â°KÃƒâ€¡Ã„Â° BELGE DMS (NO FAKE CUSTOMER FK) ========================
 
     public async Task<Result<IReadOnlyList<SupplierDocumentDto>>> GetDocumentsAsync(
         int supplierId,
@@ -154,12 +154,12 @@ public sealed class Supplier360Service : ISupplier360Service
         CancellationToken cancellationToken = default)
     {
         if (supplierId <= 0 || string.IsNullOrWhiteSpace(fileName) || bytes == null || bytes.Length == 0)
-            return Result.Failure<SupplierDocumentDto>("Geçerli tedarikçi ve dosya içeriği gereklidir.");
+            return Result.Failure<SupplierDocumentDto>("GeÃƒÂ§erli tedarikÃƒÂ§i ve dosya iÃƒÂ§eriÃ„Å¸i gereklidir.");
 
         var sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
 
-        // Aynı tedarikçide mükerrer SHA-256 kontrolü (idempotent)
+        // AynÃ„Â± tedarikÃƒÂ§ide mÃƒÂ¼kerrer SHA-256 kontrolÃƒÂ¼ (idempotent)
         var duplicate = await ctx.SupplierDocuments.AsNoTracking()
             .FirstOrDefaultAsync(d => d.SupplierId == supplierId && !d.IsDeleted && d.Sha256 == sha256, cancellationToken);
         if (duplicate != null)
@@ -205,16 +205,16 @@ public sealed class Supplier360Service : ISupplier360Service
 
     public async Task<Result> SoftDeleteDocumentAsync(long documentId, string actor, CancellationToken cancellationToken = default)
     {
-        if (documentId <= 0) return Result.Failure("Geçersiz belge.");
+        if (documentId <= 0) return Result.Failure("GeÃƒÂ§ersiz belge.");
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var doc = await ctx.SupplierDocuments.FindAsync([documentId], cancellationToken);
-        if (doc is null) return Result.Failure("Belge bulunamadı.");
+        if (doc is null) return Result.Failure("Belge bulunamadÃ„Â±.");
         doc.IsDeleted = true;
         await ctx.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }
 
-    // ======================== ÜRÜN-FİYAT KATALOĞU & KIYASLAMA ========================
+    // ======================== ÃƒÅ“RÃƒÅ“N-FÃ„Â°YAT KATALOÃ„ÂU & KIYASLAMA ========================
 
     public async Task<Result<IReadOnlyList<SupplierCatalogComparisonDto>>> GetSupplierCatalogWithComparisonAsync(
         int supplierId,
@@ -326,7 +326,7 @@ public sealed class Supplier360Service : ISupplier360Service
         CancellationToken cancellationToken = default)
     {
         if (request.SupplierId <= 0 || request.ProductId <= 0)
-            return Result.Failure<int>("Tedarikçi ve ürün seçilmelidir.");
+            return Result.Failure<int>("TedarikÃƒÂ§i ve ÃƒÂ¼rÃƒÂ¼n seÃƒÂ§ilmelidir.");
 
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var existing = await ctx.SupplierProducts
@@ -355,7 +355,7 @@ public sealed class Supplier360Service : ISupplier360Service
         return Result.Success(existing.Id);
     }
 
-    // ======================== 0-LLM PERFORMANS KARNESİ ========================
+    // ======================== 0-LLM PERFORMANS KARNESÃ„Â° ========================
 
     public async Task<Result<SupplierPerformanceScorecardDto>> GetSupplierPerformanceScorecardAsync(
         int supplierId,
@@ -426,7 +426,7 @@ public sealed class Supplier360Service : ISupplier360Service
             lastOrderDate));
     }
 
-    // ======================== T3: TEDARİKÇİ RMA / GARANTİ İADE MOTORU ========================
+    // ======================== T3: TEDARÃ„Â°KÃƒâ€¡Ã„Â° RMA / GARANTÃ„Â° Ã„Â°ADE MOTORU ========================
 
     public async Task<Result<IReadOnlyList<SupplierRmaDto>>> GetSupplierRmasAsync(
         int supplierId,
@@ -517,11 +517,11 @@ public sealed class Supplier360Service : ISupplier360Service
         CancellationToken cancellationToken = default)
     {
         if (request.SupplierId <= 0 || request.ProductId <= 0 || request.Quantity <= 0)
-            return Result.Failure<SupplierRmaDto>("Tedarikçi, ürün ve pozitif adet zorunludur.");
+            return Result.Failure<SupplierRmaDto>("TedarikÃƒÂ§i, ÃƒÂ¼rÃƒÂ¼n ve pozitif adet zorunludur.");
         if (string.IsNullOrWhiteSpace(request.Reason))
             return Result.Failure<SupplierRmaDto>("RMA / iade nedeni zorunludur.");
         if (request.DeductFromWarehouse && (!request.WarehouseId.HasValue || request.WarehouseId.Value <= 0))
-            return Result.Failure<SupplierRmaDto>("Depodan stok düşümü için geçerli bir depo seçilmelidir.");
+            return Result.Failure<SupplierRmaDto>("Depodan stok dÃƒÂ¼Ã…Å¸ÃƒÂ¼mÃƒÂ¼ iÃƒÂ§in geÃƒÂ§erli bir depo seÃƒÂ§ilmelidir.");
 
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ctx.ExecuteInTransactionAsync(async tx =>
@@ -529,10 +529,10 @@ public sealed class Supplier360Service : ISupplier360Service
             try
             {
                 var supplier = await ctx.Suppliers.FindAsync([request.SupplierId], cancellationToken);
-                if (supplier is null) return Result.Failure<SupplierRmaDto>("Tedarikçi bulunamadı.");
+                if (supplier is null) return Result.Failure<SupplierRmaDto>("TedarikÃƒÂ§i bulunamadÃ„Â±.");
 
                 var product = await ctx.Products.FindAsync([request.ProductId], cancellationToken);
-                if (product is null) return Result.Failure<SupplierRmaDto>("Ürün bulunamadı.");
+                if (product is null) return Result.Failure<SupplierRmaDto>("ÃƒÅ“rÃƒÂ¼n bulunamadÃ„Â±.");
 
                 var nowUtc = DateTime.UtcNow;
                 var actor = string.IsNullOrWhiteSpace(request.CreatedBy) ? "Sistem" : request.CreatedBy.Trim();
@@ -544,7 +544,7 @@ public sealed class Supplier360Service : ISupplier360Service
                     var inventory = await ctx.Inventories
                         .SingleOrDefaultAsync(i => i.ProductId == product.Id && i.WarehouseId == request.WarehouseId.Value, cancellationToken);
                     if (inventory is null || inventory.Quantity < request.Quantity)
-                        return Result.Failure<SupplierRmaDto>($"Seçili depoda yeterli stok yok (Mevcut: {inventory?.Quantity ?? 0}).");
+                        return Result.Failure<SupplierRmaDto>($"SeÃƒÂ§ili depoda yeterli stok yok (Mevcut: {inventory?.Quantity ?? 0}).");
 
                     inventory.Quantity -= request.Quantity;
                     product.TotalStockQuantity = Math.Max(0, product.TotalStockQuantity - request.Quantity);
@@ -557,7 +557,7 @@ public sealed class Supplier360Service : ISupplier360Service
                         Quantity = request.Quantity,
                         UnitCost = unitCost,
                         TransactionType = StockTransactionType.ReturnToSupplier,
-                        Description = $"Tedarikçi RMA: {rmaNumber}",
+                        Description = $"TedarikÃƒÂ§i RMA: {rmaNumber}",
                         ReferenceId = rmaNumber,
                         SerialNumber = string.IsNullOrWhiteSpace(request.SerialNumber) ? null : request.SerialNumber.Trim(),
                         UserId = actor
@@ -590,7 +590,7 @@ public sealed class Supplier360Service : ISupplier360Service
                     EntityName = "SupplierRma",
                     RecordId = rmaNumber,
                     ReferenceId = rmaNumber,
-                    Description = $"Tedarikçi RMA oluşturuldu ({product.ProductName} x{request.Quantity}).",
+                    Description = $"TedarikÃƒÂ§i RMA oluÃ…Å¸turuldu ({product.ProductName} x{request.Quantity}).",
                     Username = actor,
                     Timestamp = nowUtc,
                     UserAgent = "WPF Client"
@@ -609,7 +609,7 @@ public sealed class Supplier360Service : ISupplier360Service
             catch (Exception ex)
             {
                 if (tx is not null) await tx.RollbackAsync(cancellationToken);
-                return Result.Failure<SupplierRmaDto>($"RMA oluşturulamadı: {ex.Message}");
+                return Result.Failure<SupplierRmaDto>($"RMA oluÃ…Å¸turulamadÃ„Â±: {ex.Message}");
             }
         }, IsolationLevel.Serializable, cancellationToken);
     }
@@ -619,7 +619,7 @@ public sealed class Supplier360Service : ISupplier360Service
         SupplierRmaResolveRequest request,
         CancellationToken cancellationToken = default)
     {
-        if (rmaId <= 0) return Result.Failure<SupplierRmaDto>("Geçersiz RMA kaydı.");
+        if (rmaId <= 0) return Result.Failure<SupplierRmaDto>("GeÃƒÂ§ersiz RMA kaydÃ„Â±.");
 
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         return await ctx.ExecuteInTransactionAsync(async tx =>
@@ -630,11 +630,11 @@ public sealed class Supplier360Service : ISupplier360Service
                     .Include(r => r.Supplier)
                     .Include(r => r.Product)
                     .SingleOrDefaultAsync(r => r.Id == rmaId, cancellationToken);
-                if (rma is null) return Result.Failure<SupplierRmaDto>("RMA kaydı bulunamadı.");
+                if (rma is null) return Result.Failure<SupplierRmaDto>("RMA kaydÃ„Â± bulunamadÃ„Â±.");
 
-                // Çift kapanış kilidi
+                // Ãƒâ€¡ift kapanÃ„Â±Ã…Å¸ kilidi
                 if (rma.Status is SupplierRmaStatus.Replaced or SupplierRmaStatus.CreditNote or SupplierRmaStatus.Rejected)
-                    return Result.Failure<SupplierRmaDto>("Bu RMA kaydı zaten sonuçlandırılmış.");
+                    return Result.Failure<SupplierRmaDto>("Bu RMA kaydÃ„Â± zaten sonuÃƒÂ§landÃ„Â±rÃ„Â±lmÃ„Â±Ã…Å¸.");
 
                 var nowUtc = DateTime.UtcNow;
                 var actor = string.IsNullOrWhiteSpace(request.Actor) ? "Sistem" : request.Actor.Trim();
@@ -649,7 +649,7 @@ public sealed class Supplier360Service : ISupplier360Service
                 {
                     var credit = FinancialCalculator.RoundMoney(request.CreditNoteAmount);
                     if (credit <= 0m)
-                        return Result.Failure<SupplierRmaDto>("Alacak dekontu tutarı sıfırdan büyük olmalıdır.");
+                        return Result.Failure<SupplierRmaDto>("Alacak dekontu tutarÃ„Â± sÃ„Â±fÃ„Â±rdan bÃƒÂ¼yÃƒÂ¼k olmalÃ„Â±dÃ„Â±r.");
 
                     rma.Supplier.Balance = FinancialCalculator.RoundMoney(rma.Supplier.Balance - credit);
                     var ledger = new SupplierTransaction
@@ -670,17 +670,17 @@ public sealed class Supplier360Service : ISupplier360Service
                     rma.CreditNoteAmount = credit;
                     rma.SupplierTransactionId = ledger.Id;
                     rma.Status = SupplierRmaStatus.CreditNote;
-                    rma.ResolutionNote = string.IsNullOrWhiteSpace(request.ResolutionNote) ? "Alacak dekontu borçtan düşüldü." : request.ResolutionNote.Trim();
+                    rma.ResolutionNote = string.IsNullOrWhiteSpace(request.ResolutionNote) ? "Alacak dekontu borÃƒÂ§tan dÃƒÂ¼Ã…Å¸ÃƒÂ¼ldÃƒÂ¼." : request.ResolutionNote.Trim();
                     rma.ResolvedAtUtc = nowUtc;
                 }
                 else if (request.NewStatus == SupplierRmaStatus.Replaced)
                 {
                     var targetWhId = request.TargetWarehouseId ?? rma.WarehouseId;
                     if (!targetWhId.HasValue || targetWhId.Value <= 0)
-                        return Result.Failure<SupplierRmaDto>("Değişim girişi için hedef depo seçilmelidir.");
+                        return Result.Failure<SupplierRmaDto>("DeÃ„Å¸iÃ…Å¸im giriÃ…Å¸i iÃƒÂ§in hedef depo seÃƒÂ§ilmelidir.");
 
                     var wh = await ctx.Warehouses.SingleOrDefaultAsync(w => w.Id == targetWhId.Value && w.IsActive && !w.IsQuarantine, cancellationToken);
-                    if (wh is null) return Result.Failure<SupplierRmaDto>("Geçerli hedef depo bulunamadı.");
+                    if (wh is null) return Result.Failure<SupplierRmaDto>("GeÃƒÂ§erli hedef depo bulunamadÃ„Â±.");
 
                     var inventory = await ctx.Inventories
                         .SingleOrDefaultAsync(i => i.ProductId == rma.ProductId && i.WarehouseId == targetWhId.Value, cancellationToken);
@@ -705,7 +705,7 @@ public sealed class Supplier360Service : ISupplier360Service
                         Quantity = rma.Quantity,
                         UnitCost = rma.UnitCost,
                         TransactionType = StockTransactionType.In,
-                        Description = $"RMA Değişim Girişi: {rma.RmaNumber}",
+                        Description = $"RMA DeÃ„Å¸iÃ…Å¸im GiriÃ…Å¸i: {rma.RmaNumber}",
                         ReferenceId = rma.RmaNumber,
                         SerialNumber = serialToRecord,
                         UserId = actor
@@ -728,13 +728,13 @@ public sealed class Supplier360Service : ISupplier360Service
                     }
 
                     rma.Status = SupplierRmaStatus.Replaced;
-                    rma.ResolutionNote = string.IsNullOrWhiteSpace(request.ResolutionNote) ? "Yeni ürün değişimle depoya alındı." : request.ResolutionNote.Trim();
+                    rma.ResolutionNote = string.IsNullOrWhiteSpace(request.ResolutionNote) ? "Yeni ÃƒÂ¼rÃƒÂ¼n deÃ„Å¸iÃ…Å¸imle depoya alÃ„Â±ndÃ„Â±." : request.ResolutionNote.Trim();
                     rma.ResolvedAtUtc = nowUtc;
                 }
                 else if (request.NewStatus == SupplierRmaStatus.Rejected)
                 {
                     if (string.IsNullOrWhiteSpace(request.ResolutionNote))
-                        return Result.Failure<SupplierRmaDto>("Red sonucu için gerekçe zorunludur.");
+                        return Result.Failure<SupplierRmaDto>("Red sonucu iÃƒÂ§in gerekÃƒÂ§e zorunludur.");
 
                     rma.Status = SupplierRmaStatus.Rejected;
                     rma.ResolutionNote = request.ResolutionNote.Trim();
@@ -742,7 +742,7 @@ public sealed class Supplier360Service : ISupplier360Service
                 }
                 else
                 {
-                    return Result.Failure<SupplierRmaDto>("Geçersiz RMA durum geçişi.");
+                    return Result.Failure<SupplierRmaDto>("GeÃƒÂ§ersiz RMA durum geÃƒÂ§iÃ…Å¸i.");
                 }
 
                 ctx.ActivityLogs.Add(new ActivityLog
@@ -752,11 +752,45 @@ public sealed class Supplier360Service : ISupplier360Service
                     EntityName = "SupplierRma",
                     RecordId = rma.RmaNumber,
                     ReferenceId = rma.RmaNumber,
-                    Description = $"RMA durumu güncellendi: {rma.Status} ({rma.ResolutionNote})",
+                    Description = $"RMA durumu gÃƒÂ¼ncellendi: {rma.Status} ({rma.ResolutionNote})",
                     Username = actor,
                     Timestamp = nowUtc,
                     UserAgent = "WPF Client"
                 });
+
+                // @anchor: wf2a-w06-rma-reverse-wakeup
+                var isTerminalRma = rma.Status is SupplierRmaStatus.Replaced
+                    or SupplierRmaStatus.CreditNote
+                    or SupplierRmaStatus.Rejected;
+                if (isTerminalRma && rma.ServiceJobId.HasValue)
+                {
+                    var linkedJob = await ctx.ServiceJobs
+                        .SingleOrDefaultAsync(j => j.Id == rma.ServiceJobId.Value && !j.IsDeleted, cancellationToken);
+                    if (linkedJob is not null)
+                    {
+                        var rmaNote = $"TedarikÃƒÂ§i RMA #{rma.RmaNumber} sonuÃƒÂ§landÃ„Â±: {rma.Status} ({rma.ResolutionNote})";
+                        linkedJob.Description = string.IsNullOrWhiteSpace(linkedJob.Description)
+                            ? rmaNote
+                            : $"{linkedJob.Description}\n{rmaNote}";
+                        if (linkedJob.RepairStatus is RepairStatus.SentToFactory or RepairStatus.WaitingForParts)
+                            linkedJob.RepairStatus = RepairStatus.InRepair;
+                        if (linkedJob.Status == JobStatus.WaitingForParts)
+                            linkedJob.Status = JobStatus.InProgress;
+
+                        ctx.ActivityLogs.Add(new ActivityLog
+                        {
+                            Action = "Update",
+                            ActionType = "Update",
+                            EntityName = "ServiceJob",
+                            RecordId = linkedJob.Id.ToString(),
+                            ReferenceId = rma.RmaNumber,
+                            Description = rmaNote,
+                            Username = actor,
+                            Timestamp = nowUtc,
+                            UserAgent = "WPF Client"
+                        });
+                    }
+                }
 
                 await ctx.SaveChangesAsync(cancellationToken);
                 if (tx is not null) await tx.CommitAsync(cancellationToken);
@@ -771,12 +805,12 @@ public sealed class Supplier360Service : ISupplier360Service
             catch (Exception ex)
             {
                 if (tx is not null) await tx.RollbackAsync(cancellationToken);
-                return Result.Failure<SupplierRmaDto>($"RMA güncellenemedi: {ex.Message}");
+                return Result.Failure<SupplierRmaDto>($"RMA gÃƒÂ¼ncellenemedi: {ex.Message}");
             }
         }, IsolationLevel.Serializable, cancellationToken);
     }
 
-    // ======================== T3: TEDARİKÇİDEN TEK TIK KRİTİK STOK PO ========================
+    // ======================== T3: TEDARÃ„Â°KÃƒâ€¡Ã„Â°DEN TEK TIK KRÃ„Â°TÃ„Â°K STOK PO ========================
 
     public async Task<Result<CriticalPoDraftResult>> CreateCriticalStockDraftPoForSupplierAsync(
         int supplierId,
@@ -784,15 +818,15 @@ public sealed class Supplier360Service : ISupplier360Service
         CancellationToken cancellationToken = default)
     {
         if (supplierId <= 0)
-            return Result.Failure<CriticalPoDraftResult>("Geçerli bir tedarikçi seçilmelidir.");
+            return Result.Failure<CriticalPoDraftResult>("GeÃƒÂ§erli bir tedarikÃƒÂ§i seÃƒÂ§ilmelidir.");
 
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var supplier = await ctx.Suppliers.AsNoTracking()
             .FirstOrDefaultAsync(s => s.Id == supplierId && !s.IsDeleted && s.IsActive, cancellationToken);
         if (supplier is null)
-            return Result.Failure<CriticalPoDraftResult>("Aktif tedarikçi bulunamadı.");
+            return Result.Failure<CriticalPoDraftResult>("Aktif tedarikÃƒÂ§i bulunamadÃ„Â±.");
 
-        // 1) Tedarikçiye bağlı tüm ürünleri HEM Product.SupplierId HEM SupplierProducts üzerinden topla
+        // 1) TedarikÃƒÂ§iye baÃ„Å¸lÃ„Â± tÃƒÂ¼m ÃƒÂ¼rÃƒÂ¼nleri HEM Product.SupplierId HEM SupplierProducts ÃƒÂ¼zerinden topla
         var catalogByProduct = await ctx.SupplierProducts.AsNoTracking()
             .Where(sp => sp.SupplierId == supplierId)
             .ToDictionaryAsync(sp => sp.ProductId, sp => sp, cancellationToken);
@@ -804,7 +838,7 @@ public sealed class Supplier360Service : ISupplier360Service
             .ToListAsync(cancellationToken);
 
         if (products.Count == 0)
-            return Result.Success(new CriticalPoDraftResult(null, null, 0, 0m, "Bu tedarikçiye bağlı ürün bulunamadı."));
+            return Result.Success(new CriticalPoDraftResult(null, null, 0, 0m, "Bu tedarikÃƒÂ§iye baÃ„Å¸lÃ„Â± ÃƒÂ¼rÃƒÂ¼n bulunamadÃ„Â±."));
 
         var productIds = products.Select(p => p.Id).ToList();
         var nowUtc = DateTime.UtcNow;
@@ -881,7 +915,7 @@ public sealed class Supplier360Service : ISupplier360Service
         }
 
         if (orderLines.Count == 0)
-            return Result.Success(new CriticalPoDraftResult(null, null, 0, 0m, "Bu tedarikçi için kritik stok kalemi bulunamadı."));
+            return Result.Success(new CriticalPoDraftResult(null, null, 0, 0m, "Bu tedarikÃƒÂ§i iÃƒÂ§in kritik stok kalemi bulunamadÃ„Â±."));
 
         var safeActor = string.IsNullOrWhiteSpace(actor) ? "Sistem" : actor.Trim();
         return await ctx.ExecuteInTransactionAsync(async tx =>
@@ -900,7 +934,7 @@ public sealed class Supplier360Service : ISupplier360Service
                     TotalAmount = grandTotal,
                     PaymentDueDateUtc = supplier.PaymentTermDays > 0 ? nowUtc.AddDays(supplier.PaymentTermDays) : null,
                     IdempotencyKey = Guid.NewGuid().ToString(),
-                    Notes = "Tedarikçi kartından tek tık kritik stok / Burn-Rate taslak siparişi",
+                    Notes = "TedarikÃƒÂ§i kartÃ„Â±ndan tek tÃ„Â±k kritik stok / Burn-Rate taslak sipariÃ…Å¸i",
                     CreatedBy = safeActor,
                     CreatedDate = nowUtc,
                     Items = orderLines
@@ -914,7 +948,7 @@ public sealed class Supplier360Service : ISupplier360Service
                     EntityName = "PurchaseOrder",
                     RecordId = invoiceNo,
                     ReferenceId = invoiceNo,
-                    Description = $"Tedarikçi kritik stoklarından taslak PO oluşturuldu ({orderLines.Count} kalem).",
+                    Description = $"TedarikÃƒÂ§i kritik stoklarÃ„Â±ndan taslak PO oluÃ…Å¸turuldu ({orderLines.Count} kalem).",
                     Username = safeActor,
                     Timestamp = nowUtc,
                     UserAgent = "WPF Client"
@@ -928,17 +962,17 @@ public sealed class Supplier360Service : ISupplier360Service
                     po.InvoiceNumber,
                     orderLines.Count,
                     grandTotal,
-                    $"PO {po.InvoiceNumber} oluşturuldu ({orderLines.Count} kritik kalem)."));
+                    $"PO {po.InvoiceNumber} oluÃ…Å¸turuldu ({orderLines.Count} kritik kalem)."));
             }
             catch (Exception ex)
             {
                 if (tx is not null) await tx.RollbackAsync(cancellationToken);
-                return Result.Failure<CriticalPoDraftResult>($"Kritik stok siparişi oluşturulamadı: {ex.Message}");
+                return Result.Failure<CriticalPoDraftResult>($"Kritik stok sipariÃ…Å¸i oluÃ…Å¸turulamadÃ„Â±: {ex.Message}");
             }
         }, IsolationLevel.Serializable, cancellationToken);
     }
 
-    // ======================== KATEGORİ GRUPLAMA & LOGO ========================
+    // ======================== KATEGORÃ„Â° GRUPLAMA & LOGO ========================
 
     // @anchor: supplier-category-grouping-360
     public async Task<Result<IReadOnlyList<SupplierCategoryGroupDto>>> GetSuppliersGroupedByCategoryAsync(
@@ -986,7 +1020,7 @@ public sealed class Supplier360Service : ISupplier360Service
 
         var supplierIds = suppliers.Select(s => s.Id).ToList();
 
-        // 1. Tedarikçi ürünlerinden gelen distinct kategoriler
+        // 1. TedarikÃƒÂ§i ÃƒÂ¼rÃƒÂ¼nlerinden gelen distinct kategoriler
         var productCategoryRows = await ctx.SupplierProducts.AsNoTracking()
             .Where(sp => supplierIds.Contains(sp.SupplierId) && sp.Product.Category != null && sp.Product.Category.Name != "")
             .Select(sp => new { sp.SupplierId, CategoryName = sp.Product.Category!.Name })
@@ -999,7 +1033,7 @@ public sealed class Supplier360Service : ISupplier360Service
                 g => g.Key,
                 g => g.Select(x => x.CategoryName.Trim()).Where(x => x.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
 
-        // 2. Açık RMA sayıları
+        // 2. AÃƒÂ§Ã„Â±k RMA sayÃ„Â±larÃ„Â±
         var openRmaCounts = await ctx.SupplierRmas.AsNoTracking()
             .Where(r => supplierIds.Contains(r.SupplierId) &&
                         (r.Status == SupplierRmaStatus.Sent || r.Status == SupplierRmaStatus.Inspecting))
@@ -1007,14 +1041,14 @@ public sealed class Supplier360Service : ISupplier360Service
             .Select(g => new { SupplierId = g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.SupplierId, x => x.Count, cancellationToken);
 
-        // 3. Yaklaşan ilk tamamlanmamış hatırlatıcı
+        // 3. YaklaÃ…Å¸an ilk tamamlanmamÃ„Â±Ã…Å¸ hatÃ„Â±rlatÃ„Â±cÃ„Â±
         var nextReminders = await ctx.SupplierReminders.AsNoTracking()
             .Where(r => supplierIds.Contains(r.SupplierId) && !r.IsCompleted)
             .GroupBy(r => r.SupplierId)
             .Select(g => new { SupplierId = g.Key, NextDue = g.Min(x => x.DueAtUtc) })
             .ToDictionaryAsync(x => x.SupplierId, x => (DateTime?)x.NextDue, cancellationToken);
 
-        // 4. Son görüşme tarihi
+        // 4. Son gÃƒÂ¶rÃƒÂ¼Ã…Å¸me tarihi
         var lastInteractions = await ctx.SupplierInteractions.AsNoTracking()
             .Where(i => supplierIds.Contains(i.SupplierId))
             .GroupBy(i => i.SupplierId)
@@ -1023,7 +1057,7 @@ public sealed class Supplier360Service : ISupplier360Service
 
         const string uncategorizedBucket = "Kategorisiz";
         var normalizedFilter = string.IsNullOrWhiteSpace(categoryFilter) ||
-                               categoryFilter.Equals("Tümü", StringComparison.OrdinalIgnoreCase) ||
+                               categoryFilter.Equals("TÃƒÂ¼mÃƒÂ¼", StringComparison.OrdinalIgnoreCase) ||
                                categoryFilter.Equals("All", StringComparison.OrdinalIgnoreCase)
             ? null
             : categoryFilter.Trim();
@@ -1113,12 +1147,12 @@ public sealed class Supplier360Service : ISupplier360Service
         string? logoSha256 = null)
     {
         if (supplierId <= 0)
-            return Result.Failure("Geçerli bir tedarikçi kimliği gereklidir.");
+            return Result.Failure("GeÃƒÂ§erli bir tedarikÃƒÂ§i kimliÃ„Å¸i gereklidir.");
 
         await using var ctx = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
         var supplier = await ctx.Suppliers.FirstOrDefaultAsync(s => s.Id == supplierId && !s.IsDeleted, cancellationToken);
         if (supplier is null)
-            return Result.Failure("Tedarikçi bulunamadı.");
+            return Result.Failure("TedarikÃƒÂ§i bulunamadÃ„Â±.");
 
         var normalizedLogoPath = string.IsNullOrWhiteSpace(logoPath) ? null : logoPath.Trim();
         supplier.LogoPath = normalizedLogoPath;

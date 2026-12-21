@@ -51,6 +51,31 @@ public interface ISupplier360Service
         int rmaId,
         SupplierRmaResolveRequest request,
         CancellationToken cancellationToken = default);
+    // @anchor: wf2a-w06-w08-interface
+    Task<Result<SupplierRmaDto>> CreateSupplierRmaFromServiceJobAsync(
+        CreateRmaFromJobRequest request,
+        CancellationToken cancellationToken = default);
+    Task<Result<ServiceJobLoanerDto>> IssueLoanerDeviceAsync(
+        IssueLoanerDeviceRequest request,
+        CancellationToken cancellationToken = default);
+    Task<Result<ServiceJobLoanerDto>> ReturnLoanerDeviceAsync(
+        int loanerId,
+        string actorName,
+        CancellationToken cancellationToken = default);
+    Task<Result<IReadOnlyList<ServiceJobLoanerDto>>> GetActiveLoanersForJobAsync(
+        int serviceJobId,
+        CancellationToken cancellationToken = default);
+    Task<Result<QuarantineHandoffResultDto>> CreateSupplierRmaFromQuarantineReturnAsync(
+        int salesReturnItemId,
+        int supplierId,
+        string defectReason,
+        string actorName,
+        CancellationToken cancellationToken = default);
+    Task<Result<QuarantineHandoffResultDto>> CreateInternalRepairFromQuarantineReturnAsync(
+        int salesReturnItemId,
+        string defectReason,
+        string actorName,
+        CancellationToken cancellationToken = default);
     Task<Result<CriticalPoDraftResult>> CreateCriticalStockDraftPoForSupplierAsync(
         int supplierId,
         string actor,
@@ -67,4 +92,66 @@ public interface ISupplier360Service
         IReadOnlyList<string>? categories,
         CancellationToken cancellationToken = default,
         string? logoSha256 = null);
+
+    // S360-2A: Birleşik Zaman Çizelgesi, Karne, Görüşme, Hatırlatıcı, Kategorize Evrak & Ajanda Özeti
+    Task<Result<IReadOnlyList<SupplierTimelineItemDto>>> GetSupplierUnifiedTimelineAsync(
+        int supplierId,
+        string? typeFilter = null,
+        string? search = null,
+        int take = 60,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<SupplierScorecard360Dto>> GetSupplierScorecardAsync(
+        int supplierId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<SupplierReminderDto>>> GetSupplierRemindersAsync(
+        int supplierId,
+        bool includeCompleted = false,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<SupplierInteractionDto>>> GetSupplierInteractionsAsync(
+        int supplierId,
+        int take = 50,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<IReadOnlyList<SupplierCategorizedDocumentDto>>> GetSupplierDocumentsByCategoryAsync(
+        int supplierId,
+        string? docCategory = null,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<SupplierInteractionDto>> AddSupplierInteractionAsync(
+        CreateSupplierInteractionRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<SupplierReminderDto>> SaveSupplierReminderAsync(
+        SaveSupplierReminderRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> CompleteSupplierReminderAsync(
+        int reminderId,
+        string actorName,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> SnoozeSupplierReminderAsync(
+        int reminderId,
+        DateTime newDueAtUtc,
+        string actorName,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<SupplierCategorizedDocumentDto>> UploadCategorizedSupplierDocumentAsync(
+        int supplierId,
+        string sourceFilePath,
+        string docCategory,
+        string? docNumber = null,
+        DateTime? docDateUtc = null,
+        string? relatedEntityType = null,
+        int? relatedEntityId = null,
+        string actorName = "Sistem",
+        CancellationToken cancellationToken = default);
+
+    Task<Result<SupplierAgendaPulseDto>> GetSupplierPulseForAgendaAsync(
+        int upcomingDays = 7,
+        int topTake = 8,
+        CancellationToken cancellationToken = default);
 }

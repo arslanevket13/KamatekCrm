@@ -16,7 +16,9 @@ namespace KamatekCrm.Services
             string? notes,
             string? currentUserName,
             string idempotencyKey,
-            bool holdInStoreAsCustody = false);
+            bool holdInStoreAsCustody = false,
+            int? sourceStandardQuoteId = null,
+            Guid? quoteConversionIdempotencyKey = null);
 
         Task<SalesOrder?> GetSalesOrderForReceiptAsync(int salesOrderId);
         Task<SalesReturn?> GetSalesReturnForReceiptAsync(int salesReturnId);

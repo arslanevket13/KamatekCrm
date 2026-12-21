@@ -18,4 +18,6 @@ public interface IPurchasingCommandService
     Task<Result<IReadOnlyList<UpcomingSupplierDueDto>>> GetUpcomingSupplierDuesAsync(int daysAhead = 14, int take = 50, CancellationToken cancellationToken = default);
     Task<Result<PurchaseOrderDocumentDto>> SavePurchaseOrderDocumentAsync(SavePurchaseOrderDocumentCommand command, CancellationToken cancellationToken = default);
     Task<Result<IReadOnlyList<PurchaseOrderDocumentDto>>> GetPurchaseOrderDocumentsAsync(int purchaseOrderId, CancellationToken cancellationToken = default);
+    Task<Result> PromoteWaitingJobToReadyAsync(int serviceJobId, string actorName, CancellationToken cancellationToken = default);
+    Task<Result<int>> ApplyBulkSalePriceUpdatesAsync(IReadOnlyList<SalePriceUpdateItem> updates, string actorName, CancellationToken cancellationToken = default);
 }

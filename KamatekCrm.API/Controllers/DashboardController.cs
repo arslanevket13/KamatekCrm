@@ -189,10 +189,18 @@ namespace KamatekCrm.API.Controllers
                 dto.CustomerStats.BirthdayCustomers = upcomingList;
                 dto.CustomerStats.UpcomingBirthdays = upcomingList.Count;
 
-                // 6. Sales Reports
-                var todaySales = await _context.SalesOrders.Where(o => o.Date.Date == today).ToListAsync();
-                dto.SalesReports.TodaySalesTotal = todaySales.Sum(o => o.TotalAmount);
-                dto.SalesReports.TodaySalesCount = todaySales.Count;
+                // 6. Sales Reports (SQL agregasyon + yerel-gün->UTC sınırı)
+                var todayLocal = DateTime.UtcNow.ToLocalTime().Date;
+                var todayStartUtc = DateTime.SpecifyKind(todayLocal, DateTimeKind.Local).ToUniversalTime();
+                var todayEndUtc = DateTime.SpecifyKind(todayLocal.AddDays(1), DateTimeKind.Local).ToUniversalTime();
+
+                var todayQuery = _context.SalesOrders.AsNoTracking()
+                    .Where(o => o.Date >= todayStartUtc && o.Date < todayEndUtc &&
+                                o.Status != SalesOrderStatus.Draft &&
+                                o.Status != SalesOrderStatus.Cancelled);
+
+                dto.SalesReports.TodaySalesTotal = await todayQuery.SumAsync(o => (decimal?)o.TotalAmount) ?? 0m;
+                dto.SalesReports.TodaySalesCount = await todayQuery.CountAsync();
                 
                 dto.SalesReports.WeekSalesTotal = await _context.SalesOrders
                     .Where(o => o.Date.Date >= startOfWeek)

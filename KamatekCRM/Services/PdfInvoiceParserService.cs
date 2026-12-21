@@ -36,6 +36,10 @@ namespace KamatekCrm.Services
                 }
                 catch (Exception ex)
                 {
+                    KamatekCrm.Shared.Diagnostics.LiveDiagnosticsHub.Instance.RecordBreadcrumb(
+                        "PdfInvoiceParser.LoadProductsFailed",
+                        $"Ürün listesi çekilemedi: {ex.Message}",
+                        nameof(PdfInvoiceParserService));
                     System.Diagnostics.Debug.WriteLine($"[PdfInvoiceParserService] Ürün listesi çekilemedi: {ex.Message}");
                 }
             }

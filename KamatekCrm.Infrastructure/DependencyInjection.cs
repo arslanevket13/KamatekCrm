@@ -35,6 +35,7 @@ namespace KamatekCrm.Infrastructure
             services.AddTransient<IPosCartParkService, PosCartParkService>();
             services.AddTransient<IFinanceReadService, FinanceReadService>();
             services.AddTransient<IFinanceCommandService, FinanceCommandService>();
+            services.AddTransient<IAnalyticsReadService, AnalyticsReadService>();
             services.AddTransient<IPurchasingCommandService, PurchasingCommandService>();
             services.AddTransient<ISupplier360Service, Supplier360Service>();
             services.AddTransient<IBrandService, BrandService>();

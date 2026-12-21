@@ -98,7 +98,7 @@ namespace KamatekCrm.Services
                     FileName = originalFileName,
                     FileSize = fileInfo.Length,
                     ContentType = contentType,
-                    UploadDate = DateTime.Now,
+                    UploadDate = DateTime.UtcNow,
                     UploadedBy = _authService.CurrentUser?.AdSoyad ?? "Sistem",
                     Description = description ?? string.Empty
                 };
@@ -174,7 +174,7 @@ namespace KamatekCrm.Services
                     FileName = cleanFileName,
                     FileSize = fileInfo.Length,
                     ContentType = contentType,
-                    UploadDate = DateTime.Now,
+                    UploadDate = DateTime.UtcNow,
                     UploadedBy = _authService.CurrentUser?.AdSoyad ?? "Sistem",
                     Description = description ?? string.Empty
                 };

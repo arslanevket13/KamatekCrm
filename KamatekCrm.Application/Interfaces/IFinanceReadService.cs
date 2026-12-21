@@ -54,4 +54,7 @@ public interface IFinanceReadService
     Task<Result<FinancePulseDto>> GetFinancePulseForDashboardAndAgendaAsync(
         int upcomingDays = 7,
         CancellationToken ct = default);
+
+    Task<Result<DailyCashFlowRadar30dDto>> GetDailyCashFlowRadar30dAsync(
+        CancellationToken ct = default);
 }

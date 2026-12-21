@@ -425,6 +425,20 @@
                             </StackPanel>
                         </Button>
 
+                        <Button Command="{Binding NavigateToFieldJobListCommand}" Style="{StaticResource GlassNavButton}" ToolTip="Saha İşleri" AutomationProperties.Name="Saha İşleri">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource ToolsRepairIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
+                                <TextBlock Text=" Saha İşleri" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </Button>
+
+                        <Button Command="{Binding NavigateToRoutePlanningCommand}" Style="{StaticResource GlassNavButton}" ToolTip="Rota Planlama" AutomationProperties.Name="Rota Planlama">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="{StaticResource TruckIcon}" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Width="18" Height="18" Stretch="Uniform" VerticalAlignment="Center"/>
+                                <TextBlock Text=" Rota Planlama" VerticalAlignment="Center" Margin="10,0,0,0" Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
+                            </StackPanel>
+                        </Button>
+
                         <Border Margin="16,8,16,4" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource BorderSubtleBrush}"
                                 Visibility="{Binding ShowSidebarText, Converter={StaticResource BoolToVis}}"/>
                         <TextBlock Text="FİNANS &amp; TEDARİK" Style="{DynamicResource NavigationSectionHeader}"

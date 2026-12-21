@@ -282,4 +282,20 @@ public interface IServiceJobCommandService
     Task<Result<IReadOnlyList<CustomerAsset>>> GetCustomerAssetsAsync(
         int customerId,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// W01: İş emrindeki eksik malzemeler için (stok ve açık PO düşüldükten sonra)
+    /// tercih edilen tedarikçiye göre gruplu taslak satın alma siparişi oluşturur.
+    /// </summary>
+    Task<Result<JobShortageDraftPosResult>> CreateShortageDraftPosForJobAsync(
+        int serviceJobId,
+        string actorName,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// W04: İş emri kapanış tahsilat özetini salt-okunur (AsNoTracking) döner; stok düşümüne dokunmaz.
+    /// </summary>
+    Task<Result<JobCompletionCollectionSummaryDto>> GetJobCompletionCollectionSummaryAsync(
+        int serviceJobId,
+        CancellationToken cancellationToken = default);
 }

@@ -328,12 +328,43 @@ namespace KamatekCrm.ViewModels
             LoadAgendaAsync().SafeFireAndForget("ManagerAgendaViewModel.LoadAgendaAsync");
         }
 
+        private CancellationTokenSource? _interactionDebounceCts;
+
+        // @anchor: ia1-manager-agenda-debounced-interaction
         private void OnInteractionChanged(CustomerInteractionChangedEvent evt)
         {
-            Application.Current?.Dispatcher.InvokeAsync(async () =>
+            if (_isAgendaDisposed) return;
+
+            _interactionDebounceCts?.Cancel();
+            _interactionDebounceCts?.Dispose();
+            _interactionDebounceCts = new CancellationTokenSource();
+            var ct = _interactionDebounceCts.Token;
+
+            _ = Task.Run(async () =>
             {
-                await LoadAgendaAsync();
-            });
+                try
+                {
+                    await Task.Delay(400, ct);
+                    if (_isAgendaDisposed || ct.IsCancellationRequested) return;
+                    var dispatcher = Application.Current?.Dispatcher;
+                    if (dispatcher is not null)
+                    {
+                        await dispatcher.InvokeAsync(async () =>
+                        {
+                            if (!_isAgendaDisposed && !ct.IsCancellationRequested)
+                                await LoadAgendaAsync();
+                        });
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    // Beklenen debounce iptali.
+                }
+                catch (Exception ex)
+                {
+                    Serilog.Log.Warning(ex, "Yönetici gündemi otomatik yenileme hatası.");
+                }
+            }, ct);
         }
 
         private void BuildDayStrip()
@@ -388,26 +419,62 @@ namespace KamatekCrm.ViewModels
             }
         }
 
+        private bool _isAgendaBusy;
+        public bool IsAgendaBusy
+        {
+            get => _isAgendaBusy;
+            private set => SetProperty(ref _isAgendaBusy, value);
+        }
+
+        // @anchor: ia1-manager-agenda-fault-isolation
         [RelayCommand]
         public async Task LoadAgendaAsync()
         {
-            _loadingService.Show();
+            if (_isAgendaBusy || _isAgendaDisposed) return;
+            IsAgendaBusy = true;
+            var failedSources = new List<string>();
             try
             {
-                var res = await _readService.GetManagerAgendaAsync();
-                if (res.IsSuccess && res.Value != null)
+                async Task RunIsolatedAsync(string label, Func<Task> loader)
                 {
-                    _allAgendaItems.Clear();
-                    _allAgendaItems.AddRange(res.Value);
-
-                    UpdateDayStripCounts();
-                    ApplyFilter();
+                    try
+                    {
+                        await loader();
+                    }
+                    catch (Exception ex)
+                    {
+                        failedSources.Add(label);
+                        Serilog.Log.Warning(ex, "Gündem kaynağı yüklenemedi: {Source}", label);
+                    }
                 }
 
-                await LoadCustomerRemindersAsync();
-                await LoadUpcomingSupplierDuesAsync();
-                await LoadMaterialQuoteAlertsAsync();
-                await LoadUrgentPulseRequestsAsync();
+                var mainTask = RunIsolatedAsync("Gündem", async () =>
+                {
+                    var res = await _readService.GetManagerAgendaAsync();
+                    if (res.IsSuccess && res.Value != null)
+                    {
+                        _allAgendaItems.Clear();
+                        _allAgendaItems.AddRange(res.Value);
+                        UpdateDayStripCounts();
+                        ApplyFilter();
+                    }
+                    else if (res.IsFailure)
+                    {
+                        failedSources.Add("Gündem");
+                    }
+                });
+
+                await Task.WhenAll(
+                    mainTask,
+                    RunIsolatedAsync("Müşteri Hatırlatmaları", LoadCustomerRemindersAsync),
+                    RunIsolatedAsync("Tedarikçi Vadeleri", LoadUpcomingSupplierDuesAsync),
+                    RunIsolatedAsync("Teklif Uyarıları", LoadMaterialQuoteAlertsAsync),
+                    RunIsolatedAsync("Acil Talepler", LoadUrgentPulseRequestsAsync));
+
+                if (failedSources.Count > 0)
+                    _toastService.ShowWarning("Kısmi Yükleme", $"Bazı gündem kaynakları alınamadı: {string.Join(", ", failedSources.Distinct())}");
+
+                RefreshTop5CriticalItems();
             }
             catch (Exception ex)
             {
@@ -415,7 +482,7 @@ namespace KamatekCrm.ViewModels
             }
             finally
             {
-                _loadingService.Hide();
+                IsAgendaBusy = false;
             }
         }
 
@@ -1055,16 +1122,17 @@ namespace KamatekCrm.ViewModels
             }
         }
 
+        // @anchor: ia1-manager-agenda-tab-launcher
         [RelayCommand]
         public void NavigateToSource()
         {
             if (SelectedAgendaItem == null) return;
             var current = SelectedAgendaItem;
+            var launcher = _serviceProvider.GetService<IWorkspaceTabLauncher>();
 
-            if (current.CustomerId.HasValue && current.CustomerId.Value > 0)
+            if (current.CustomerId.HasValue && current.CustomerId.Value > 0 && launcher is not null)
             {
-                var custVm = _navigationService.NavigateTo<CustomerDetailViewModel>();
-                custVm.Initialize(current.CustomerId.Value);
+                launcher.OpenCustomerDetailTab(current.CustomerId.Value, current.CustomerName);
             }
             else if (current.SourceType == "ServiceJob")
             {
@@ -1074,9 +1142,9 @@ namespace KamatekCrm.ViewModels
                     jobVm.FocusJobByIdAsync(current.SourceEntityId.Value).SafeFireAndForget("ManagerAgendaViewModel.jobVm.FocusJobByIdAsync");
                 }
             }
-            else
+            else if (launcher is not null)
             {
-                _navigationService.NavigateTo<CustomerInteractionsViewModel>();
+                launcher.OpenInteractionById(current.Id);
             }
         }
 
@@ -1234,6 +1302,8 @@ namespace KamatekCrm.ViewModels
 
             _remindersDebounceCts?.Cancel();
             _remindersDebounceCts?.Dispose();
+            _interactionDebounceCts?.Cancel();
+            _interactionDebounceCts?.Dispose();
             _remindersDebounceCts = new CancellationTokenSource();
             var ct = _remindersDebounceCts.Token;
 
@@ -1476,6 +1546,8 @@ namespace KamatekCrm.ViewModels
             _workstationChangedSubscription?.Dispose();
             _remindersDebounceCts?.Cancel();
             _remindersDebounceCts?.Dispose();
+            _interactionDebounceCts?.Cancel();
+            _interactionDebounceCts?.Dispose();
         }
     }
 }

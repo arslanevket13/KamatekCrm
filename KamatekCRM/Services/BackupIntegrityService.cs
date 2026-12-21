@@ -138,48 +138,50 @@ public sealed class BackupIntegrityService : IBackupIntegrityService
 
     private static BackupValidationResult ValidateCustomArchive(string path)
     {
-        // pg_restore --list aracı ile arşiv tablosunun sağlamlığını kontrol et
-        var pgRestorePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "PostgresTools", "pg_restore.exe");
-        if (File.Exists(pgRestorePath))
+        // pg_restore --list aracı ile arşiv tablosunun sağlamlığını kontrol et (ortak çözümleyici)
+        var pgRestorePath = BackupService.TryResolvePgRestorePath();
+        if (string.IsNullOrWhiteSpace(pgRestorePath) || !File.Exists(pgRestorePath))
         {
-            try
+            return BackupValidationResult.Invalid("pg_restore.exe bulunamadı; yedek bütünlüğü doğrulanamadı.");
+        }
+
+        try
+        {
+            var psi = new ProcessStartInfo
             {
-                var psi = new ProcessStartInfo
-                {
-                    FileName = pgRestorePath,
-                    UseShellExecute = false,
-                    CreateNoWindow = true,
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true
-                };
-                psi.ArgumentList.Add("--list");
-                psi.ArgumentList.Add(path);
+                FileName = pgRestorePath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            };
+            psi.ArgumentList.Add("--list");
+            psi.ArgumentList.Add(path);
 
-                using var process = Process.Start(psi);
-                if (process != null)
-                {
-                    var stdoutTask = process.StandardOutput.ReadToEndAsync();
-                    var stderrTask = process.StandardError.ReadToEndAsync();
-                    if (!process.WaitForExit(15000))
-                    {
-                        try { process.Kill(entireProcessTree: true); } catch (Exception catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "BackupIntegrityService.cs"); }
-                        return BackupValidationResult.Invalid("pg_restore --list doğrulama işlemi zaman aşımına uğradı.");
-                    }
+            using var process = Process.Start(psi);
+            if (process is null)
+                return BackupValidationResult.Invalid("pg_restore işlemi başlatılamadı; yedek bütünlüğü doğrulanamadı.");
 
-                    stdoutTask.Wait();
-                    stderrTask.Wait();
-
-                    if (process.ExitCode != 0)
-                    {
-                        var err = stderrTask.Result.Trim();
-                        return BackupValidationResult.Invalid($"pg_restore arşiv doğrulama hatası (kod {process.ExitCode}): {err}");
-                    }
-                }
-            }
-            catch (Exception ex)
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(15000))
             {
-                return BackupValidationResult.Invalid($"pg_restore çalıştırılırken hata: {ex.Message}");
+                try { process.Kill(entireProcessTree: true); } catch (Exception catchEx) { Serilog.Log.Debug(catchEx, "İşlem sırasında beklenen/ikincil hata yakalandı: {Source}", "BackupIntegrityService.cs"); }
+                return BackupValidationResult.Invalid("pg_restore --list doğrulama işlemi zaman aşımına uğradı.");
             }
+
+            stdoutTask.Wait();
+            stderrTask.Wait();
+
+            if (process.ExitCode != 0)
+            {
+                var err = stderrTask.Result.Trim();
+                return BackupValidationResult.Invalid($"pg_restore arşiv doğrulama hatası (kod {process.ExitCode}): {err}");
+            }
+        }
+        catch (Exception ex)
+        {
+            return BackupValidationResult.Invalid($"pg_restore çalıştırılırken hata: {ex.Message}");
         }
 
         return BackupValidationResult.Valid(null!);

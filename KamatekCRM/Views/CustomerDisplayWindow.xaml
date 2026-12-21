@@ -1,0 +1,225 @@
+<Window x:Class="KamatekCrm.Views.CustomerDisplayWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+        mc:Ignorable="d"
+        Title="Müşteri Ekranı"
+        Width="1024" Height="640"
+        MinWidth="760" MinHeight="500"
+        WindowStartupLocation="Manual"
+        Background="{DynamicResource AppBackgroundBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        TextElement.Foreground="{DynamicResource TextPrimaryBrush}"
+        AutomationProperties.Name="Müşteri Ekranı">
+
+    <Grid Margin="28,22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- ÜST KURUMSAL BAŞLIK -->
+        <Border Grid.Row="0" Padding="20,14" CornerRadius="12"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                Margin="0,0,0,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource ThemePrimary}" CornerRadius="10" Width="44" Height="44" Margin="0,0,14,0">
+                        <ui:SymbolIcon Symbol="ShoppingBag24" FontSize="22" Foreground="{DynamicResource TextOnPrimaryBrush}"/>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="CompanyNameText" Text="KAMATEK" FontSize="24" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock x:Name="MessageLineText" Text="Hoş Geldiniz" FontSize="14"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+                <Border Grid.Column="1" VerticalAlignment="Center" Padding="12,6" CornerRadius="8"
+                        Background="{DynamicResource BadgeInfoBgBrush}">
+                    <TextBlock x:Name="ModeBadgeText" Text="HAZIR" FontSize="13" FontWeight="Bold"
+                               Foreground="{DynamicResource BadgeInfoFgBrush}"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ANA İÇERİK ALANI -->
+        <Grid Grid.Row="1">
+            <!-- 1. BOŞ / HOŞ GELDİNİZ -->
+            <Border x:Name="IdlePanel" CornerRadius="14"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    Visibility="Visible">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="32">
+                    <ui:SymbolIcon Symbol="Sparkle24" FontSize="56" Foreground="{DynamicResource AccentPrimaryBrush}" Margin="0,0,0,16"/>
+                    <TextBlock Text="Hoş Geldiniz" FontSize="40" FontWeight="Bold" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    <TextBlock x:Name="IdleSubText" Text="Satış işlemleri bu ekranda anlık olarak görüntülenir."
+                               FontSize="17" HorizontalAlignment="Center" Margin="0,8,0,0"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                </StackPanel>
+            </Border>
+
+            <!-- 2. AKTİF SEPET -->
+            <Grid x:Name="CartPanel" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="320"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" CornerRadius="12" Margin="0,0,16,0"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                        Padding="8">
+                    <DataGrid x:Name="CartGrid"
+                              AutoGenerateColumns="False"
+                              IsReadOnly="True"
+                              CanUserAddRows="False"
+                              HeadersVisibility="Column"
+                              GridLinesVisibility="Horizontal"
+                              ColumnHeaderHeight="36"
+                              RowHeight="42"
+                              BorderThickness="0"
+                              Background="Transparent"
+                              FontSize="15"
+                              AutomationProperties.Name="Müşteri sepet kalemleri">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Ürün" Binding="{Binding ProductName}" Width="*"/>
+                            <DataGridTextColumn Header="Adet" Binding="{Binding Quantity, StringFormat=N2}" Width="90">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Birim Fiyat" Binding="{Binding UnitPrice, StringFormat=N2}" Width="120">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                            <DataGridTextColumn Header="Tutar (TL)" Binding="{Binding LineTotal, StringFormat=N2}" Width="130">
+                                <DataGridTextColumn.ElementStyle>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="HorizontalAlignment" Value="Right"/>
+                                        <Setter Property="VerticalAlignment" Value="Center"/>
+                                        <Setter Property="FontWeight" Value="Bold"/>
+                                        <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
+                                    </Style>
+                                </DataGridTextColumn.ElementStyle>
+                            </DataGridTextColumn>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+
+                <Border Grid.Column="1" CornerRadius="12" Padding="20"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                    <StackPanel VerticalAlignment="Center">
+                        <Grid Margin="0,0,0,10">
+                            <TextBlock Text="Ara Toplam" FontSize="15" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock x:Name="SubtotalText" Text="0,00 ₺" FontSize="16" FontWeight="SemiBold"
+                                       HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        </Grid>
+                        <Grid Margin="0,0,0,14">
+                            <TextBlock Text="İndirim" FontSize="15" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                            <TextBlock x:Name="DiscountText" Text="0,00 ₺" FontSize="16" FontWeight="SemiBold"
+                                       HorizontalAlignment="Right" Typography.NumeralAlignment="Tabular"
+                                       Foreground="{DynamicResource DangerBrush}"/>
+                        </Grid>
+                        <Separator Margin="0,0,0,14" Background="{DynamicResource BorderDefaultBrush}"/>
+                        <TextBlock Text="ÖDENECEK TOPLAM" FontSize="13" FontWeight="Bold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock x:Name="GrandTotalText" Text="0,00 ₺" FontSize="42" FontWeight="Bold"
+                                   Margin="0,4,0,0" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- 3. ÖDEME QR PANELİ -->
+            <Border x:Name="QrPanel" CornerRadius="14" Visibility="Collapsed"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                    Padding="28">
+                <Grid VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="360"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Width="250" Height="250" CornerRadius="12" Padding="14"
+                            Background="{DynamicResource TextOnPrimaryBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                            Margin="0,0,32,0">
+                        <Grid>
+                            <Image x:Name="QrCodeImage" Stretch="Uniform"
+                                   AutomationProperties.Name="FAST ödeme QR kodu"/>
+                            <TextBlock x:Name="QrMissingText" Text="IBAN Ayarlarda Tanımlı Değil"
+                                       TextWrapping="Wrap" TextAlignment="Center" VerticalAlignment="Center"
+                                       HorizontalAlignment="Center" FontSize="15" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Visibility="Collapsed"/>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                        <TextBlock Text="QR / FAST ÖDEME" FontSize="14" FontWeight="Bold"
+                                   Foreground="{DynamicResource AccentPrimaryBrush}"/>
+                        <TextBlock x:Name="QrAmountText" Text="0,00 ₺" FontSize="44" FontWeight="Bold"
+                                   Margin="0,6,0,12" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock x:Name="BankNameText" Text="" FontSize="16" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock x:Name="IbanDisplayText" Text="" FontSize="15" Margin="0,4,0,0"
+                                   Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock x:Name="QrHintText" Text="Mobil bankacılık ile okutarak ödeyebilirsiniz."
+                                   FontSize="13" TextWrapping="Wrap" Margin="0,12,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 4. TEŞEKKÜRLER -->
+            <Border x:Name="ThankYouPanel" CornerRadius="14" Visibility="Collapsed"
+                    Background="{DynamicResource BadgeSuccessBgBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Margin="32">
+                    <ui:SymbolIcon Symbol="CheckmarkCircle24" FontSize="64"
+                                   Foreground="{DynamicResource BadgeSuccessFgBrush}" Margin="0,0,0,14"/>
+                    <TextBlock Text="Teşekkür Ederiz!" FontSize="40" FontWeight="Bold" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource BadgeSuccessFgBrush}"/>
+                    <TextBlock x:Name="ThankYouAmountText" Text="0,00 ₺" FontSize="26" FontWeight="Bold"
+                               HorizontalAlignment="Center" Margin="0,8,0,0"
+                               Typography.NumeralAlignment="Tabular"
+                               Foreground="{DynamicResource BadgeSuccessFgBrush}"/>
+                    <TextBlock x:Name="ThankYouMessageText" Text="Yine bekleriz." FontSize="17"
+                               HorizontalAlignment="Center" Margin="0,6,0,0"
+                               Foreground="{DynamicResource TextPrimaryBrush}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ALT BİLGİ -->
+        <Grid Grid.Row="2" Margin="0,12,0,0">
+            <TextBlock x:Name="FooterBankText" Text="" FontSize="12"
+                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+            <TextBlock x:Name="UpdatedAtText" Text="" FontSize="12" HorizontalAlignment="Right"
+                       Typography.NumeralAlignment="Tabular"
+                       Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+        </Grid>
+    </Grid>
+</Window>

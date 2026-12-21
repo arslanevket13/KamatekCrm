@@ -1,4 +1,4 @@
-﻿<Window x:Class="KamatekCrm.Views.SalesReturnWindow"
+<Window x:Class="KamatekCrm.Views.SalesReturnWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:components="clr-namespace:KamatekCrm.Components"
@@ -92,7 +92,61 @@
             </Border>
         </Grid>
 
+        <!-- W08: Karantina Sonrasi Hizli Aksiyon Karti (0 ShowDialog) -->
+        <Border Grid.Row="2" Margin="0,10,0,0" Padding="12,8" CornerRadius="8"
+                Background="{DynamicResource StatusWarningBg}"
+                BorderBrush="{DynamicResource StatusWarningFg}" BorderThickness="1"
+                Visibility="{Binding HasQuarantineActions, Converter={StaticResource BoolToVis}}"
+                AutomationProperties.Name="Karantina sonrası hızlı aksiyonlar">
+            <StackPanel>
+                <TextBlock Text="Karantinaya Alınan Arızalı Ürünler - Hızlı Yönlendirme" FontWeight="Bold" FontSize="12"
+                           Foreground="{DynamicResource StatusWarningFgDark}" Margin="0,0,0,6"/>
+                <ItemsControl ItemsSource="{Binding QuarantineActions}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <DockPanel Margin="0,0,0,4">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <TextBlock Text="{Binding RoutedLabel}" FontSize="11" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource StatusSuccessFg}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                    <Button Content="Tedarikçi RMA Aç"
+                                            Command="{Binding DataContext.RouteQuarantineToSupplierRmaCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" IsEnabled="{Binding CanRoute}"
+                                            Style="{StaticResource ModernButton}" Padding="8,3" Margin="0,0,6,0" FontSize="11"
+                                            AutomationProperties.Name="Karantina ürününden tedarikçi RMA aç"/>
+                                    <Button Content="Dahili Tamire Al"
+                                            Command="{Binding DataContext.RouteQuarantineToInternalRepairCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                            CommandParameter="{Binding}" IsEnabled="{Binding CanRoute}"
+                                            Style="{StaticResource ModernButton}" Padding="8,3" FontSize="11"
+                                            AutomationProperties.Name="Karantina ürününden dahili tamir aç"/>
+                                </StackPanel>
+                                <TextBlock FontSize="12" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center">
+                                    <Run Text="{Binding ProductName, Mode=OneWay}" FontWeight="SemiBold"/>
+                                    <Run Text=" ("/>
+                                    <Run Text="{Binding Quantity, Mode=OneWay}"/>
+                                    <Run Text=" adet)"/>
+                                </TextBlock>
+                            </DockPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Grid Margin="0,8,0,0">
+                    <Button Content="Kapat" HorizontalAlignment="Left" Width="100" Click="Close_Click" Style="{DynamicResource SecondaryButton}"/>
+                    <Button Content="İadeyi Tamamla ve Fiş Yazdır" HorizontalAlignment="Right" Width="245" Command="{Binding CompleteReturnCommand}" Style="{StaticResource ModernButton}"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+
         <Grid Grid.Row="2" Margin="0,14,0,0">
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Visibility" Value="Visible"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasQuarantineActions}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
             <Button Content="Kapat" HorizontalAlignment="Left" Width="100" Click="Close_Click" Style="{DynamicResource SecondaryButton}"/>
             <Button Content="İadeyi Tamamla ve Fiş Yazdır" HorizontalAlignment="Right" Width="245" Command="{Binding CompleteReturnCommand}" Style="{StaticResource ModernButton}"/>
         </Grid>

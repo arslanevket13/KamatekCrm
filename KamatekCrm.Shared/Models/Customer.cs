@@ -42,6 +42,11 @@ namespace KamatekCrm.Shared.Models
         public double? Latitude { get; set; }
         public double? Longitude { get; set; }
 
+        [MaxLength(500)]
+        public string? LocationUrl { get; set; }
+        public DateTime? GeocodedAtUtc { get; set; }
+        public bool DoNotContact { get; set; } = false;
+
         [MaxLength(300)]
         public string? CompanyName { get; set; }
         [MaxLength(20)]

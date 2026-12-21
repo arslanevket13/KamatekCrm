@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Önce / Sonra Onarım Karşılaştırma</title>
+  <style>
+    :root {
+      --bg: #f5f7fa;
+      --surface: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --accent: #182649;
+      --handle: #ffffff;
+      --badge-bg: rgba(15, 23, 42, 0.78);
+      --badge-fg: #ffffff;
+    }
+    [data-theme="dark"] {
+      --bg: #0b1220;
+      --surface: #131c31;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --border: #2a3a57;
+      --accent: #38bdf8;
+      --handle: #f8fafc;
+      --badge-bg: rgba(2, 6, 23, 0.82);
+      --badge-fg: #f8fafc;
+    }
+    [data-theme="glass"] {
+      --bg: #0f172a;
+      --surface: rgba(255, 255, 255, 0.12);
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+      --border: rgba(255, 255, 255, 0.28);
+      --accent: #60a5fa;
+      --handle: #ffffff;
+      --badge-bg: rgba(15, 23, 42, 0.68);
+      --badge-fg: #f8fafc;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      overflow: hidden;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 12px;
+      gap: 10px;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .title {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+    .hint {
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .controls {
+      display: flex;
+      gap: 6px;
+    }
+    button {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: var(--accent);
+    }
+    button.active {
+      background: var(--accent);
+      color: #ffffff;
+      border-color: var(--accent);
+    }
+    .stage {
+      position: relative;
+      flex: 1;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #020617;
+      user-select: none;
+      touch-action: none;
+    }
+    .slider-view {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    .slider-view img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      pointer-events: none;
+      transform-origin: center center;
+    }
+    .after-layer {
+      position: absolute;
+      inset: 0;
+      clip-path: inset(0 0 0 50%);
+    }
+    .divider {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 3px;
+      background: var(--handle);
+      box-shadow: 0 0 10px rgba(0, 0, 0, 0.45);
+      cursor: ew-resize;
+      transform: translateX(-1.5px);
+      z-index: 10;
+    }
+    .handle {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      background: var(--handle);
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 14px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+    }
+    .badge {
+      position: absolute;
+      bottom: 14px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      background: var(--badge-bg);
+      color: var(--badge-fg);
+      font-size: 12px;
+      font-weight: 600;
+      z-index: 15;
+      pointer-events: none;
+    }
+    .badge.left { left: 14px; }
+    .badge.right { right: 14px; }
+    .side-by-side {
+      display: none;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+      height: 100%;
+      padding: 8px;
+    }
+    .side-by-side.active { display: grid; }
+    .slider-view.hidden { display: none; }
+    .sbs-pane {
+      position: relative;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #020617;
+    }
+    .sbs-pane img {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    .empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--muted);
+      font-size: 14px;
+      text-align: center;
+      padding: 24px;
+    }
+  </style>
+</head>
+<body data-theme="light">
+  <div class="shell">
+    <div class="toolbar">
+      <div>
+        <div class="title">Önce / Sonra Onarım Karşılaştırma</div>
+        <div class="hint">Çizgiyi sürükleyin veya klavyede Sol / Sağ ok tuşlarını kullanın</div>
+      </div>
+      <div class="controls">
+        <button id="btnSlider" class="active" type="button" onclick="setMode('slider')">Kaydırıcı</button>
+        <button id="btnSide" type="button" onclick="setMode('side')">Yan Yana</button>
+        <button type="button" onclick="resetView()">Sıfırla</button>
+      </div>
+    </div>
+
+    <div class="stage" id="stage" tabindex="0" aria-label="Onarım öncesi ve sonrası karşılaştırma alanı">
+      <div id="sliderView" class="slider-view">
+        <img id="beforeImg" alt="Giriş / Önce" />
+        <div id="afterLayer" class="after-layer">
+          <img id="afterImg" alt="Teslim / Sonra" />
+        </div>
+        <div id="divider" class="divider" role="slider" aria-label="Karşılaştırma çizgisi" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+          <div class="handle">&#8596;</div>
+        </div>
+        <div id="beforeBadge" class="badge left">Giriş / Önce</div>
+        <div id="afterBadge" class="badge right">Teslim / Sonra</div>
+      </div>
+
+      <div id="sideView" class="side-by-side">
+        <div class="sbs-pane">
+          <img id="sbsBefore" alt="Giriş / Önce" />
+          <div id="sbsBeforeBadge" class="badge left">Giriş / Önce</div>
+        </div>
+        <div class="sbs-pane">
+          <img id="sbsAfter" alt="Teslim / Sonra" />
+          <div id="sbsAfterBadge" class="badge right">Teslim / Sonra</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var pct = 50;
+      var zoom = 1;
+      var dragging = false;
+
+      var stage = document.getElementById('stage');
+      var afterLayer = document.getElementById('afterLayer');
+      var divider = document.getElementById('divider');
+      var beforeImg = document.getElementById('beforeImg');
+      var afterImg = document.getElementById('afterImg');
+      var sbsBefore = document.getElementById('sbsBefore');
+      var sbsAfter = document.getElementById('sbsAfter');
+      var sliderView = document.getElementById('sliderView');
+      var sideView = document.getElementById('sideView');
+      var btnSlider = document.getElementById('btnSlider');
+      var btnSide = document.getElementById('btnSide');
+
+      function applySplit(value) {
+        pct = Math.max(0, Math.min(100, value));
+        afterLayer.style.clipPath = 'inset(0 0 0 ' + pct + '%)';
+        divider.style.left = pct + '%';
+        divider.setAttribute('aria-valuenow', String(Math.round(pct)));
+      }
+
+      function applyZoom() {
+        var t = 'scale(' + zoom.toFixed(2) + ')';
+        beforeImg.style.transform = t;
+        afterImg.style.transform = t;
+      }
+
+      function updateFromClientX(clientX) {
+        var rect = stage.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        applySplit(((clientX - rect.left) / rect.width) * 100);
+      }
+
+      stage.addEventListener('pointerdown', function (e) {
+        if (sideView.classList.contains('active')) return;
+        dragging = true;
+        stage.setPointerCapture(e.pointerId);
+        updateFromClientX(e.clientX);
+      });
+
+      stage.addEventListener('pointermove', function (e) {
+        if (!dragging) return;
+        updateFromClientX(e.clientX);
+      });
+
+      stage.addEventListener('pointerup', function () {
+        dragging = false;
+      });
+
+      stage.addEventListener('wheel', function (e) {
+        if (sideView.classList.contains('active')) return;
+        e.preventDefault();
+        var delta = e.deltaY < 0 ? 0.12 : -0.12;
+        zoom = Math.max(1, Math.min(4, zoom + delta));
+        applyZoom();
+      }, { passive: false });
+
+      window.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowLeft') {
+          applySplit(pct - (e.shiftKey ? 10 : 2));
+        } else if (e.key === 'ArrowRight') {
+          applySplit(pct + (e.shiftKey ? 10 : 2));
+        } else if (e.key === 'Home') {
+          resetView();
+        }
+      });
+
+      window.setTheme = function (theme) {
+        var allowed = (theme === 'dark' || theme === 'glass') ? theme : 'light';
+        document.body.setAttribute('data-theme', allowed);
+      };
+
+      window.setMode = function (mode) {
+        var side = mode === 'side';
+        sliderView.classList.toggle('hidden', side);
+        sideView.classList.toggle('active', side);
+        btnSlider.classList.toggle('active', !side);
+        btnSide.classList.toggle('active', side);
+      };
+
+      window.resetView = function () {
+        zoom = 1;
+        applyZoom();
+        applySplit(50);
+      };
+
+      window.setImages = function (beforeSrc, afterSrc, captionBefore, captionAfter) {
+        beforeImg.src = beforeSrc || '';
+        afterImg.src = afterSrc || '';
+        sbsBefore.src = beforeSrc || '';
+        sbsAfter.src = afterSrc || '';
+
+        var bLabel = captionBefore || 'Giriş / Önce';
+        var aLabel = captionAfter || 'Teslim / Sonra';
+        document.getElementById('beforeBadge').textContent = bLabel;
+        document.getElementById('afterBadge').textContent = aLabel;
+        document.getElementById('sbsBeforeBadge').textContent = bLabel;
+        document.getElementById('sbsAfterBadge').textContent = aLabel;
+        window.resetView();
+      };
+
+      applySplit(50);
+    })();
+  </script>
+</body>
+</html>

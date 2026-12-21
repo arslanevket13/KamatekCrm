@@ -991,6 +991,7 @@ namespace KamatekCrm.ViewModels
                 }
 
                 ApplyWaitingRepairsFromResult(result.Value);
+                ApplyPriceProtectionFromResult(result.Value);
                 EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Purchasing", SelectedOpenOrder.Id));
                 EventAggregator.Instance.Publish(new WorkstationDataChangedEvent("Finance"));
                 if (result.Value?.WaitingRepairs is { Count: > 0 })

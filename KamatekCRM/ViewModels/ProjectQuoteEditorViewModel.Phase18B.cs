@@ -12,6 +12,7 @@ using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Services;
 using KamatekCrm.Helpers;
 using KamatekCrm.Services;
+using KamatekCrm.Services.Geometry;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
 using KamatekCrm.Shared.Services;
@@ -257,14 +258,36 @@ namespace KamatekCrm.ViewModels
         [RelayCommand]
         private void CloseInfraPopover() => IsInfraPopoverOpen = false;
 
+        [ObservableProperty]
+        private string _infraCalculationModeLabel = string.Empty;
+
+        [ObservableProperty]
+        private string _infraEngineeringSummary = string.Empty;
+
         private void BuildInfraSuggestions()
         {
             int blocks = Math.Max(1, BlockCount);
             int floors = Math.Max(1, FloorCount);
             int flats = Math.Max(1, TotalFlatCount);
-            int switchCount = Math.Max(1, (int)Math.Ceiling(flats / 4.0));
-            int psuCount = Math.Max(1, (int)Math.Ceiling(flats / 16.0));
-            int cableMeters = (int)Math.Ceiling((blocks * floors * 14 + flats * 18) * (1.0 + InfraWastePercent / 100.0));
+
+            var result = SiteGeometryEngine.Evaluate(new SiteTopologyGraph
+            {
+                RootNodes = RootNodes.ToList(),
+                PlanDocument = null,
+                WastePercent = InfraWastePercent,
+                LegacyBlocks = blocks,
+                LegacyFloors = floors,
+                LegacyFlats = flats
+            });
+
+            InfraCalculationModeLabel = result.SourceDisplayLabel;
+            InfraEngineeringSummary =
+                $"ΔV: {result.WorstCaseVoltageDrop.DeltaVolts:0.00}V (uç: {result.WorstCaseVoltageDrop.EndVoltageV:0.0}V)" +
+                (result.TotalCameraCount > 0 ? $" • NVR: {result.Storage.SummaryLabel}" : string.Empty);
+
+            int switchCount = result.RecommendedSwitchCount;
+            int psuCount = result.RecommendedPsuCount;
+            int cableMeters = result.RecommendedCableMeters;
 
             var prevProducts = InfraSuggestionRows.ToDictionary(r => r.RoleKey, r => r.MatchedProduct);
             InfraSuggestionRows.Clear();
@@ -273,15 +296,17 @@ namespace KamatekCrm.ViewModels
             {
                 RoleKey = "panel",
                 RoleLabel = "Blok Giriş Zil / Dış Panel",
-                FormulaHint = $"{blocks} blok × 1 adet",
-                Quantity = blocks,
+                FormulaHint = $"{Math.Max(1, result.BlockCount)} blok × 1 adet",
+                Quantity = Math.Max(1, result.BlockCount),
                 MatchedProduct = prevProducts.GetValueOrDefault("panel") ?? MatchCatalogProduct("zil", "panel", "diyafon", "dış")
             });
             InfraSuggestionRows.Add(new InfraSuggestionRow
             {
                 RoleKey = "switch",
                 RoleLabel = "Kat Dağıtıcı / PoE Switch",
-                FormulaHint = $"{flats} daire / 4",
+                FormulaHint = result.CalculationSource == GeometryCalculationSource.TopologyParametric
+                    ? $"Topoloji ({result.TotalDeviceCount} cihaz / {result.FlatCount} daire)"
+                    : $"{flats} daire / 4",
                 Quantity = switchCount,
                 MatchedProduct = prevProducts.GetValueOrDefault("switch") ?? MatchCatalogProduct("switch", "dağıtıcı", "poe", "port")
             });
@@ -289,7 +314,9 @@ namespace KamatekCrm.ViewModels
             {
                 RoleKey = "psu",
                 RoleLabel = "Merkezi Güç Kaynağı (24V/12V)",
-                FormulaHint = $"{flats} daire / 16",
+                FormulaHint = result.CalculationSource == GeometryCalculationSource.TopologyParametric
+                    ? $"Topoloji (PoE sınıfı: {result.WorstCaseVoltageDrop.PoeClass})"
+                    : $"{flats} daire / 16",
                 Quantity = psuCount,
                 MatchedProduct = prevProducts.GetValueOrDefault("psu") ?? MatchCatalogProduct("güç", "adaptör", "trafo", "power", "psu")
             });
@@ -297,7 +324,7 @@ namespace KamatekCrm.ViewModels
             {
                 RoleKey = "cable",
                 RoleLabel = "CAT6 / DT8 Sistem Kablosu (m)",
-                FormulaHint = $"Geometri + %{InfraWastePercent} fire",
+                FormulaHint = result.SourceDisplayLabel,
                 Quantity = cableMeters,
                 MatchedProduct = prevProducts.GetValueOrDefault("cable") ?? MatchCatalogProduct("cat6", "dt8", "kablo", "cctv kablo")
             });

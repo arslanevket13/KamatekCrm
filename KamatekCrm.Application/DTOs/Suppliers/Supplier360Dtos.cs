@@ -155,3 +155,42 @@ public sealed record SupplierCategoryGroupDto(
     string CategoryName,
     int SupplierCount,
     IReadOnlyList<SupplierCategoryCardDto> Suppliers);
+
+// @anchor: wf2a-w06-w08-dtos
+public sealed record CreateRmaFromJobRequest(
+    int ServiceJobId,
+    int SupplierId,
+    int ProductId,
+    string DefectReason,
+    string? SerialNumber = null,
+    int? WarehouseId = null,
+    bool DeductFromWarehouse = false,
+    string CreatedBy = "Sistem");
+
+public sealed record ServiceJobLoanerDto(
+    int Id,
+    int ServiceJobId,
+    int? CustomerId,
+    int? ProductId,
+    int? WarehouseId,
+    string DeviceDescription,
+    string? SerialNumber,
+    DateTime IssuedAtUtc,
+    DateTime? ReturnedAtUtc,
+    string IssuedBy,
+    string? Notes);
+
+public sealed record IssueLoanerDeviceRequest(
+    int ServiceJobId,
+    string DeviceDescription,
+    string? SerialNumber = null,
+    int? ProductId = null,
+    int? WarehouseId = null,
+    string? Notes = null,
+    string IssuedBy = "Sistem");
+
+public sealed record QuarantineHandoffResultDto(
+    int SalesReturnItemId,
+    string ActionType,
+    int CreatedEntityId,
+    string CreatedEntityCode);

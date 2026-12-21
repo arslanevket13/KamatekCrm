@@ -282,3 +282,34 @@ public sealed record FinancePulseDto(
     decimal OverdueReceivables,
     decimal OverduePayables,
     DateTime GeneratedAtUtc);
+
+// @anchor: wf1a-w10-daily-cashflow-radar-dto
+public sealed record DailyCashFlowPointDto(
+    DateOnly LocalDate,
+    decimal ExpectedInflow,
+    decimal ScheduledOutflow,
+    decimal RecurringOutflow,
+    decimal NetChange,
+    decimal ProjectedBalance,
+    bool IsNegative,
+    string? KeyEventLabel = null);
+
+public sealed record CashFlowActionableItemDto(
+    int PartyId,
+    string PartyName,
+    string? Phone,
+    string? Email,
+    decimal Amount,
+    DateOnly DueDateLocal,
+    int OverdueDays,
+    string? ReferenceNo = null);
+
+public sealed record DailyCashFlowRadar30dDto(
+    decimal CurrentLiquidBalance,
+    decimal LowestProjectedBalance,
+    DateOnly LowestBalanceDate,
+    int NegativeDaysCount,
+    IReadOnlyList<DailyCashFlowPointDto> Days,
+    IReadOnlyList<CashFlowActionableItemDto> OverdueReceivables,
+    IReadOnlyList<CashFlowActionableItemDto> OverduePayables,
+    DateTime GeneratedAtUtc);

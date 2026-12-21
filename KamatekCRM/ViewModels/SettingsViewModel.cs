@@ -158,6 +158,7 @@ namespace KamatekCrm.ViewModels
                 
                 LoadCompanySettings();
                 LoadInstalledPrinters();
+                InitializeStudioPreview();
                 LoadLastBackupInfo();
                 LoadDatabaseStatusInfo();
                 LoadUpdateSettings();
@@ -412,9 +413,9 @@ namespace KamatekCrm.ViewModels
 
         public System.Collections.ObjectModel.ObservableCollection<ThemeOption> AvailableThemes { get; } = new()
         {
-            new ThemeOption { Id = "PremiumLight", Title = "Premium Light", Description = "Ultra-temiz beyaz tasarım", Icon = "☀️", ColorHex = "#FFFFFF" },
-            new ThemeOption { Id = "MidnightDark", Title = "Midnight Dark", Description = "Göz yormayan koyu tema", Icon = "🌙", ColorHex = "#0B0E14" },
-            new ThemeOption { Id = "Glassmorphism", Title = "Glassmorphism", Description = "Modern şeffaf akrilik", Icon = "✨", ColorHex = "#6366F1" }
+            new ThemeOption { Id = "PremiumLight", Title = "Premium Light", Description = "Ultra-temiz beyaz tasarım", Icon = "WeatherSunny24", ColorHex = "#FFFFFF" },
+            new ThemeOption { Id = "MidnightDark", Title = "Midnight Dark", Description = "Göz yormayan koyu tema", Icon = "WeatherMoon24", ColorHex = "#0B0E14" },
+            new ThemeOption { Id = "Glassmorphism", Title = "Glassmorphism", Description = "Modern şeffaf akrilik", Icon = "Sparkle24", ColorHex = "#6366F1" }
         };
 
         private ThemeOption _selectedTheme;
@@ -469,7 +470,8 @@ namespace KamatekCrm.ViewModels
                     .GetRequiredService<KamatekCrm.ViewModels.DevCenter.DevCenterViewModel>(_serviceProvider ?? App.ServiceProvider);
                 var window = new KamatekCrm.Views.DevCenter.DevCenterWindow(viewModel);
                 window.Owner = System.Windows.Application.Current?.MainWindow;
-                window.ShowDialog();
+                window.Show();
+                window.Activate();
             }
             catch (Exception ex)
             {
@@ -499,7 +501,9 @@ namespace KamatekCrm.ViewModels
                     WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen,
                     ResizeMode = System.Windows.ResizeMode.NoResize
                 };
-                window.ShowDialog();
+                window.Owner = System.Windows.Application.Current?.MainWindow;
+                window.Show();
+                window.Activate();
             }
             catch (Exception ex)
             {
@@ -741,16 +745,19 @@ namespace KamatekCrm.ViewModels
                 ? _backupService.DefaultBackupDirectory
                 : CustomBackupPath;
 
-            var dialog = new Microsoft.Win32.OpenFileDialog
+            if (_dialogService is null)
             {
-                Title = "Geri Yüklenecek Yedek Dosyasını Seçin",
-                Filter = "Kamatek PostgreSQL Yedeği (*.backup)|*.backup",
-                InitialDirectory = Directory.Exists(backupFolder) ? backupFolder : docPath
-            };
+                _toastService?.ShowError("Dosya Seçilemedi", "Diyalog servisi kullanılamıyor.");
+                return;
+            }
 
-            if (dialog.ShowDialog() != true) return;
+            var selectedBackupFile = await _dialogService.ShowOpenFileDialogAsync(
+                "Geri Yüklenecek Yedek Dosyasını Seçin",
+                "Kamatek PostgreSQL Yedeği (*.backup)|*.backup");
 
-            var validation = await Task.Run(() => _backupService.ValidateBackup(dialog.FileName));
+            if (string.IsNullOrWhiteSpace(selectedBackupFile)) return;
+
+            var validation = await Task.Run(() => _backupService.ValidateBackup(selectedBackupFile));
             if (!validation.IsValid)
             {
                 if (_dialogService != null)
@@ -781,7 +788,7 @@ namespace KamatekCrm.ViewModels
                 string recoveryBackup = string.Empty;
                 await Task.Run(() =>
                 {
-                    recoveryBackup = _backupService.RestoreDatabase(dialog.FileName);
+                    recoveryBackup = _backupService.RestoreDatabase(selectedBackupFile);
                 });
 
                 // ═══════════════════════════════════════════════════════════════════
@@ -1115,24 +1122,15 @@ namespace KamatekCrm.ViewModels
                 ? _backupService.DefaultBackupDirectory
                 : CustomBackupPath;
 
-            string? selectedFile = null;
-            if (_dialogService != null)
+            if (_dialogService is null)
             {
-                selectedFile = await _dialogService.ShowOpenFileDialogAsync(
-                    "Doğrulanacak Yedek Dosyasını Seçin (SHA-256)",
-                    "Kamatek PostgreSQL Yedeği (*.backup)|*.backup");
+                _toastService?.ShowError("Dosya Seçilemedi", "Diyalog servisi kullanılamıyor.");
+                return;
             }
-            else
-            {
-                var dialog = new Microsoft.Win32.OpenFileDialog
-                {
-                    Title = "Doğrulanacak Yedek Dosyasını Seçin (SHA-256)",
-                    Filter = "Kamatek PostgreSQL Yedeği (*.backup)|*.backup",
-                    InitialDirectory = Directory.Exists(backupFolder) ? backupFolder : docPath
-                };
-                if (dialog.ShowDialog() == true)
-                    selectedFile = dialog.FileName;
-            }
+
+            var selectedFile = await _dialogService.ShowOpenFileDialogAsync(
+                "Doğrulanacak Yedek Dosyasını Seçin (SHA-256)",
+                "Kamatek PostgreSQL Yedeği (*.backup)|*.backup");
 
             if (string.IsNullOrWhiteSpace(selectedFile)) return;
 
@@ -1281,21 +1279,13 @@ namespace KamatekCrm.ViewModels
         {
             if (!EnsureSettingsAuthorized()) return;
 
-            string? selectedPath = null;
-            if (_dialogService != null)
+            if (_dialogService is null)
             {
-                selectedPath = await _dialogService.ShowOpenFileDialogAsync("Kurumsal Logo Seçin", "Resim Dosyaları (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg");
+                _toastService?.ShowError("Dosya Seçilemedi", "Diyalog servisi kullanılamıyor.");
+                return;
             }
-            else
-            {
-                var dialog = new Microsoft.Win32.OpenFileDialog
-                {
-                    Title = "Kurumsal Logo Seçin",
-                    Filter = "Resim Dosyaları (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg"
-                };
-                if (dialog.ShowDialog() == true)
-                    selectedPath = dialog.FileName;
-            }
+
+            string? selectedPath = await _dialogService.ShowOpenFileDialogAsync("Kurumsal Logo Seçin", "Resim Dosyaları (*.png;*.jpg;*.jpeg)|*.png;*.jpg;*.jpeg");
 
             if (string.IsNullOrWhiteSpace(selectedPath)) return;
 
@@ -1404,21 +1394,13 @@ namespace KamatekCrm.ViewModels
         {
             if (!EnsureSettingsAuthorized()) return;
 
-            string? selectedPath = null;
-            if (_dialogService != null)
+            if (_dialogService is null)
             {
-                selectedPath = await _dialogService.ShowOpenFileDialogAsync("Dijital Kaşe / İmza Seçin", "Şeffaf PNG Dosyaları (*.png)|*.png|Tüm Resimler (*.png;*.jpg)|*.png;*.jpg");
+                _toastService?.ShowError("Dosya Seçilemedi", "Diyalog servisi kullanılamıyor.");
+                return;
             }
-            else
-            {
-                var dialog = new Microsoft.Win32.OpenFileDialog
-                {
-                    Title = "Dijital Kaşe / İmza Seçin",
-                    Filter = "Şeffaf PNG Dosyaları (*.png)|*.png|Tüm Resimler (*.png;*.jpg)|*.png;*.jpg"
-                };
-                if (dialog.ShowDialog() == true)
-                    selectedPath = dialog.FileName;
-            }
+
+            string? selectedPath = await _dialogService.ShowOpenFileDialogAsync("Dijital Kaşe / İmza Seçin", "Şeffaf PNG Dosyaları (*.png)|*.png|Tüm Resimler (*.png;*.jpg)|*.png;*.jpg");
 
             if (string.IsNullOrWhiteSpace(selectedPath)) return;
 
@@ -1539,17 +1521,23 @@ namespace KamatekCrm.ViewModels
         #endregion
 
         [RelayCommand]
-        private void SelectBackupFolder()
+        private async Task SelectBackupFolder()
         {
             if (!EnsureSettingsAuthorized()) return;
-            var dialog = new Microsoft.Win32.OpenFolderDialog
+            if (_dialogService is null)
             {
-                Title = "Yedekleme Klasörü Seçin"
-            };
+                _toastService?.ShowError("Klasör Seçilemedi", "Diyalog servisi kullanılamıyor.");
+                return;
+            }
 
-            if (dialog.ShowDialog() == true)
+            var folder = await _dialogService.ShowInputAsync(
+                "Yedekleme klasörü yolunu girin:",
+                "Yedekleme Klasörü",
+                CustomBackupPath);
+
+            if (!string.IsNullOrWhiteSpace(folder))
             {
-                CustomBackupPath = dialog.FolderName;
+                CustomBackupPath = folder.Trim();
                 SaveCompanySettings();
                 _toastService?.ShowInfo($"Yedekleme konumu güncellendi: {CustomBackupPath}");
             }
@@ -1699,7 +1687,8 @@ namespace KamatekCrm.ViewModels
                     {
                         Owner = System.Windows.Application.Current.MainWindow
                     };
-                    updateWindow.ShowDialog();
+                    updateWindow.Show();
+                    updateWindow.Activate();
                     OnPropertyChanged(nameof(IsUpdateDownloaded));
                 }
                 else

@@ -352,6 +352,23 @@ public partial class QuotationViewModel : ViewModelBase, IDisposable
             or QuoteFulfillmentStatus.PartiallyDelivered
             or QuoteFulfillmentStatus.Delivered;
     public bool CanCreateShortagePos => !IsBusy && _editingQuoteId.HasValue && QuoteLines.Count > 0;
+    public bool CanSendToPosCart =>
+        !IsBusy && _editingQuoteId.HasValue
+        && _editingStatus == QuoteStatus.Approved
+        && !_convertedSalesOrderId.HasValue;
+
+    [RelayCommand(CanExecute = nameof(CanSendToPosCart))]
+    private void SendToPosCart()
+    {
+        if (!_editingQuoteId.HasValue) return;
+        var launcher = App.ServiceProvider?.GetService(typeof(KamatekCrm.Services.IWorkspaceTabLauncher)) as KamatekCrm.Services.IWorkspaceTabLauncher;
+        if (launcher is null)
+        {
+            _toastService.ShowError("POS ekranı başlatıcısı bulunamadı.");
+            return;
+        }
+        launcher.OpenDirectSalesFromQuote(_editingQuoteId.Value);
+    }
 
     private bool _hideDiscountColumnInPdf;
     public bool HideDiscountColumnInPdf
@@ -1581,6 +1598,8 @@ public partial class QuotationViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(CanExportSaleReceipt));
         OnPropertyChanged(nameof(CanExportCustodyDeliveryNote));
         OnPropertyChanged(nameof(CanCreateShortagePos));
+        OnPropertyChanged(nameof(CanSendToPosCart));
+        SendToPosCartCommand.NotifyCanExecuteChanged();
         SaveQuoteCommand.NotifyCanExecuteChanged();
         SaveAndSendCommand.NotifyCanExecuteChanged();
         ReserveStockCommand.NotifyCanExecuteChanged();

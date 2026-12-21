@@ -22,6 +22,7 @@ namespace KamatekCrm.Services
         WorkspaceTabItem OpenFaultTicketPrefilledTab(int? customerId, string? customerName, string? phone, string? subject, string? description, Action<int>? onSaved = null)
             => OpenFaultTicketTab(onSaved);
         WorkspaceTabItem OpenQuickInteractionTab(Action? onSaved = null);
+        WorkspaceTabItem OpenInteractionComposerForCustomer(int customerId, string presetSubject) => OpenQuickInteractionTab();
         WorkspaceTabItem OpenWorkOrderWorkspaceTab(int jobId, string jobLabel, Func<WorkOrderWorkspaceViewModel> vmFactory, Action? onClosed = null);
         WorkspaceTabItem OpenProjectQuoteTab(int? projectId = null, Action? onClosed = null);
         Task<WorkspaceTabItem> OpenQuotationTabAsync(int? customerId = null);
@@ -32,8 +33,13 @@ namespace KamatekCrm.Services
         WorkspaceTabItem OpenCustomerDetailTab(int customerId, string? customerName = null, string? initialSection = null);
         WorkspaceTabItem OpenPurchasingTab();
         WorkspaceTabItem OpenSuppliersTab(int? supplierId = null, int initialTabIndex = 0);
+        WorkspaceTabItem OpenSupplierById(int supplierId, string? targetTab = null) => OpenSuppliersTab(supplierId, 0);
+        WorkspaceTabItem OpenProductById(int productId) => OpenAddProductTab();
+        WorkspaceTabItem OpenBulkImportTab(KamatekCrm.Services.Import.BulkImportTarget? initialTarget = null) => OpenPurchasingTab();
         WorkspaceTabItem OpenFinanceTab(int? initialTabIndex = null);
         WorkspaceTabItem OpenInteractionById(int interactionId) => OpenQuickInteractionTab();
+        WorkspaceTabItem OpenDirectSalesFromQuote(int quoteId) => OpenPurchasingTab();
+        WorkspaceTabItem OpenSitePlanStudioTab(KamatekCrm.Services.SitePlan.SitePlanLaunchContext? context = null) => OpenProjectQuoteTab();
     }
 
     public sealed class WorkspaceTabLauncher : IWorkspaceTabLauncher
@@ -335,6 +341,18 @@ namespace KamatekCrm.Services
             return tab;
         }
 
+        // @anchor: ia1-prefill-interaction-composer
+        public WorkspaceTabItem OpenInteractionComposerForCustomer(int customerId, string presetSubject)
+        {
+            var tab = OpenQuickInteractionTab();
+            if (tab.ViewModel is QuickInteractionAddViewModel vm)
+            {
+                vm.PrefillForCustomerAsync(customerId, presetSubject)
+                    .SafeFireAndForget("WorkspaceTabLauncher.OpenInteractionComposerForCustomer");
+            }
+            return tab;
+        }
+
         public WorkspaceTabItem OpenWorkOrderWorkspaceTab(
             int jobId,
             string jobLabel,
@@ -579,6 +597,30 @@ namespace KamatekCrm.Services
             return tab;
         }
 
+        public WorkspaceTabItem OpenSitePlanStudioTab(KamatekCrm.Services.SitePlan.SitePlanLaunchContext? context = null)
+        {
+            var planKey = string.IsNullOrWhiteSpace(context?.PlanKey) ? "draft-default" : context.PlanKey.Trim();
+            var tabKey = $"siteplan-studio-{planKey}";
+            var title = string.IsNullOrWhiteSpace(context?.Title) ? "Kat Planı Stüdyosu" : context.Title.Trim();
+
+            SitePlanStudioViewModel? createdVm = null;
+            var tab = _tabService.OpenOrFocus(
+                tabKey,
+                title,
+                "\uE80A",
+                () =>
+                {
+                    createdVm = _serviceProvider.GetRequiredService<SitePlanStudioViewModel>();
+                    _ = createdVm.InitializeAsync(context);
+                    return createdVm;
+                },
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: true);
+
+            return tab;
+        }
+
         public WorkspaceTabItem OpenCustomerDetailTab(int customerId, string? customerName = null, string? initialSection = null)
         {
             var title = string.IsNullOrWhiteSpace(customerName)
@@ -678,6 +720,27 @@ namespace KamatekCrm.Services
             {
                 interactionsVm.FocusInteractionAsync(interactionId)
                     .SafeFireAndForget("WorkspaceTabLauncher.OpenInteractionById");
+            }
+
+            return tab;
+        }
+
+        // @anchor: wf1a-w05-open-pos-from-quote
+        public WorkspaceTabItem OpenDirectSalesFromQuote(int quoteId)
+        {
+            var tab = _tabService.OpenOrFocus(
+                "Module:DirectSalesViewModel",
+                "Perakende Satış (POS)",
+                "\uE7BF",
+                () => _serviceProvider.GetRequiredService<DirectSalesViewModel>(),
+                isClosable: true,
+                isPinned: false,
+                isTransientForm: false);
+
+            if (quoteId > 0 && tab.ViewModel is DirectSalesViewModel posVm)
+            {
+                posVm.LoadApprovedQuoteAsync(quoteId)
+                    .SafeFireAndForget("WorkspaceTabLauncher.OpenDirectSalesFromQuote");
             }
 
             return tab;

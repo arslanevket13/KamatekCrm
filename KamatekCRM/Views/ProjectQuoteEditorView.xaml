@@ -824,6 +824,12 @@
                             <TextBlock Text="Özet PDF" FontSize="11.5" VerticalAlignment="Center"/>
                         </Button>
 
+                        <Button Command="{Binding OpenSitePlanStudioCommand}" Style="{DynamicResource SecondaryButton}" Height="34" Padding="10,0" Margin="0,0,6,0"
+                                ToolTip="İnteraktif kat planı çiziciyi açıp kamera/NVR/PoE/Cat6 BOM kalemlerini teklife aktar"
+                                AutomationProperties.Name="Kat planı stüdyosunu aç">
+                            <TextBlock Text="Kat Planı Stüdyosu" FontSize="11.5" VerticalAlignment="Center"/>
+                        </Button>
+
                         <Button Command="{Binding OpenConversionDrawerCommand}"
                                 Visibility="{Binding IsQuoteApproved, Converter={StaticResource BoolToVis}}"
                                 Style="{DynamicResource ModernButton}" Height="34" Padding="10,0" Margin="0,0,6,0"
@@ -867,7 +873,7 @@
                 Background="{DynamicResource DsSurfaceBrush}" BorderBrush="{DynamicResource ThemePrimary}" BorderThickness="1.5"
                 Visibility="{Binding IsInfraPopoverOpen, Converter={StaticResource BoolToVis}}">
             <StackPanel>
-                <Grid Margin="0,0,0,10">
+                <Grid Margin="0,0,0,6">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <ui:SymbolIcon Symbol="Box24" FontSize="16" Foreground="{DynamicResource ThemePrimary}" Margin="0,0,6,0"/>
                         <TextBlock Text="Otomatik Altyapı &amp; Kablo Metraj Asistanı (Gerçek Katalog)" FontSize="13" FontWeight="Bold"
@@ -880,6 +886,13 @@
                         <Button Content="Kapat" Command="{Binding CloseInfraPopoverCommand}" Style="{DynamicResource SecondaryButton}" Height="26" Padding="8,0" FontSize="11"/>
                     </StackPanel>
                 </Grid>
+                <Border Background="{DynamicResource BadgeInfoBgBrush}" CornerRadius="5" Padding="8,4" Margin="0,0,0,8">
+                    <TextBlock FontSize="11" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource BadgeInfoFgBrush}" TextWrapping="Wrap">
+                        <Run Text="{Binding InfraCalculationModeLabel, Mode=OneWay}" FontWeight="SemiBold"/>
+                        <Run Text="  •  "/>
+                        <Run Text="{Binding InfraEngineeringSummary, Mode=OneWay}"/>
+                    </TextBlock>
+                </Border>
 
                 <DataGrid ItemsSource="{Binding InfraSuggestionRows}" AutoGenerateColumns="False" CanUserAddRows="False"
                           HeadersVisibility="Column" GridLinesVisibility="Horizontal" RowHeight="34" MaxHeight="200"

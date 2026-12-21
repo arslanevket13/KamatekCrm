@@ -155,7 +155,42 @@
         </Grid>
 
         <!-- ════════ ROW 2: FILTER TOOLBAR ════════ -->
-        <Border Grid.Row="2" Style="{DynamicResource FilterToolbarCard}" Margin="0,0,0,10" Padding="12,8">
+        <StackPanel Grid.Row="2">
+        <Border Margin="0,0,0,8" Padding="10,6" CornerRadius="8"
+                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                AutomationProperties.Name="Seri 360 izleme ve kit reçete çubuğu">
+            <StackPanel>
+                <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:TextBox PlaceholderText="Seri / Lot 360° ara..." Text="{Binding SerialSearchText, UpdateSourceTrigger=PropertyChanged}"
+                                Width="190" Height="28" Margin="0,0,6,0" AutomationProperties.Name="Seri veya lot numarası ara"/>
+                    <ui:Button Content="Seri İzle" Appearance="Secondary" Height="28" Padding="10,0" Margin="0,0,12,0"
+                               Command="{Binding TraceSerialLifecycleCommand}" AutomationProperties.Name="Seri yaşam döngüsünü izle"/>
+                    <ui:TextBox PlaceholderText="Kit alt ürün ID" Text="{Binding NewBundleChildIdText, UpdateSourceTrigger=PropertyChanged}"
+                                Width="115" Height="28" Margin="0,0,6,0" AutomationProperties.Name="Kit alt ürün kimliği"/>
+                    <ui:TextBox PlaceholderText="Adet" Text="{Binding NewBundleQtyText, UpdateSourceTrigger=PropertyChanged}"
+                                Width="60" Height="28" Margin="0,0,6,0" AutomationProperties.Name="Kit bileşen miktarı"/>
+                    <ui:Button Content="Kite Ekle" Appearance="Secondary" Height="28" Padding="10,0"
+                               Command="{Binding AddBundleComponentCommand}" AutomationProperties.Name="Seçili ürüne bileşen ekle"/>
+                    <TextBlock Text="{Binding SerialSearchStatus}" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    <TextBlock Text="{Binding BundleStatusMessage}" FontSize="11" Margin="10,0,0,0" VerticalAlignment="Center"
+                               Foreground="{DynamicResource StatusInfoFg}"/>
+                </WrapPanel>
+                <DataGrid ItemsSource="{Binding SerialTimelineEvents}" AutoGenerateColumns="False" IsReadOnly="True"
+                          CanUserAddRows="False" ColumnHeaderHeight="36" MaxHeight="140" Margin="0,6,0,0"
+                          Visibility="{Binding HasSerialTimelineEvents, Converter={StaticResource BoolToVis}}"
+                          AutomationProperties.Name="Seri 360 zaman çizelgesi">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Tarih" Binding="{Binding TimestampLocal, StringFormat={}{0:dd.MM.yyyy HH:mm}}" Width="125"/>
+                        <DataGridTextColumn Header="Aşama" Binding="{Binding Stage}" Width="105"/>
+                        <DataGridTextColumn Header="Başlık" Binding="{Binding Title}" Width="*"/>
+                        <DataGridTextColumn Header="Detay" Binding="{Binding Detail}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+        </Border>
+        <Border Style="{DynamicResource FilterToolbarCard}" Margin="0,0,0,10" Padding="12,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
@@ -197,6 +232,8 @@
                 </StackPanel>
             </Grid>
         </Border>
+
+        </StackPanel>
 
         <!-- ════════ ROW 3: PRODUCT DATAGRID ════════ -->
         <Border Grid.Row="3" CornerRadius="8" Background="{DynamicResource DsSurfaceBrush}" BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1" Padding="0" Margin="0">

@@ -44,7 +44,8 @@ namespace KamatekCrm.Services
             };
 
             using var context = _dbContextFactory.CreateDbContext();
-            var query = context.SalesOrders.AsQueryable();
+            var query = context.SalesOrders.AsNoTracking()
+                .Where(s => s.Status != SalesOrderStatus.Draft && s.Status != SalesOrderStatus.Cancelled);
 
             if (startDate.HasValue)
                 query = query.Where(s => s.Date >= startDate.Value);
@@ -52,7 +53,7 @@ namespace KamatekCrm.Services
                 query = query.Where(s => s.Date <= endDate.Value);
 
             var sales = query.ToList();
-            var returnsQuery = context.SalesReturns.AsQueryable();
+            var returnsQuery = context.SalesReturns.AsNoTracking();
             if (startDate.HasValue)
                 returnsQuery = returnsQuery.Where(item => item.Date >= startDate.Value);
             if (endDate.HasValue)
@@ -140,12 +141,19 @@ namespace KamatekCrm.Services
             };
 
             using var context = _dbContextFactory.CreateDbContext();
-            var products = context.Products.Include(p => p.Category).ToList();
+            var products = context.Products.AsNoTracking().Include(p => p.Category).ToList();
+            var inventoryTotals = context.Inventories.AsNoTracking()
+                .Where(i => i.ProductId.HasValue)
+                .GroupBy(i => i.ProductId!.Value)
+                .Select(g => new { ProductId = g.Key, Quantity = g.Sum(i => i.Quantity) })
+                .ToDictionary(x => x.ProductId, x => x.Quantity);
 
+            decimal totalInventoryValue = 0m;
             foreach (var product in products)
             {
-                var quantity = context.Inventories.Where(i => i.ProductId == product.Id).Sum(i => i.Quantity);
+                inventoryTotals.TryGetValue(product.Id, out var quantity);
                 var totalValue = quantity * product.SalePrice;
+                totalInventoryValue += totalValue;
 
                 result.Rows.Add(new Dictionary<string, object>
                 {
@@ -159,8 +167,7 @@ namespace KamatekCrm.Services
             }
 
             result.TotalCount = products.Count;
-            result.TotalAmount = products.Sum(p => 
-                context.Inventories.Where(i => i.ProductId == p.Id).Sum(i => i.Quantity) * p.SalePrice);
+            result.TotalAmount = totalInventoryValue;
             result.Summary = new Dictionary<string, decimal>
             {
                 { "Toplam Ürün", result.TotalCount },
@@ -307,20 +314,39 @@ namespace KamatekCrm.Services
         }
 
         /// <summary>
-        /// Raporu Excel olarak export et
+        /// Raporu UTF-8 BOM, ';' ayırıcılı, RFC-4180 ve Excel formül enjeksiyon korumalı CSV olarak dışa aktarır.
         /// </summary>
         public byte[] ExportToExcel(ReportResult report)
         {
-            var csv = string.Join(",", report.Columns) + "\n";
-            
+            var sb = new System.Text.StringBuilder();
+            var tr = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+            sb.AppendLine(string.Join(";", report.Columns.Select(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField)));
+
             foreach (var row in report.Rows)
             {
-                var values = report.Columns.Select(col => 
-                    row.ContainsKey(col) ? row[col]?.ToString() ?? "" : "");
-                csv += string.Join(",", values) + "\n";
+                var values = report.Columns.Select(col =>
+                {
+                    if (!row.TryGetValue(col, out var raw) || raw is null)
+                        return string.Empty;
+
+                    var text = raw switch
+                    {
+                        decimal d => d.ToString("N2", tr),
+                        double db => db.ToString("N2", tr),
+                        DateTime dt => dt.ToLocalTime().ToString("dd.MM.yyyy HH:mm", tr),
+                        _ => raw.ToString() ?? string.Empty
+                    };
+                    return KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(text);
+                });
+                sb.AppendLine(string.Join(";", values));
             }
 
-            return System.Text.Encoding.UTF8.GetBytes(csv);
+            var preamble = System.Text.Encoding.UTF8.GetPreamble();
+            var body = System.Text.Encoding.UTF8.GetBytes(sb.ToString());
+            var result = new byte[preamble.Length + body.Length];
+            Buffer.BlockCopy(preamble, 0, result, 0, preamble.Length);
+            Buffer.BlockCopy(body, 0, result, preamble.Length, body.Length);
+            return result;
         }
 
         private void WriteAudit(

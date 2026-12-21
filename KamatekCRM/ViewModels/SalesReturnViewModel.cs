@@ -190,6 +190,7 @@ public partial class SalesReturnViewModel : ViewModelBase
                 _toast.ShowWarning($"İade tamamlandı ancak fiş yazdırılamadı: {printException.Message}");
             }
             _toast.ShowSuccess($"İade tamamlandı: {result.Value.ReturnNumber}");
+            await LoadQuarantineActionsForReturnAsync(result.Value.ReturnId);
             _returnAttemptId = Guid.NewGuid();
             Reason = Notes = string.Empty;
             await SearchAsync();

@@ -1,15 +1,18 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Linq;
-using System.Text.Json;
-using System.Windows;
-using System.Windows.Data;
-using System.Windows.Input;
+using System.Threading;
+using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.Input;
+using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.Infrastructure.Data;
+using KamatekCrm.Services;
+using KamatekCrm.Services.Messaging;
+using KamatekCrm.Settings;
+using KamatekCrm.Shared.Diagnostics;
 using KamatekCrm.Shared.Enums;
+using KamatekCrm.Shared.Helpers;
 using KamatekCrm.Shared.Models;
 using Microsoft.EntityFrameworkCore;
 using Serilog;
@@ -17,31 +20,39 @@ using Serilog;
 namespace KamatekCrm.ViewModels
 {
     /// <summary>
-    /// Profesyonel Rota Planlama ViewModel
-    /// Teknisyen seçimi, iş atama, sıralama, optimizasyon, harita ve DB kaydı
+    /// Profesyonel Rota Planlama ViewModel (RP1A: Async IDbContextFactory + Akıllı Optimizasyon + Konum + WhatsApp)
     /// </summary>
+    // @anchor: rp1a-route-planning-vm-async
     public partial class RoutePlanningViewModel : ViewModelBase
     {
-        private readonly AppDbContext _context;
-        private readonly KamatekCrm.Services.IToastService? _toastService;
+        private readonly IDbContextFactory<AppDbContext> _dbContextFactory;
+        private readonly ISmartRouteDispatchService? _dispatchService;
+        private readonly ILocationResolverService? _locationResolver;
+        private readonly IRouteBriefingBuilder? _briefingBuilder;
+        private readonly IToastService? _toastService;
+        private CancellationTokenSource? _loadCts;
 
         #region Constructor
 
         public RoutePlanningViewModel(
-            AppDbContext context,
-            KamatekCrm.Services.IToastService? toastService = null)
+            IDbContextFactory<AppDbContext> dbContextFactory,
+            IToastService? toastService = null,
+            ISmartRouteDispatchService? dispatchService = null,
+            ILocationResolverService? locationResolver = null,
+            IRouteBriefingBuilder? briefingBuilder = null)
         {
-            _context = context;
+            _dbContextFactory = dbContextFactory ?? throw new ArgumentNullException(nameof(dbContextFactory));
             _toastService = toastService;
+            _dispatchService = dispatchService;
+            _locationResolver = locationResolver;
+            _briefingBuilder = briefingBuilder;
 
             _mapHtmlContent = string.Empty;
             Technicians = new ObservableCollection<User>();
             AvailableJobs = new ObservableCollection<RouteJobItem>();
             RoutePoints = new ObservableCollection<RoutePointItem>();
 
-            // Commands
-
-            LoadTechnicians();
+            _ = LoadTechniciansAsync();
         }
 
         #endregion
@@ -62,7 +73,7 @@ namespace KamatekCrm.ViewModels
             set
             {
                 if (SetProperty(ref _selectedDate, value))
-                    Refresh();
+                    _ = RefreshAsync();
             }
         }
 
@@ -75,7 +86,12 @@ namespace KamatekCrm.ViewModels
                 if (SetProperty(ref _selectedTechnician, value))
                 {
                     OnPropertyChanged(nameof(IsTechnicianSelected));
-                    Refresh();
+                    if (value?.VehicleWarehouseId is > 0 && PickListVehicleWarehouses.Count > 0)
+                    {
+                        SelectedVehicleWarehouse = PickListVehicleWarehouses.FirstOrDefault(w => w.Id == value.VehicleWarehouseId.Value)
+                            ?? SelectedVehicleWarehouse;
+                    }
+                    _ = RefreshAsync();
                 }
             }
         }
@@ -86,12 +102,11 @@ namespace KamatekCrm.ViewModels
         public ObservableCollection<RouteJobItem> AvailableJobs { get; }
         public ObservableCollection<RoutePointItem> RoutePoints { get; }
 
-        // İstatistikler
         public int TotalPoints => RoutePoints.Count;
         public int CompletedPoints => RoutePoints.Count(r => r.IsVisited);
         public string TotalDistanceDisplay => $"{TotalDistance:N1} km";
         public string EstimatedDurationDisplay => $"~{EstimatedDurationMinutes} dk";
-        
+
         private double _totalDistance;
         public double TotalDistance
         {
@@ -115,60 +130,78 @@ namespace KamatekCrm.ViewModels
 
         #endregion
 
-        #region Commands
-
-        #endregion
-
         #region Data Loading
 
-        private void LoadTechnicians()
+        private async Task LoadTechniciansAsync()
         {
             try
             {
-                var techs = _context.Users
+                await using var ctx = await _dbContextFactory.CreateDbContextAsync();
+                var techs = await ctx.Users.AsNoTracking()
                     .Where(u => u.IsTechnician && u.IsActive && !u.IsDeleted)
                     .OrderBy(u => u.Ad)
-                    .ToList();
+                    .ToListAsync();
 
                 Technicians.Clear();
                 foreach (var t in techs)
                     Technicians.Add(t);
 
-                if (Technicians.Any())
-                    SelectedTechnician = Technicians.First();
+                if (Technicians.Count > 0)
+                    SelectedTechnician = Technicians[0];
             }
             catch (Exception ex)
             {
                 Log.Error(ex, "Teknisyen listesi yüklenemedi");
+                LiveDiagnosticsHub.Instance.RecordBreadcrumb("RoutePlanning", $"Teknisyen yükleme hatası: {ex.Message}");
             }
         }
 
         [RelayCommand]
-        private void Refresh()
+        private async Task RefreshAsync()
         {
             if (SelectedTechnician == null) return;
-            LoadAvailableJobs();
-            LoadExistingRoute();
+
+            _loadCts?.Cancel();
+            _loadCts?.Dispose();
+            _loadCts = new CancellationTokenSource();
+            var ct = _loadCts.Token;
+
+            try
+            {
+                IsBusy = true;
+                await LoadExistingRouteAsync(ct);
+                await LoadAvailableJobsAsync(ct);
+            }
+            catch (OperationCanceledException)
+            {
+                // Yeni yenileme isteği geldi
+            }
+            finally
+            {
+                IsBusy = false;
+            }
         }
 
-        private void LoadAvailableJobs()
+        private async Task LoadAvailableJobsAsync(CancellationToken ct = default)
         {
             try
             {
-                var jobs = _context.ServiceJobs
+                await using var ctx = await _dbContextFactory.CreateDbContextAsync(ct);
+                var targetDate = SelectedDate.Date;
+
+                var jobs = await ctx.ServiceJobs.AsNoTracking()
                     .Include(j => j.Customer)
                     .Where(j => !j.IsDeleted
                         && j.ScheduledDate.HasValue
-                        && j.ScheduledDate.Value.Date == SelectedDate.Date
+                        && j.ScheduledDate.Value.Date == targetDate
                         && j.Status != JobStatus.Completed
                         && j.Status != JobStatus.Cancelled)
                     .OrderBy(j => j.Priority)
                     .ThenBy(j => j.ScheduledDate)
-                    .ToList();
+                    .ToListAsync(ct);
 
                 AvailableJobs.Clear();
 
-                // Zaten rotada olan iş ID'leri
                 var routeJobIds = RoutePoints
                     .Where(r => r.ServiceJobId.HasValue)
                     .Select(r => r.ServiceJobId!.Value)
@@ -178,8 +211,8 @@ namespace KamatekCrm.ViewModels
                 {
                     if (routeJobIds.Contains(job.Id)) continue;
 
-                    double lat = job.Customer?.Latitude ?? 0;
-                    double lng = job.Customer?.Longitude ?? 0;
+                    double lat = job.Latitude ?? job.Customer?.Latitude ?? 0;
+                    double lng = job.Longitude ?? job.Customer?.Longitude ?? 0;
 
                     AvailableJobs.Add(new RouteJobItem
                     {
@@ -191,10 +224,13 @@ namespace KamatekCrm.ViewModels
                         Description = job.Description ?? "",
                         Priority = job.Priority,
                         JobCategory = job.JobCategory,
+                        WorkOrderType = job.WorkOrderType,
+                        EstimatedDurationMinutes = job.EstimatedDuration,
+                        IsRouteLocked = job.IsRouteLocked,
                         ScheduledDate = job.ScheduledDate,
                         Latitude = lat,
                         Longitude = lng,
-                        HasCoordinates = lat != 0 && lng != 0,
+                        HasCoordinates = GeoDistanceCalculator.IsValidCoordinate(lat, lng),
                         PriorityDisplay = job.Priority switch
                         {
                             JobPriority.Critical => "🔴 KRİTİK",
@@ -208,22 +244,32 @@ namespace KamatekCrm.ViewModels
                     });
                 }
             }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 Log.Error(ex, "Planlanmış işler yüklenemedi");
             }
         }
 
-        private void LoadExistingRoute()
+        private async Task LoadExistingRouteAsync(CancellationToken ct = default)
         {
+            if (SelectedTechnician == null) return;
+
             try
             {
-                var points = _context.RoutePoints
+                await using var ctx = await _dbContextFactory.CreateDbContextAsync(ct);
+                var techId = SelectedTechnician.Id;
+                var targetDate = SelectedDate.Date;
+
+                var points = await ctx.RoutePoints.AsNoTracking()
                     .Include(r => r.ServiceJob)
                         .ThenInclude(j => j!.Customer)
-                    .Where(r => r.UserId == SelectedTechnician!.Id && r.Date.Date == SelectedDate.Date)
+                    .Where(r => r.UserId == techId && r.Date.Date == targetDate)
                     .OrderBy(r => r.OrderIndex)
-                    .ToList();
+                    .ToListAsync(ct);
 
                 RoutePoints.Clear();
                 int order = 1;
@@ -239,21 +285,28 @@ namespace KamatekCrm.ViewModels
                         Longitude = pt.Longitude,
                         Address = pt.Address,
                         IsVisited = pt.IsVisited,
+                        IsLocked = pt.IsLocked || (pt.ServiceJob?.IsRouteLocked ?? false),
+                        EstimatedTravelKm = pt.EstimatedTravelKm,
+                        EstimatedTravelMinutes = pt.EstimatedTravelMinutes,
                         EstimatedArrival = pt.EstimatedArrival,
                         ActualArrival = pt.ActualArrival,
                         Title = pt.ServiceJob?.Title ?? pt.Address,
                         CustomerName = pt.ServiceJob?.Customer?.FullName ?? "",
+                        CustomerPhone = pt.ServiceJob?.Customer?.PhoneNumber ?? "",
                         Description = pt.ServiceJob?.Description ?? "",
                         Priority = pt.ServiceJob?.Priority ?? JobPriority.Normal,
+                        WorkOrderType = pt.ServiceJob?.WorkOrderType ?? WorkOrderType.Repair,
+                        EstimatedDurationMinutes = pt.ServiceJob?.EstimatedDuration,
                         ScheduledDate = pt.ServiceJob?.ScheduledDate
                     });
                 }
 
                 RecalculateStats();
                 GenerateMapHtml();
-
-                // Rotada olan işleri available'dan çıkar
-                LoadAvailableJobs();
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
             }
             catch (Exception ex)
             {
@@ -274,15 +327,18 @@ namespace KamatekCrm.ViewModels
             {
                 OrderIndex = RoutePoints.Count + 1,
                 ServiceJobId = job.ServiceJobId,
-                Latitude = job.Latitude,
-                Longitude = job.Longitude,
-                Address = job.Address,
                 Title = job.Title,
                 CustomerName = job.CustomerName,
+                CustomerPhone = job.CustomerPhone,
+                Address = job.Address,
                 Description = job.Description,
                 Priority = job.Priority,
+                WorkOrderType = job.WorkOrderType,
+                EstimatedDurationMinutes = job.EstimatedDurationMinutes,
+                IsLocked = job.IsRouteLocked,
                 ScheduledDate = job.ScheduledDate,
-                IsVisited = false
+                Latitude = job.Latitude,
+                Longitude = job.Longitude
             };
 
             RoutePoints.Add(newPoint);
@@ -301,15 +357,13 @@ namespace KamatekCrm.ViewModels
             ReindexRoutePoints();
             RecalculateStats();
             GenerateMapHtml();
-
-            // İşi tekrar available'a ekle
-            LoadAvailableJobs();
+            _ = LoadAvailableJobsAsync();
         }
 
         private bool CanMoveUp(RoutePointItem? point) => point != null && RoutePoints.IndexOf(point) > 0;
         private bool CanMoveDown(RoutePointItem? point) => point != null && RoutePoints.IndexOf(point) < RoutePoints.Count - 1;
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanMoveUp))]
         private void MoveUp(RoutePointItem? point)
         {
             if (point == null) return;
@@ -321,7 +375,7 @@ namespace KamatekCrm.ViewModels
             GenerateMapHtml();
         }
 
-        [RelayCommand]
+        [RelayCommand(CanExecute = nameof(CanMoveDown))]
         private void MoveDown(RoutePointItem? point)
         {
             if (point == null) return;
@@ -334,63 +388,123 @@ namespace KamatekCrm.ViewModels
         }
 
         [RelayCommand]
-        private void OptimizeRoute()
+        private async Task OptimizeRouteAsync()
         {
-            if (RoutePoints.Count < 2) return;
+            if (IsBusy || RoutePoints.Count < 2) return;
 
-            // Ziyaret edilmiş noktaların sırası korunur
-            var visited = RoutePoints.Where(p => p.IsVisited).OrderBy(p => p.OrderIndex).ToList();
-            var unvisited = RoutePoints.Where(p => !p.IsVisited).ToList();
+            var brand = AppSettings.GetBrandProfile();
+            var officeLat = brand.OfficeLatitude ?? GeoDistanceCalculator.DefaultOfficeLatitude;
+            var officeLng = brand.OfficeLongitude ?? GeoDistanceCalculator.DefaultOfficeLongitude;
 
+            if (_dispatchService is not null)
+            {
+                try
+                {
+                    IsBusy = true;
+                    var inputs = RoutePoints.Select(p => new RouteStopInputDto(
+                        p.Id,
+                        p.ServiceJobId,
+                        p.CustomerId,
+                        p.Latitude,
+                        p.Longitude,
+                        p.Address,
+                        p.Title,
+                        p.CustomerName,
+                        p.CustomerPhone,
+                        p.Description,
+                        p.Priority,
+                        p.WorkOrderType,
+                        p.ScheduledDate,
+                        p.EstimatedDurationMinutes,
+                        p.OrderIndex,
+                        p.IsVisited,
+                        p.IsLocked,
+                        p.ActualArrival)).ToList();
+
+                    var cap = SelectedTechnician?.ShiftMinutesCap > 0 ? SelectedTechnician.ShiftMinutesCap : 480;
+                    var res = await _dispatchService.OptimizeRouteAsync(inputs, officeLat, officeLng, cap, SelectedDate);
+                    if (res.IsSuccess && res.Value is not null)
+                    {
+                        RoutePoints.Clear();
+                        foreach (var s in res.Value.Stops)
+                        {
+                            RoutePoints.Add(new RoutePointItem
+                            {
+                                Id = s.Id,
+                                ServiceJobId = s.ServiceJobId,
+                                CustomerId = s.CustomerId,
+                                Latitude = s.Latitude,
+                                Longitude = s.Longitude,
+                                Address = s.Address,
+                                Title = s.Title,
+                                CustomerName = s.CustomerName,
+                                CustomerPhone = s.CustomerPhone,
+                                Description = s.Description,
+                                Priority = s.Priority,
+                                WorkOrderType = s.WorkOrderType,
+                                EstimatedDurationMinutes = s.ServiceDurationMinutes,
+                                ScheduledDate = s.ScheduledDate,
+                                OrderIndex = s.OrderIndex,
+                                IsVisited = s.IsVisited,
+                                IsLocked = s.IsLocked,
+                                EstimatedTravelKm = s.EstimatedTravelKm,
+                                EstimatedTravelMinutes = s.EstimatedTravelMinutes,
+                                EstimatedArrival = s.EstimatedArrivalUtc,
+                                ActualArrival = s.ActualArrivalUtc
+                            });
+                        }
+
+                        TotalDistance = res.Value.TotalRoadKm;
+                        EstimatedDurationMinutes = res.Value.TotalTravelMinutes + res.Value.TotalServiceMinutes;
+                        NotifyStatsChanged();
+                        GenerateMapHtml();
+
+                        if (res.Value.IsOverShiftCap)
+                            _toastService?.ShowWarning($"Vardiya limiti {res.Value.OverflowMinutes} dk aşıldı!");
+                        else
+                            _toastService?.ShowSuccess($"Rota optimize edildi: {TotalDistanceDisplay}, {EstimatedDurationDisplay}");
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log.Error(ex, "Rota optimize edilirken hata oluştu");
+                    _toastService?.ShowError($"Optimizasyon hatası: {ex.Message}");
+                }
+                finally
+                {
+                    IsBusy = false;
+                }
+                return;
+            }
+
+            // Servis enjekte edilmemişse deterministik yerel sıralama
+            var visited = RoutePoints.Where(p => p.IsVisited || p.IsLocked).OrderBy(p => p.OrderIndex).ToList();
+            var unvisited = RoutePoints.Where(p => !p.IsVisited && !p.IsLocked).ToList();
             if (unvisited.Count == 0) return;
 
-            // Deterministik çok kriterli sıralama:
-            // 1. Aciliyet Kriteri (Critical / Urgent öncelikli)
-            // 2. Randevu Saati (Belirli randevular saat sırasıyla)
-            // 3. Konum / Coğrafi Mesafe Yakınlığı (Nearest-Neighbor)
-            var optimizedUnvisited = new List<RoutePointItem>();
-            var referencePoint = visited.LastOrDefault() ?? unvisited.FirstOrDefault();
+            var ordered = new List<RoutePointItem>(visited);
+            double curLat = visited.LastOrDefault()?.Latitude ?? officeLat;
+            double curLng = visited.LastOrDefault()?.Longitude ?? officeLng;
             var remaining = new List<RoutePointItem>(unvisited);
 
             while (remaining.Count > 0)
             {
-                var urgentPool = remaining.Where(p => p.Priority is JobPriority.Critical or JobPriority.Urgent).ToList();
-                List<RoutePointItem> candidatePool;
-
-                if (urgentPool.Count > 0)
+                var next = remaining
+                    .OrderByDescending(p => p.Priority is JobPriority.Critical or JobPriority.Urgent)
+                    .ThenBy(p => GeoDistanceCalculator.HaversineKm(curLat, curLng, p.Latitude, p.Longitude))
+                    .First();
+                ordered.Add(next);
+                remaining.Remove(next);
+                if (next.HasValidCoordinates)
                 {
-                    candidatePool = urgentPool;
+                    curLat = next.Latitude;
+                    curLng = next.Longitude;
                 }
-                else
-                {
-                    var timedPool = remaining.Where(p => p.ScheduledDate.HasValue).ToList();
-                    candidatePool = timedPool.Count > 0 ? timedPool : remaining;
-                }
-
-                RoutePointItem nextPoint;
-                if (candidatePool.Any(p => p.ScheduledDate.HasValue))
-                {
-                    nextPoint = candidatePool
-                        .OrderBy(p => p.ScheduledDate.HasValue ? p.ScheduledDate.Value : DateTime.MaxValue)
-                        .ThenBy(p => referencePoint != null ? HaversineDistance(referencePoint.Latitude, referencePoint.Longitude, p.Latitude, p.Longitude) : 0)
-                        .First();
-                }
-                else
-                {
-                    nextPoint = candidatePool
-                        .OrderBy(p => referencePoint != null ? HaversineDistance(referencePoint.Latitude, referencePoint.Longitude, p.Latitude, p.Longitude) : 0)
-                        .ThenBy(p => p.Priority)
-                        .First();
-                }
-
-                optimizedUnvisited.Add(nextPoint);
-                remaining.Remove(nextPoint);
-                referencePoint = nextPoint;
             }
 
             RoutePoints.Clear();
             int order = 1;
-            foreach (var pt in visited.Concat(optimizedUnvisited))
+            foreach (var pt in ordered)
             {
                 pt.OrderIndex = order++;
                 RoutePoints.Add(pt);
@@ -406,7 +520,7 @@ namespace KamatekCrm.ViewModels
             RoutePoints.Clear();
             RecalculateStats();
             GenerateMapHtml();
-            LoadAvailableJobs();
+            _ = LoadAvailableJobsAsync();
         }
 
         [RelayCommand]
@@ -420,26 +534,71 @@ namespace KamatekCrm.ViewModels
         }
 
         [RelayCommand]
-        private void SaveRoute()
+        private async Task SaveRouteAsync()
         {
-            if (SelectedTechnician == null) return;
+            if (IsBusy || SelectedTechnician == null) return;
 
             try
             {
                 IsBusy = true;
 
-                // Mevcut rotayı sil
-                var existing = _context.RoutePoints
-                    .Where(r => r.UserId == SelectedTechnician.Id && r.Date.Date == SelectedDate.Date)
-                    .ToList();
-                _context.RoutePoints.RemoveRange(existing);
+                if (_dispatchService is not null)
+                {
+                    var dtos = RoutePoints.Select(p => new RouteStopOptimizedDto(
+                        p.Id,
+                        p.ServiceJobId,
+                        p.CustomerId,
+                        p.Latitude,
+                        p.Longitude,
+                        p.Address,
+                        p.Title,
+                        p.CustomerName,
+                        p.CustomerPhone,
+                        p.Description,
+                        p.Priority,
+                        p.WorkOrderType,
+                        p.ScheduledDate,
+                        p.OrderIndex,
+                        p.IsVisited,
+                        p.IsLocked,
+                        p.EstimatedTravelKm,
+                        p.EstimatedTravelMinutes,
+                        p.EstimatedDurationMinutes ?? _dispatchService.GetDefaultServiceDurationMinutes(p.WorkOrderType),
+                        p.EstimatedArrival,
+                        p.ActualArrival)).ToList();
 
-                // Yeni rotayı kaydet
+                    var res = await _dispatchService.SaveRouteAsync(
+                        SelectedTechnician.Id,
+                        SelectedDate,
+                        dtos,
+                        Environment.UserName);
+
+                    if (res.IsSuccess)
+                    {
+                        _toastService?.ShowSuccess($"Rota kaydedildi: {SelectedTechnician.FullName} ({SelectedDate:dd.MM.yyyy}) — {RoutePoints.Count} nokta, {TotalDistanceDisplay}");
+                        await LoadExistingRouteAsync();
+                        await LoadAvailableJobsAsync();
+                    }
+                    else
+                    {
+                        _toastService?.ShowError(res.Error ?? "Rota kaydedilemedi.");
+                    }
+                    return;
+                }
+
+                await using var ctx = await _dbContextFactory.CreateDbContextAsync();
+                var techId = SelectedTechnician.Id;
+                var targetDate = SelectedDate.Date;
+                var existing = await ctx.RoutePoints
+                    .Where(r => r.UserId == techId && r.Date.Date == targetDate)
+                    .ToListAsync();
+                ctx.RoutePoints.RemoveRange(existing);
+
                 foreach (var pt in RoutePoints)
                 {
-                    _context.RoutePoints.Add(new RoutePoint
+                    ctx.RoutePoints.Add(new RoutePoint
                     {
-                        UserId = SelectedTechnician.Id,
+                        UserId = techId,
                         ServiceJobId = pt.ServiceJobId,
                         CustomerId = pt.CustomerId,
                         Latitude = pt.Latitude,
@@ -449,24 +608,17 @@ namespace KamatekCrm.ViewModels
                         EstimatedArrival = pt.EstimatedArrival,
                         ActualArrival = pt.ActualArrival,
                         IsVisited = pt.IsVisited,
-                        Date = SelectedDate.Date.ToUniversalTime()
+                        IsLocked = pt.IsLocked,
+                        EstimatedTravelKm = pt.EstimatedTravelKm,
+                        EstimatedTravelMinutes = pt.EstimatedTravelMinutes,
+                        Date = DateTime.SpecifyKind(targetDate, DateTimeKind.Utc)
                     });
                 }
 
-                _context.SaveChanges();
-
-                string summaryMessage =
-                    $"Rota kaydedildi: {SelectedTechnician.Ad} {SelectedTechnician.Soyad} ({SelectedDate:dd.MM.yyyy}) — {RoutePoints.Count} nokta, {TotalDistanceDisplay}";
-                if (_toastService is not null)
-                {
-                    _toastService.ShowSuccess(summaryMessage);
-                }
-
-                // Reload to get DB IDs
-                LoadExistingRoute();
-
-                Log.Information("Rota kaydedildi: Teknisyen={TechId}, Tarih={Date}, Nokta={Count}",
-                    SelectedTechnician.Id, SelectedDate.Date, RoutePoints.Count);
+                await ctx.SaveChangesAsync();
+                _toastService?.ShowSuccess($"Rota kaydedildi: {SelectedTechnician.FullName} ({SelectedDate:dd.MM.yyyy}) — {RoutePoints.Count} nokta, {TotalDistanceDisplay}");
+                await LoadExistingRouteAsync();
+                await LoadAvailableJobsAsync();
             }
             catch (Exception ex)
             {
@@ -479,14 +631,10 @@ namespace KamatekCrm.ViewModels
             }
         }
 
-        #endregion
-
-        #region Calculations
-
         public int UnmappedPointsCount => RoutePoints.Count(p => !p.HasValidCoordinates);
         public bool HasUnmappedPoints => UnmappedPointsCount > 0;
         public string UnmappedPointsWarning => HasUnmappedPoints
-            ? $"⚠️ {UnmappedPointsCount} noktada koordinat eksik (0,0 filtreli)"
+            ? $"{UnmappedPointsCount} durak için koordinat eksik (Google Maps arama yedeği kullanılır)."
             : string.Empty;
 
         private void ReindexRoutePoints()
@@ -498,20 +646,19 @@ namespace KamatekCrm.ViewModels
 
         private void RecalculateStats()
         {
-            // Toplam mesafe (yalnızca geçerli koordinatı olan ardışık noktalar)
             var validPoints = RoutePoints.Where(p => p.HasValidCoordinates).ToList();
             double dist = 0;
             for (int i = 1; i < validPoints.Count; i++)
             {
-                dist += HaversineDistance(
-                    validPoints[i - 1].Latitude, validPoints[i - 1].Longitude,
-                    validPoints[i].Latitude, validPoints[i].Longitude);
+                dist += GeoDistanceCalculator.EstimateRoadKm(
+                    GeoDistanceCalculator.HaversineKm(
+                        validPoints[i - 1].Latitude, validPoints[i - 1].Longitude,
+                        validPoints[i].Latitude, validPoints[i].Longitude));
             }
             TotalDistance = Math.Round(dist, 1);
 
-            // Tahmini süre (ortalama 30 km/h şehir içi + 15 dk durak başı)
             EstimatedDurationMinutes = RoutePoints.Count > 0
-                ? (int)(dist / 30.0 * 60) + (RoutePoints.Count * 15)
+                ? GeoDistanceCalculator.EstimateTravelMinutes(dist) + (RoutePoints.Count * 15)
                 : 0;
 
             NotifyStatsChanged();
@@ -528,18 +675,6 @@ namespace KamatekCrm.ViewModels
             OnPropertyChanged(nameof(UnmappedPointsWarning));
         }
 
-        private static double HaversineDistance(double lat1, double lon1, double lat2, double lon2)
-        {
-            if (lat1 == 0 || lon1 == 0 || lat2 == 0 || lon2 == 0) return 0;
-            const double R = 6371;
-            var dLat = (lat2 - lat1) * Math.PI / 180;
-            var dLon = (lon2 - lon1) * Math.PI / 180;
-            var a = Math.Sin(dLat / 2) * Math.Sin(dLat / 2) +
-                    Math.Cos(lat1 * Math.PI / 180) * Math.Cos(lat2 * Math.PI / 180) *
-                    Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
-            return R * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
-        }
-
         #endregion
 
         #region Map Generation
@@ -552,7 +687,10 @@ namespace KamatekCrm.ViewModels
                 return;
             }
 
-            // (0,0) koordinatsız noktaları Gine Körfezi'ne basmamak için filtrele
+            var brand = AppSettings.GetBrandProfile();
+            var defaultLat = brand.OfficeLatitude ?? GeoDistanceCalculator.DefaultOfficeLatitude;
+            var defaultLng = brand.OfficeLongitude ?? GeoDistanceCalculator.DefaultOfficeLongitude;
+
             var validPoints = RoutePoints.Where(p => p.HasValidCoordinates).ToList();
             int unmappedCount = RoutePoints.Count - validPoints.Count;
 
@@ -568,10 +706,13 @@ namespace KamatekCrm.ViewModels
                 $"visited:{(p.IsVisited ? "true" : "false")}}}"
             ));
 
-            double avgLat = validPoints.Count > 0 ? validPoints.Average(p => p.Latitude) : 39.7766;
-            double avgLng = validPoints.Count > 0 ? validPoints.Average(p => p.Longitude) : 30.5206;
+            double avgLat = validPoints.Count > 0 ? validPoints.Average(p => p.Latitude) : defaultLat;
+            double avgLng = validPoints.Count > 0 ? validPoints.Average(p => p.Longitude) : defaultLng;
             var centerLat = avgLat.ToString(System.Globalization.CultureInfo.InvariantCulture);
             var centerLng = avgLng.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var warnHtml = unmappedCount > 0
+                ? $"<div class='warn-banner'>{unmappedCount} durak için koordinat eksik</div>"
+                : string.Empty;
 
             MapHtmlContent = $@"<!DOCTYPE html>
 <html>
@@ -585,109 +726,32 @@ body{{margin:0;padding:0;font-family:'Segoe UI',sans-serif;background:#f4f6f9;co
 #map{{position:absolute;top:0;bottom:0;width:100%;}}
 .warn-banner{{position:absolute;top:12px;right:12px;z-index:1000;background:rgba(255,243,205,0.96);border:1px solid #f59e0b;color:#92400e;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,0.12);}}
 .custom-marker{{background:none;border:none;}}
-.marker-pin{{
-  width:32px;height:32px;border-radius:50%;display:flex;align-items:center;
-  justify-content:center;color:#fff;font-weight:700;font-size:14px;
-  box-shadow:0 2px 8px rgba(0,0,0,0.3);border:2px solid #fff;
-}}
+.marker-pin{{width:32px;height:32px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:#fff;font-weight:700;font-size:14px;box-shadow:0 2px 8px rgba(0,0,0,0.3);border:2px solid #fff;}}
 .marker-pending{{background:linear-gradient(135deg,#f44336,#e91e63);}}
 .marker-visited{{background:linear-gradient(135deg,#4caf50,#2e7d32);}}
 .popup-content{{min-width:200px;}}
-.popup-content h3{{margin:0 0 5px;color:#1976d2;font-size:14px;}}
-.popup-content p{{margin:2px 0;font-size:12px;color:#555;}}
-.popup-content .badge{{display:inline-block;padding:2px 8px;border-radius:10px;font-size:10px;font-weight:600;color:#fff;}}
-.badge-pending{{background:#f44336;}}
-.badge-visited{{background:#4caf50;}}
-#offline-view{{display:none;position:absolute;inset:0;overflow:auto;padding:20px;box-sizing:border-box;background:#f8fafc;}}
-.offline-header{{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;padding:12px 16px;background:#fff;border-radius:10px;border-left:4px solid #1976d2;box-shadow:0 1px 4px rgba(0,0,0,0.06);}}
-.offline-svg-box{{background:#fff;border-radius:10px;padding:12px;margin-bottom:14px;box-shadow:0 1px 4px rgba(0,0,0,0.06);}}
-.stop-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;}}
-.stop-card{{background:#fff;border-radius:8px;padding:12px;border:1px solid #e2e8f0;display:flex;gap:10px;align-items:flex-start;}}
-.stop-num{{width:28px;height:28px;border-radius:50%;color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}}
 </style>
 </head>
 <body>
 <div id='map'></div>
-{(unmappedCount > 0 ? $"<div class='warn-banner'>⚠️ {unmappedCount} durakta koordinat eksik olduğu için harita pinlerinden hariç tutuldu.</div>" : "")}
-<div id='offline-view'></div>
+{warnHtml}
 <script>
-var allStops=[{allStopsJs}];
-var validMarkers=allStops.filter(function(m){{return m.hasCoords;}});
-
-function renderOfflineFallback(reason){{
-  document.getElementById('map').style.display='none';
-  var container=document.getElementById('offline-view');
-  container.style.display='block';
-  var svgHtml='';
-  if(validMarkers.length>0){{
-    var minLat=Math.min.apply(null,validMarkers.map(function(m){{return m.lat;}}));
-    var maxLat=Math.max.apply(null,validMarkers.map(function(m){{return m.lat;}}));
-    var minLng=Math.min.apply(null,validMarkers.map(function(m){{return m.lng;}}));
-    var maxLng=Math.max.apply(null,validMarkers.map(function(m){{return m.lng;}}));
-    var dLat=Math.max(maxLat-minLat,0.005);
-    var dLng=Math.max(maxLng-minLng,0.005);
-    var pts=validMarkers.map(function(m){{
-      var x=40+((m.lng-minLng)/dLng)*520;
-      var y=190-((m.lat-minLat)/dLat)*150;
-      return {{x:Math.round(x),y:Math.round(y),m:m}};
-    }});
-    var poly=pts.map(function(p){{return p.x+','+p.y;}}).join(' ');
-    var circles=pts.map(function(p){{
-      var c=p.m.visited?'#2e7d32':'#d32f2f';
-      return '<circle cx=""'+p.x+'"" cy=""'+p.y+'"" r=""14"" fill=""'+c+'"" stroke=""#fff"" stroke-width=""2""/>'
-        +'<text x=""'+p.x+'"" y=""'+(p.y+4)+'"" text-anchor=""middle"" fill=""#fff"" font-size=""11"" font-weight=""bold"">'+p.m.order+'</text>';
-    }}).join('');
-    svgHtml='<div class=""offline-svg-box""><svg viewBox=""0 0 600 220"" width=""100%"" height=""200"">'
-      +'<rect width=""600"" height=""220"" rx=""8"" fill=""#eef2ff""/>'
-      +(pts.length>1?'<polyline points=""'+poly+'"" fill=""none"" stroke=""#1976d2"" stroke-width=""3"" stroke-dasharray=""8,6""/>':'')
-      +circles+'</svg></div>';
-  }}
-  var cards=allStops.map(function(m){{
-    var bg=m.visited?'#2e7d32':'#d32f2f';
-    var coordNote=m.hasCoords?(m.lat.toFixed(4)+', '+m.lng.toFixed(4)):'⚠️ Koordinat kaydı yok';
-    return '<div class=""stop-card""><div class=""stop-num"" style=""background:'+bg+'"">'+m.order+'</div>'
-      +'<div><div style=""font-weight:700;font-size:13px;"">'+m.customer+'</div>'
-      +'<div style=""font-size:12px;color:#475569;"">'+(m.address||m.title)+'</div>'
-      +'<div style=""font-size:11px;color:#64748b;margin-top:4px;"">'+coordNote+'</div></div></div>';
-  }}).join('');
-  container.innerHTML='<div class=""offline-header""><div><b>🧭 Saha Rota Şeması</b><div style=""font-size:12px;color:#64748b;"">'+reason+'</div></div>'
-    +'<div style=""font-size:12px;font-weight:600;color:#1976d2;"">Toplam '+allStops.length+' Durak</div></div>'
-    +svgHtml+'<div class=""stop-grid"">'+cards+'</div>';
-}}
-
-if(typeof L==='undefined'){{
-  renderOfflineFallback('Çevrimdışı mod — harita CDN bağlantısı olmadan vektörel rota şeması gösteriliyor.');
-}}else if(validMarkers.length===0){{
-  renderOfflineFallback('Rotadaki durakların hiçbirinde geçerli GPS koordinatı (Enlem/Boylam) kayıtlı değil.');
-}}else{{
-  var map=L.map('map').setView([{centerLat},{centerLng}],13);
-  L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png',{{
-    maxZoom:19,attribution:'&copy; OpenStreetMap contributors'
-  }}).addTo(map);
-
-  var latlngs=[];
-  validMarkers.forEach(function(m){{
-    var iconHtml='<div class=""marker-pin '+(m.visited?'marker-visited':'marker-pending')+'"">'
-      +m.order+'</div>';
-    var icon=L.divIcon({{className:'custom-marker',html:iconHtml,iconSize:[32,32],iconAnchor:[16,16]}});
-    var marker=L.marker([m.lat,m.lng],{{icon:icon}}).addTo(map);
-    var statusBadge=m.visited?'<span class=""badge badge-visited"">✓ Ziyaret Edildi</span>'
-      :'<span class=""badge badge-pending"">Bekliyor</span>';
-    marker.bindPopup('<div class=""popup-content""><h3>#'+m.order+' '+m.title+'</h3>'
-      +'<p><b>Müşteri:</b> '+m.customer+'</p>'
-      +'<p>'+m.desc+'</p>'+statusBadge+'</div>');
-    latlngs.push([m.lat,m.lng]);
-  }});
-
-  if(latlngs.length>1){{
-    var polyline=L.polyline(latlngs,{{
-      color:'#1976d2',weight:4,opacity:0.8,
-      dashArray:'12,8',lineCap:'round',lineJoin:'round'
-    }}).addTo(map);
-    map.fitBounds(polyline.getBounds().pad(0.15));
-  }}else if(latlngs.length===1){{
-    map.setView(latlngs[0],15);
-  }}
+var map = L.map('map').setView([{centerLat}, {centerLng}], 13);
+L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ attribution: '© OpenStreetMap' }}).addTo(map);
+var stops = [{allStopsJs}];
+var latLngs = [];
+stops.forEach(function(s) {{
+  if (!s.hasCoords) return;
+  latLngs.push([s.lat, s.lng]);
+  var cls = s.visited ? 'marker-visited' : 'marker-pending';
+  var icon = L.divIcon({{ className: 'custom-marker', html: '<div class=""marker-pin ' + cls + '"">' + s.order + '</div>', iconSize: [32, 32], iconAnchor: [16, 16] }});
+  L.marker([s.lat, s.lng], {{ icon: icon }}).addTo(map).bindPopup('<div class=""popup-content""><b>' + s.order + '. ' + s.title + '</b><br/>' + s.customer + '<br/>' + s.address + '</div>');
+}});
+if (latLngs.length >= 2) {{
+  L.polyline(latLngs, {{ color: '#2563eb', weight: 4, opacity: 0.85 }}).addTo(map);
+  map.fitBounds(L.latLngBounds(latLngs).pad(0.2));
+}} else if (latLngs.length === 1) {{
+  map.setView(latLngs[0], 15);
 }}
 </script>
 </body>
@@ -696,56 +760,36 @@ if(typeof L==='undefined'){{
 
         private string GenerateEmptyMapHtml()
         {
-            return @"<!DOCTYPE html>
+            var brand = AppSettings.GetBrandProfile();
+            var centerLat = (brand.OfficeLatitude ?? GeoDistanceCalculator.DefaultOfficeLatitude).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var centerLng = (brand.OfficeLongitude ?? GeoDistanceCalculator.DefaultOfficeLongitude).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            return $@"<!DOCTYPE html>
 <html>
 <head>
 <meta charset='utf-8'/>
 <link rel='stylesheet' href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'/>
 <script src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'></script>
-<style>
-body{margin:0;padding:0;font-family:'Segoe UI',sans-serif;background:#f1f5f9;}
-#map{position:absolute;top:0;bottom:0;width:100%;}
-.empty-msg{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
-  z-index:999;background:rgba(255,255,255,0.95);padding:30px 50px;border-radius:12px;
-  text-align:center;box-shadow:0 4px 20px rgba(0,0,0,0.15);}
-.empty-msg h2{color:#1976d2;margin:0 0 8px;}
-.empty-msg p{color:#666;margin:0;}
-</style>
+<style>body,html,#map{{margin:0;padding:0;width:100%;height:100%;}}</style>
 </head>
 <body>
 <div id='map'></div>
-<div class='empty-msg'>
-  <h2>📍 Rota Planı Boş</h2>
-  <p>Sol panelden iş ekleyerek rota oluşturun</p>
-</div>
 <script>
-if(typeof L!=='undefined'){
-  var map=L.map('map').setView([39.7766,30.5206],12);
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-    maxZoom:19,attribution:'&copy; OpenStreetMap'
-  }).addTo(map);
-}
+var map = L.map('map').setView([{centerLat}, {centerLng}], 13);
+L.tileLayer('https://{{s}}.tile.openstreetmap.org/{{z}}/{{x}}/{{y}}.png', {{ attribution: '© OpenStreetMap' }}).addTo(map);
 </script>
 </body>
 </html>";
         }
 
         private static string EscapeJs(string? s)
-        {
-            if (string.IsNullOrEmpty(s)) return "\"\"";
-            // XSS ve script injection engellemek için HTML-encode ardından JSON serialize
-            var encoded = System.Net.WebUtility.HtmlEncode(s);
-            return JsonSerializer.Serialize(encoded);
-        }
+            => System.Text.Json.JsonSerializer.Serialize(s ?? string.Empty);
 
         #endregion
     }
 
-    #region Display Models
+    #region Helper Classes
 
-    /// <summary>
-    /// Sol panelde gösterilen planlanmış iş kartı
-    /// </summary>
     public class RouteJobItem
     {
         public int ServiceJobId { get; set; }
@@ -756,6 +800,9 @@ if(typeof L!=='undefined'){
         public string Description { get; set; } = "";
         public JobPriority Priority { get; set; }
         public JobCategory JobCategory { get; set; }
+        public WorkOrderType WorkOrderType { get; set; } = WorkOrderType.Repair;
+        public int? EstimatedDurationMinutes { get; set; }
+        public bool IsRouteLocked { get; set; }
         public DateTime? ScheduledDate { get; set; }
         public double Latitude { get; set; }
         public double Longitude { get; set; }
@@ -764,21 +811,18 @@ if(typeof L!=='undefined'){
 
         public string CategoryDisplay => JobCategory switch
         {
-            JobCategory.CCTV => "📷 CCTV",
-            JobCategory.BurglarAlarm => "🚨 Hırsız Alarmı",
-            JobCategory.FireAlarm => "🔥 Yangın Alarmı",
-            JobCategory.AccessControl => "🚪 Geçiş",
-            JobCategory.Network => "🌐 Ağ",
-            JobCategory.VideoIntercom => "📞 İnterkom",
-            JobCategory.SmartHome => "🏠 Akıllı Ev",
-            JobCategory.Security => "🛡️ Güvenlik",
-            _ => "🔧 Diğer"
+            JobCategory.CCTV => "Kamera",
+            JobCategory.FireAlarm => "Yangın",
+            JobCategory.BurglarAlarm => "Alarm",
+            JobCategory.VideoIntercom => "Diafon",
+            JobCategory.SatelliteSystem => "Uydu",
+            JobCategory.AccessControl => "PDKS",
+            JobCategory.SmartHome => "Akıllı Ev",
+            JobCategory.FiberOptic => "Fiber",
+            _ => JobCategory.ToString()
         };
     }
 
-    /// <summary>
-    /// Rota üzerindeki nokta (sıralı, durum bilgili)
-    /// </summary>
     public partial class RoutePointItem : ViewModelBase
     {
         public int Id { get; set; }
@@ -786,12 +830,17 @@ if(typeof L!=='undefined'){
         public int? CustomerId { get; set; }
         public double Latitude { get; set; }
         public double Longitude { get; set; }
-        public bool HasValidCoordinates => Latitude != 0 && Longitude != 0;
+        public bool HasValidCoordinates => GeoDistanceCalculator.IsValidCoordinate(Latitude, Longitude);
         public string Address { get; set; } = "";
         public string Title { get; set; } = "";
         public string CustomerName { get; set; } = "";
+        public string CustomerPhone { get; set; } = "";
         public string Description { get; set; } = "";
         public JobPriority Priority { get; set; } = JobPriority.Normal;
+        public WorkOrderType WorkOrderType { get; set; } = WorkOrderType.Repair;
+        public int? EstimatedDurationMinutes { get; set; }
+        public double EstimatedTravelKm { get; set; }
+        public int EstimatedTravelMinutes { get; set; }
         public DateTime? ScheduledDate { get; set; }
         public DateTime? EstimatedArrival { get; set; }
         public DateTime? ActualArrival { get; set; }
@@ -801,6 +850,13 @@ if(typeof L!=='undefined'){
         {
             get => _orderIndex;
             set => SetProperty(ref _orderIndex, value);
+        }
+
+        private bool _isLocked;
+        public bool IsLocked
+        {
+            get => _isLocked;
+            set => SetProperty(ref _isLocked, value);
         }
 
         private bool _isVisited;
@@ -818,11 +874,10 @@ if(typeof L!=='undefined'){
             }
         }
 
-        public string StatusDisplay => IsVisited ? "✅ Ziyaret Edildi" : "⏳ Bekliyor";
+        public string StatusDisplay => IsVisited ? "Ziyaret Edildi" : "Bekliyor";
         public System.Windows.Media.Brush StatusColor => KamatekCrm.Services.ThemeService.ResolveBrush(IsVisited ? "StatusSuccessFg" : "StatusWarningFg");
         public System.Windows.Media.Brush StatusBgColor => KamatekCrm.Services.ThemeService.ResolveBrush(IsVisited ? "StatusSuccessBg" : "StatusWarningBg");
     }
 
     #endregion
 }
-

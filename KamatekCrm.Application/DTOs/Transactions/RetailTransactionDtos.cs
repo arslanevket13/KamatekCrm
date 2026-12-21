@@ -29,7 +29,9 @@ public sealed record CompleteSaleCommand(
     string? ExcludeReservationReferenceId = null,
     bool DeferPhysicalStockDeduction = false,
     DateTime? DueDateUtc = null,
-    bool CreateCustomerCustodyReservations = false);
+    bool CreateCustomerCustodyReservations = false,
+    int? SourceStandardQuoteId = null,
+    Guid? QuoteConversionIdempotencyKey = null);
 
 public sealed record SaleTransactionResult(int SalesOrderId, string OrderNumber, bool WasAlreadyProcessed);
 

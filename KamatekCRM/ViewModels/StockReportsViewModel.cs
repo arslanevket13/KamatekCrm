@@ -543,25 +543,39 @@ namespace KamatekCrm.ViewModels
         private bool CanExport() => Transactions != null && Transactions.Any();
 
         /// <summary>
-        /// Sonuçları clipboard'a kopyalar (basit export)
+        /// Sonuçları UTF-8 BOM, ';' ayırıcılı, RFC-4180 ve formül enjeksiyon korumalı CSV olarak kaydeder (0 ShowDialog).
         /// </summary>
         [RelayCommand(CanExecute = nameof(CanExport))]
         private void Export()
         {
             try
             {
-                var lines = new List<string>
-                {
-                    "Tarih\tİşlem Tipi\tÜrün Kodu\tÜrün Adı\tKaynak\tHedef\tMiktar\tReferans"
-                };
+                var reportsDir = System.IO.Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                    "KamatekCRM", "Raporlar");
+                System.IO.Directory.CreateDirectory(reportsDir);
+
+                var fileName = $"StokHareketleri_{DateTime.UtcNow.ToLocalTime():yyyyMMdd_HHmm}.csv";
+                var filePath = System.IO.Path.Combine(reportsDir, fileName);
+
+                var sb = new System.Text.StringBuilder();
+                sb.AppendLine("Tarih;İşlem Tipi;Ürün Kodu;Ürün Adı;Kaynak;Hedef;Miktar;Referans");
 
                 foreach (var tx in Transactions)
                 {
-                    lines.Add($"{tx.Date:dd.MM.yyyy}\t{tx.TransactionTypeName}\t{tx.ProductCode}\t{tx.ProductName}\t{tx.SourceWarehouseName}\t{tx.TargetWarehouseName}\t{tx.Quantity}\t{tx.ReferenceId}");
+                    sb.Append(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.Date.ToLocalTime().ToString("dd.MM.yyyy HH:mm"))).Append(';')
+                      .Append(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.TransactionTypeName)).Append(';')
+                      .Append(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.ProductCode)).Append(';')
+                      .Append(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.ProductName)).Append(';')
+                      .Append(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.SourceWarehouseName)).Append(';')
+                      .Append(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.TargetWarehouseName)).Append(';')
+                      .Append(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.Quantity.ToString())).Append(';')
+                      .AppendLine(KamatekCrm.ApplicationCore.Services.FinanceCsvExporter.EscapeCsvField(tx.ReferenceId));
                 }
 
-                System.Windows.Clipboard.SetText(string.Join(Environment.NewLine, lines));
-                StatusMessage = "Veriler panoya kopyalandı!";
+                var utf8Bom = new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true);
+                System.IO.File.WriteAllText(filePath, sb.ToString(), utf8Bom);
+                StatusMessage = $"CSV kaydedildi: {filePath}";
             }
             catch (Exception ex)
             {

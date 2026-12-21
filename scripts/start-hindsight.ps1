@@ -1,5 +1,6 @@
 param(
-    [switch]$WithWebUi,
+    [switch]$WithWebUi,   # Eski bayrak: Web UI artik varsayilan olarak acilir
+    [switch]$NoWebUi,
     [switch]$Restart
 )
 
@@ -52,16 +53,13 @@ else {
     Write-Host '[hindsight] API + MCP zaten calisiyor (http://localhost:8888)'
 }
 
-# 3. Opsiyonel Web UI (http://localhost:9999)
-if ($WithWebUi) {
-    $uiListening = Get-NetTCPConnection -LocalPort 9999 -State Listen -ErrorAction SilentlyContinue
-    if (-not $uiListening) {
-        $env:HINDSIGHT_CP_DATAPLANE_API_URL = 'http://127.0.0.1:8888'
-        $env:PORT = '9999'
-        Start-Process cmd.exe -ArgumentList '/c', 'npx -y @vectorize-io/hindsight-control-plane@1.3.2' -WindowStyle Minimized
-        Write-Host '[hindsight] Web UI baslatildi (http://localhost:9999)'
+# 3. Web UI (http://localhost:9999) — her zaman acik; kapatmak icin -NoWebUi
+if (-not $NoWebUi) {
+    $uiScript = Join-Path $PSScriptRoot 'start-hindsight-ui.ps1'
+    if (Test-Path -LiteralPath $uiScript) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $uiScript
     }
     else {
-        Write-Host '[hindsight] Web UI zaten calisiyor (http://localhost:9999)'
+        Write-Warning "[hindsight] Web UI betigi bulunamadi: $uiScript"
     }
 }

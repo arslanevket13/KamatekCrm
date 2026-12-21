@@ -147,6 +147,15 @@ namespace KamatekCrm.Shared.Models
         /// </summary>
         [MaxLength(50)]
         public string? GpsLocation { get; set; }
+
+        public double? Latitude { get; set; }
+        public double? Longitude { get; set; }
+
+        [MaxLength(500)]
+        public string? LocationUrl { get; set; }
+        public DateTime? GeocodedAtUtc { get; set; }
+        public bool IsRouteLocked { get; set; } = false;
+        public decimal? FuelExpense { get; set; }
         
         /// <summary>
         /// Saha dışı iş mi? (müşteri lokasyonunda yapılmıyor)

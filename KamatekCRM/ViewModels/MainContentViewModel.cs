@@ -371,6 +371,7 @@ namespace KamatekCrm.ViewModels
             SearchViewModel = _serviceProvider.GetRequiredService<GlobalSearchViewModel>();
             SearchViewModel.ResultSelected += OnSearchResultSelected;
             _notificationService = _serviceProvider.GetRequiredService<NotificationService>();
+            InitializeLiveRiskMonitor();
 
             // Kayıtlı tercihleri yükle ve ThemeService ile senkronize et
             _isSidebarCollapsed = UserLayoutPersistenceService.GetSidebarCollapsed(

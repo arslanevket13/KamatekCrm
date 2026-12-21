@@ -1344,4 +1344,161 @@ public sealed class FinanceReadService : IFinanceReadService
 
     private static bool IsNpgsql(AppDbContext context)
         => context.Database.ProviderName?.Contains("Npgsql", StringComparison.OrdinalIgnoreCase) == true;
+
+    // @anchor: wf1a-w10-daily-cashflow-radar-30d
+    public async Task<Result<DailyCashFlowRadar30dDto>> GetDailyCashFlowRadar30dAsync(
+        CancellationToken ct = default)
+    {
+        if (_authorization is not null)
+        {
+            var auth = _authorization.Authorize(ApplicationPermission.ViewFinance);
+            if (auth.IsFailure) return Result.Failure<DailyCashFlowRadar30dDto>(auth.Error);
+        }
+
+        try
+        {
+            var nowUtc = DateTime.UtcNow;
+            var todayLocal = DateOnly.FromDateTime(nowUtc.ToLocalTime());
+            var horizonLocal = todayLocal.AddDays(29);
+
+            await using var context = await _dbContextFactory.CreateDbContextAsync(ct);
+            var isNpgsql = IsNpgsql(context);
+
+            var accounts = await context.FinancialAccounts.AsNoTracking()
+                .Where(a => a.IsActive)
+                .ToListAsync(ct);
+            var allTimeSums = await AggregateByAccountAndTypeAsync(context.CashTransactions.AsNoTracking(), isNpgsql, ct);
+            var currentLiquid = FinancialCalculator.RoundMoney(accounts.Sum(a => a.OpeningBalance) + allTimeSums.Sum(r =>
+                FinancialTransactionPolicy.IsCashIncome(r.TransactionType) ? r.Total
+                : FinancialTransactionPolicy.IsCashExpense(r.TransactionType) ? -r.Total
+                : 0m));
+
+            var openReceivables = await context.Transactions.AsNoTracking()
+                .Where(t => !t.IsReversed
+                            && t.Type == TransactionType.Debt
+                            && t.RemainingAmount > 0m
+                            && t.CustomerId.HasValue)
+                .Select(t => new
+                {
+                    CustomerId = t.CustomerId!.Value,
+                    CustomerName = t.Customer != null ? t.Customer.FullName : $"Müşteri #{t.CustomerId}",
+                    Phone = t.Customer != null ? t.Customer.PhoneNumber : null,
+                    Email = t.Customer != null ? t.Customer.Email : null,
+                    t.RemainingAmount,
+                    DueUtc = t.DueDateUtc ?? t.Date,
+                    t.InvoiceNo
+                })
+                .ToListAsync(ct);
+
+            var openPayables = await context.PurchaseInvoices.AsNoTracking()
+                .Where(pi => !pi.IsDeleted
+                             && pi.PaymentStatus != PurchaseInvoicePaymentStatus.Paid
+                             && pi.RemainingAmount > 0m)
+                .Select(pi => new
+                {
+                    pi.SupplierId,
+                    SupplierName = pi.Supplier != null ? pi.Supplier.CompanyName : $"Tedarikçi #{pi.SupplierId}",
+                    Phone = pi.Supplier != null ? pi.Supplier.Phone : null,
+                    Email = pi.Supplier != null ? pi.Supplier.Email : null,
+                    pi.RemainingAmount,
+                    InvoiceDate = pi.Date,
+                    PaymentTermDays = pi.Supplier != null ? pi.Supplier.PaymentTermDays : 30,
+                    pi.InvoiceNumber
+                })
+                .ToListAsync(ct);
+
+            var recResult = await GetRecurringExpensesAsync(activeOnly: true, ct);
+            var recurringList = recResult.IsSuccess && recResult.Value is not null
+                ? recResult.Value.Where(r => !r.IsPostedThisMonth && r.NextDueDateLocal <= horizonLocal).ToList()
+                : new List<RecurringExpenseDto>();
+
+            var dailyInflow = new decimal[30];
+            var dailyOutflow = new decimal[30];
+            var dailyRecurring = new decimal[30];
+            var dailyEvent = new string?[30];
+            var overdueReceivables = new List<CashFlowActionableItemDto>();
+            var overduePayables = new List<CashFlowActionableItemDto>();
+
+            foreach (var r in openReceivables)
+            {
+                var dueLocal = DateOnly.FromDateTime(r.DueUtc.ToLocalTime());
+                var amt = FinancialCalculator.RoundMoney(r.RemainingAmount);
+                var offset = dueLocal.DayNumber - todayLocal.DayNumber;
+                if (offset < 0)
+                {
+                    overdueReceivables.Add(new CashFlowActionableItemDto(
+                        r.CustomerId, r.CustomerName, r.Phone, r.Email, amt, dueLocal, -offset, r.InvoiceNo));
+                }
+                else if (offset < 30)
+                {
+                    dailyInflow[offset] += amt;
+                    dailyEvent[offset] ??= $"Tahsilat: {r.CustomerName}";
+                }
+            }
+
+            foreach (var p in openPayables)
+            {
+                var termDays = p.PaymentTermDays > 0 ? p.PaymentTermDays : 30;
+                var dueLocal = DateOnly.FromDateTime(p.InvoiceDate.ToLocalTime()).AddDays(termDays);
+                var amt = FinancialCalculator.RoundMoney(p.RemainingAmount);
+                var offset = dueLocal.DayNumber - todayLocal.DayNumber;
+                if (offset < 0)
+                {
+                    overduePayables.Add(new CashFlowActionableItemDto(
+                        p.SupplierId, p.SupplierName, p.Phone, p.Email, amt, dueLocal, -offset, p.InvoiceNumber));
+                }
+                else if (offset < 30)
+                {
+                    dailyOutflow[offset] += amt;
+                    dailyEvent[offset] ??= $"Ödeme: {p.SupplierName}";
+                }
+            }
+
+            foreach (var rec in recurringList)
+            {
+                var offset = Math.Clamp(rec.NextDueDateLocal.DayNumber - todayLocal.DayNumber, 0, 29);
+                var amt = FinancialCalculator.RoundMoney(rec.Amount);
+                dailyRecurring[offset] += amt;
+                dailyEvent[offset] ??= $"Sabit Gider: {rec.Title}";
+            }
+
+            var days = new List<DailyCashFlowPointDto>(30);
+            var running = currentLiquid;
+            var lowestBalance = currentLiquid;
+            var lowestDate = todayLocal;
+            var negativeDays = 0;
+
+            for (var i = 0; i < 30; i++)
+            {
+                var d = todayLocal.AddDays(i);
+                var inflow = FinancialCalculator.RoundMoney(dailyInflow[i]);
+                var outflow = FinancialCalculator.RoundMoney(dailyOutflow[i]);
+                var recurring = FinancialCalculator.RoundMoney(dailyRecurring[i]);
+                var net = FinancialCalculator.RoundMoney(inflow - outflow - recurring);
+                running = FinancialCalculator.RoundMoney(running + net);
+                var isNeg = running < 0m;
+                if (isNeg) negativeDays++;
+                if (i == 0 || running < lowestBalance)
+                {
+                    lowestBalance = running;
+                    lowestDate = d;
+                }
+                days.Add(new DailyCashFlowPointDto(d, inflow, outflow, recurring, net, running, isNeg, dailyEvent[i]));
+            }
+
+            return Result.Success(new DailyCashFlowRadar30dDto(
+                currentLiquid,
+                lowestBalance,
+                lowestDate,
+                negativeDays,
+                days,
+                overdueReceivables.OrderByDescending(x => x.OverdueDays).ThenByDescending(x => x.Amount).Take(25).ToList(),
+                overduePayables.OrderByDescending(x => x.OverdueDays).ThenByDescending(x => x.Amount).Take(25).ToList(),
+                nowUtc));
+        }
+        catch (Exception ex)
+        {
+            return Result.Failure<DailyCashFlowRadar30dDto>($"30 günlük nakit akışı radarı hesaplanamadı: {ex.Message}");
+        }
+    }
 }

@@ -242,6 +242,8 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
 
                 decimal receiptTotal = 0m;
                 var spikeWarnings = new List<PriceSpikeWarningDto>();
+                var priceProtectionSuggestions = new List<PriceProtectionSuggestionDto>();
+                var canViewCosts = _authorization.Authorize(ApplicationPermission.ViewCosts).IsSuccess;
                 var receivedEvents = new List<(int ProductId, int ReceivedQty, int OrderedQty)>();
 
                 foreach (var line in request.Lines)
@@ -300,6 +302,28 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
                     product.AverageCost = newAvgCost;
                     product.PurchasePrice = effectiveUnitCost;
                     if (line.VatRate.HasValue) product.VatRate = (int)Math.Round(effectiveVatRate);
+
+                    var targetMargin = product.MinMarginPercent.HasValue && product.MinMarginPercent.Value > 0m
+                        ? product.MinMarginPercent.Value
+                        : 20m;
+                    var currentSale = product.SalePrice;
+                    var currentMargin = currentSale > 0m
+                        ? Math.Round(((currentSale - effectiveUnitCost) / currentSale) * 100m, 2, MidpointRounding.ToEven)
+                        : 0m;
+                    var needsProtection = (spikePercent >= 5m) || (currentSale > 0m && currentMargin < targetMargin);
+                    if (needsProtection)
+                    {
+                        var suggestedSale = targetMargin < 99m
+                            ? FinancialCalculator.RoundMoney(effectiveUnitCost / (1m - (targetMargin / 100m)))
+                            : FinancialCalculator.RoundMoney(effectiveUnitCost * 1.25m);
+                        priceProtectionSuggestions.Add(canViewCosts
+                            ? new PriceProtectionSuggestionDto(
+                                product.Id, product.ProductName, prevAvgCost, effectiveUnitCost,
+                                currentSale, currentMargin, targetMargin, suggestedSale, CostMasked: false)
+                            : new PriceProtectionSuggestionDto(
+                                product.Id, product.ProductName, 0m, 0m,
+                                0m, 0m, 0m, 0m, CostMasked: true));
+                    }
 
                     orderItem.ReceivedQuantity += line.QuantityReceived;
 
@@ -429,7 +453,8 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
                     ReceiptId: receipt.Id,
                     NewStatus: order.Status,
                     PriceSpikeWarnings: spikeWarnings,
-                    WaitingRepairs: waitingRepairs));
+                    WaitingRepairs: waitingRepairs,
+                    PriceProtectionSuggestions: priceProtectionSuggestions));
             }
             catch (Exception exception)
             {
@@ -873,6 +898,42 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
                     .Take(50)
                     .ToListAsync(cancellationToken);
 
+                var waitingJobIds = matchedRows.Select(r => r.JobId).Distinct().ToList();
+                var allReadyByJob = new Dictionary<int, bool>();
+                if (waitingJobIds.Count > 0)
+                {
+                    var allJobItems = await readCtx.ServiceJobItems.AsNoTracking()
+                        .Where(i => i.ServiceJobId.HasValue && waitingJobIds.Contains(i.ServiceJobId.Value) && i.ProductId.HasValue && i.QuantityUsed > 0)
+                        .Select(i => new { JobId = i.ServiceJobId!.Value, ProductId = i.ProductId!.Value, Quantity = i.QuantityUsed })
+                        .ToListAsync(cancellationToken);
+
+                    var checkProductIds = allJobItems.Select(x => x.ProductId).Distinct().ToList();
+                    var physByProd = checkProductIds.Count > 0
+                        ? await readCtx.Inventories.AsNoTracking()
+                            .Where(inv => inv.ProductId.HasValue && checkProductIds.Contains(inv.ProductId.Value))
+                            .GroupBy(inv => inv.ProductId!.Value)
+                            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+                            .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken)
+                        : new Dictionary<int, int>();
+
+                    var resByProd = checkProductIds.Count > 0
+                        ? await readCtx.StockReservations.AsNoTracking()
+                            .Where(r => r.IsActive && checkProductIds.Contains(r.ProductId) && (!r.ExpiresAt.HasValue || r.ExpiresAt.Value > nowUtc))
+                            .GroupBy(r => r.ProductId)
+                            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+                            .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken)
+                        : new Dictionary<int, int>();
+
+                    foreach (var jid in waitingJobIds)
+                    {
+                        var jobReqs = allJobItems.Where(x => x.JobId == jid)
+                            .GroupBy(x => x.ProductId)
+                            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) });
+                        allReadyByJob[jid] = jobReqs.All(req =>
+                            Math.Max(0, physByProd.GetValueOrDefault(req.ProductId, 0) - resByProd.GetValueOrDefault(req.ProductId, 0)) >= req.Qty);
+                    }
+                }
+
                 waitingRepairs = matchedRows
                     .GroupBy(r => r.JobId)
                     .Select(g =>
@@ -885,16 +946,136 @@ public sealed class PurchasingCommandService : IPurchasingCommandService
                             JobCode: $"SR-{g.Key:D5}",
                             CustomerName: first.CustomerName ?? "Müşteri Yok",
                             DeviceSummary: device,
-                            MatchedProductNames: g.Select(x => x.ProductName).Distinct().ToList());
+                            MatchedProductNames: g.Select(x => x.ProductName).Distinct().ToList(),
+                            AllRequiredPartsAvailable: allReadyByJob.GetValueOrDefault(g.Key, false));
                     })
                     .ToList();
             }
+
+            _eventBus?.Publish(new DataScopeChangedEvent(["Purchasing", "ServiceJobs", "Notifications"], purchaseOrderId, actor, nowUtc));
         }
         catch (Exception ex)
         {
             System.Diagnostics.Trace.TraceError($"StockReceivedEvent yayını veya WaitingForParts köprüsü sırasında hata oluştu. PO={purchaseOrderId}: {ex}");
         }
         return waitingRepairs;
+    }
+
+    // @anchor: wf1a-w02-promote-waiting-job
+    public async Task<Result> PromoteWaitingJobToReadyAsync(
+        int serviceJobId,
+        string actorName,
+        CancellationToken cancellationToken = default)
+    {
+        var auth = _authorization.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (auth.IsFailure) return Result.Failure(auth.Error);
+        if (serviceJobId <= 0) return Result.Failure("Geçerli bir iş emri seçilmelidir.");
+
+        var actor = string.IsNullOrWhiteSpace(actorName) ? "Sistem" : actorName.Trim();
+        var nowUtc = DateTime.UtcNow;
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var job = await context.ServiceJobs.SingleOrDefaultAsync(j => j.Id == serviceJobId && !j.IsDeleted, cancellationToken);
+        if (job is null) return Result.Failure("İş emri bulunamadı.");
+        if (job.Status != JobStatus.WaitingForParts && job.RepairStatus != RepairStatus.WaitingForParts)
+            return Result.Failure("Bu iş emri 'Parça Bekliyor' durumunda değil.");
+
+        var required = await context.ServiceJobItems.AsNoTracking()
+            .Where(i => i.ServiceJobId == serviceJobId && i.ProductId.HasValue && i.QuantityUsed > 0)
+            .GroupBy(i => i.ProductId!.Value)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.QuantityUsed) })
+            .ToListAsync(cancellationToken);
+
+        if (required.Count > 0)
+        {
+            var prodIds = required.Select(r => r.ProductId).ToList();
+            var physByProd = await context.Inventories.AsNoTracking()
+                .Where(inv => inv.ProductId.HasValue && prodIds.Contains(inv.ProductId.Value))
+                .GroupBy(inv => inv.ProductId!.Value)
+                .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken);
+
+            var jobRefId = serviceJobId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var otherResByProd = await context.StockReservations.AsNoTracking()
+                .Where(r => r.IsActive
+                            && prodIds.Contains(r.ProductId)
+                            && (!r.ExpiresAt.HasValue || r.ExpiresAt.Value > nowUtc)
+                            && !(r.ReferenceType == "ServiceJob" && r.ReferenceId == jobRefId))
+                .GroupBy(r => r.ProductId)
+                .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+                .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken);
+
+            foreach (var req in required)
+            {
+                var available = Math.Max(0, physByProd.GetValueOrDefault(req.ProductId, 0) - otherResByProd.GetValueOrDefault(req.ProductId, 0));
+                if (available < req.Qty)
+                    return Result.Failure($"Ürün #{req.ProductId} için stok hâlâ eksik (Mevcut: {available}, Gerekli: {req.Qty}).");
+            }
+        }
+
+        if (job.Status == JobStatus.WaitingForParts) job.Status = JobStatus.InProgress;
+        if (job.RepairStatus == RepairStatus.WaitingForParts) job.RepairStatus = RepairStatus.InRepair;
+
+        AddAudit(context, "Update", "ServiceJob", serviceJobId.ToString(),
+            "Mal kabul sonrası tüm parçalar tamamlandığı için iş emri devam/hazır durumuna alındı.", actor);
+        await context.SaveChangesAsync(cancellationToken);
+
+        _eventBus?.Publish(new DataScopeChangedEvent(["ServiceJobs", "Notifications"], serviceJobId, actor, nowUtc));
+        return Result.Success();
+    }
+
+    // @anchor: wf2a-w03-bulk-sale-price-update
+    public async Task<Result<int>> ApplyBulkSalePriceUpdatesAsync(
+        IReadOnlyList<SalePriceUpdateItem> updates,
+        string actorName,
+        CancellationToken cancellationToken = default)
+    {
+        var auth = _authorization.Authorize(ApplicationPermission.ViewCosts);
+        if (auth.IsFailure) return Result.Failure<int>(auth.Error);
+        if (updates is null || updates.Count == 0)
+            return Result.Success(0);
+
+        var actor = string.IsNullOrWhiteSpace(actorName) ? "Sistem" : actorName.Trim();
+        var nowUtc = DateTime.UtcNow;
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        return await context.ExecuteInTransactionAsync(async transaction =>
+        {
+            try
+            {
+                var ids = updates.Select(u => u.ProductId).Distinct().ToList();
+                var products = await context.Products.Where(p => ids.Contains(p.Id)).ToDictionaryAsync(p => p.Id, cancellationToken);
+                var changed = 0;
+
+                foreach (var upd in updates)
+                {
+                    if (upd.NewSalePrice <= 0m || !products.TryGetValue(upd.ProductId, out var product))
+                        continue;
+
+                    var oldPrice = product.SalePrice;
+                    product.SalePrice = FinancialCalculator.RoundMoney(upd.NewSalePrice);
+                    if (upd.NewMinMarginPercent.HasValue && upd.NewMinMarginPercent.Value >= 0m && upd.NewMinMarginPercent.Value < 100m)
+                        product.MinMarginPercent = Math.Round(upd.NewMinMarginPercent.Value, 2, MidpointRounding.ToEven);
+
+                    AddAudit(context, "Update", "Product", product.Id.ToString(),
+                        $"Maliyet koruma ile satış fiyatı güncellendi: {oldPrice:N2} -> {product.SalePrice:N2}", actor);
+                    changed++;
+                }
+
+                await context.SaveChangesAsync(cancellationToken);
+                await CommitAsync(transaction, cancellationToken);
+
+                if (changed > 0)
+                    _eventBus?.Publish(new DataScopeChangedEvent(["Products", "Purchasing"], null, actor, nowUtc));
+
+                return Result.Success(changed);
+            }
+            catch (Exception ex)
+            {
+                await RollbackAsync(transaction, cancellationToken);
+                return Result.Failure<int>($"Satış fiyatları güncellenemedi: {ex.Message}");
+            }
+        }, IsolationLevel.Serializable, cancellationToken);
     }
 
     public async Task<Result> CancelPurchaseAsync(CancelPurchaseCommand command, CancellationToken cancellationToken = default)

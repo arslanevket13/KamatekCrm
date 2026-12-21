@@ -3673,14 +3673,16 @@ namespace KamatekCrm.Services
             {
                 var tempFolder = Path.Combine(Path.GetTempPath(), "KamatekCRM_Previews");
                 if (!Directory.Exists(tempFolder)) Directory.CreateDirectory(tempFolder);
-                targetPath = Path.Combine(tempFolder, $"Teklif_Onizleme_{DateTime.Now:yyyyMMdd_HHmmss}.pdf");
+                var nowLocal = DateTime.UtcNow.ToLocalTime();
+                targetPath = Path.Combine(tempFolder, $"Teklif_Onizleme_{nowLocal:yyyyMMdd_HHmmss}.pdf");
             }
 
+            var sampleNowUtc = DateTime.UtcNow;
             var sampleQuote = new Quote
             {
-                QuoteNumber = "TEK-" + DateTime.Now.ToString("yyyyMMdd") + "-001",
-                Date = DateTime.Now,
-                ValidUntil = DateTime.Now.AddDays(brand.QuoteValidityDays > 0 ? brand.QuoteValidityDays : 7),
+                QuoteNumber = "TEK-" + sampleNowUtc.ToLocalTime().ToString("yyyyMMdd") + "-001",
+                Date = sampleNowUtc,
+                ValidUntil = sampleNowUtc.AddDays(brand.QuoteValidityDays > 0 ? brand.QuoteValidityDays : 7),
                 Customer = new Customer
                 {
                     FullName = "Örnek Müşteri / Referans Firma A.Ş.",
@@ -3781,7 +3783,7 @@ namespace KamatekCrm.Services
                             row.ConstantItem(170).AlignRight().Column(c =>
                             {
                                 c.Item().Text($"Dönem: {periodDisplay}").FontSize(10).SemiBold();
-                                c.Item().Text($"Oluşturma: {DateTime.Now:dd.MM.yyyy HH:mm}").FontSize(9).FontColor(Colors.Grey.Darken1);
+                                c.Item().Text($"Oluşturma: {DateTime.UtcNow.ToLocalTime():dd.MM.yyyy HH:mm}").FontSize(9).FontColor(Colors.Grey.Darken1);
                             });
                         });
                         col.Item().PaddingTop(8).LineHorizontal(1).LineColor(primaryHex);

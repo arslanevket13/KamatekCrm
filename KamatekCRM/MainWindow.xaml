@@ -157,6 +157,14 @@
                             </Button.Template>
                         </Button>
 
+                        <!-- Live LAN Sync Status Pill (P3B) -->
+                        <components:MicroKpiChip x:Name="LanSyncChip"
+                                                 IconGlyph="&#xE774;" Label="LAN"
+                                                 Count="0" Tone="Info"
+                                                 Height="24" Padding="8,0" Margin="0,0,6,0"
+                                                 ToolTip="Çoklu PC PostgreSQL LISTEN/NOTIFY canlı senkron — tıklayınca yeniden bağlanır"
+                                                 Click="LanSyncChip_Click"/>
+
                         <!-- Live Risk Badge -->
                         <components:MicroKpiChip x:Name="LiveRiskChip"
                                                  IconGlyph="&#xE7BA;" Label="Risk"

@@ -46,6 +46,9 @@ namespace KamatekCrm.Shared.Models
         public DateTime? EstimatedArrival { get; set; }
         public DateTime? ActualArrival { get; set; }
         public bool IsVisited { get; set; }
+        public bool IsLocked { get; set; }
+        public double EstimatedTravelKm { get; set; }
+        public int EstimatedTravelMinutes { get; set; }
         public DateTime Date { get; set; } = DateTime.UtcNow.Date;
 
         [ForeignKey(nameof(UserId))]

@@ -97,6 +97,35 @@
 
         <!-- Main Tab Control -->
         <TabControl Grid.Row="1">
+
+            <!-- SU3B U03: ABC Akıllı Döngüsel Sayım Önerisi -->
+            <TabItem Header="ABC Akıllı Sayım">
+                <Border Margin="0,12,0,0" Padding="12" CornerRadius="8"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                        AutomationProperties.Name="ABC akıllı sayım önerisi paneli">
+                    <DockPanel>
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button DockPanel.Dock="Right" Content="Önerileri Getir" Style="{DynamicResource BtnPrimary}" Height="28" Padding="12,0"
+                                    Command="{Binding LoadSmartCycleSuggestionsCommand}" AutomationProperties.Name="ABC sayım önerilerini yükle"/>
+                            <TextBlock Text="{Binding SmartCycleStatus}" FontSize="11.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </DockPanel>
+                        <DataGrid ItemsSource="{Binding SmartCycleSuggestions}" AutoGenerateColumns="False" IsReadOnly="True"
+                                  CanUserAddRows="False" ColumnHeaderHeight="36"
+                                  AutomationProperties.Name="ABC akıllı sayım önerileri tablosu">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="ABC" Binding="{Binding AbcClass}" Width="50"/>
+                                <DataGridTextColumn Header="Ürün" Binding="{Binding ProductName}" Width="*"/>
+                                <DataGridTextColumn Header="SKU" Binding="{Binding Sku}" Width="120"/>
+                                <DataGridTextColumn Header="Periyot (g)" Binding="{Binding TargetCadenceDays}" Width="85"/>
+                                <DataGridTextColumn Header="Son Sayım (g)" Binding="{Binding DaysSinceLastCount}" Width="95"/>
+                                <DataGridTextColumn Header="Stok" Binding="{Binding CurrentStock}" Width="70"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                    </DockPanel>
+                </Border>
+            </TabItem>
             
             <!-- ============================================= -->
             <!-- TAB 1: Genel / Excel Toplu Sayım              -->

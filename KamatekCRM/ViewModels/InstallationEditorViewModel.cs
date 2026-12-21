@@ -260,7 +260,7 @@ namespace KamatekCrm.ViewModels
                 return result.IsSuccess && result.Value is not null ? result.Value : [];
             });
             picker.Owner = OwnerWindow ?? Application.Current?.MainWindow;
-            if (picker.ShowDialog() != true || picker.SelectedProduct is null) return;
+            if (WpfDialogService.ShowModalWindow(picker) != true || picker.SelectedProduct is null) return;
 
             var product = picker.SelectedProduct;
             Materials.Add(new InstallationMaterialRow(null, product.Id, product.ProductName, 1m, product.SalePrice, null));

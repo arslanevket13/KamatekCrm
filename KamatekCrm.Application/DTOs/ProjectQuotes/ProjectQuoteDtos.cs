@@ -192,7 +192,8 @@ public sealed record ConversionShortageItemDto(
     int ShortageQty,
     int? SupplierId,
     string? SupplierName,
-    decimal EstimatedUnitCost);
+    decimal EstimatedUnitCost,
+    int VatRate = 20);
 
 public sealed record ApprovedQuoteConversionPreviewDto(
     int ProjectId,

@@ -42,6 +42,7 @@ namespace KamatekCrm.Shared.Models
         /// </summary>
         public string? LogoPath { get; set; }
         public decimal AverageCost { get; set; }
+        public decimal? MinMarginPercent { get; set; }
         [ForeignKey(nameof(BrandId))]
         public virtual Brand? Brand { get; set; } = new Brand();
         public virtual System.Collections.Generic.ICollection<Inventory> Inventories { get; set; } = new System.Collections.Generic.List<Inventory>();

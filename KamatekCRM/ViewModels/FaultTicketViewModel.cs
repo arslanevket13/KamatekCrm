@@ -976,7 +976,7 @@ namespace KamatekCrm.ViewModels
                     Owner = Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive)
                 };
 
-                if (quickAddWindow.ShowDialog() == true)
+                if (WpfDialogService.ShowModalWindow(quickAddWindow) == true)
                 {
                     var vm = quickAddWindow.DataContext as QuickCustomerAddViewModel;
                     if (vm?.SavedCustomer != null)

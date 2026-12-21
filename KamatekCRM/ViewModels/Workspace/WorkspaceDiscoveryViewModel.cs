@@ -162,7 +162,7 @@ namespace KamatekCrm.ViewModels
                 }
 
                 var window = new DiscoveryEditorWindow(vm) { Owner = _ownerProvider() };
-                if (window.ShowDialog() == true) await _refresh();
+                if (WpfDialogService.ShowModalWindow(window) == true) await _refresh();
             }
             catch (Exception ex)
             {

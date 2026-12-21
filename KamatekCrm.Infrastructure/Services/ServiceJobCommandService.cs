@@ -1,6 +1,8 @@
 using System.Data;
 using KamatekCrm.ApplicationCore.Common;
 using KamatekCrm.ApplicationCore.DTOs.ServiceJobs;
+using KamatekCrm.ApplicationCore.DTOs.Transactions;
+using KamatekCrm.ApplicationCore.Events;
 using KamatekCrm.ApplicationCore.Interfaces;
 using KamatekCrm.ApplicationCore.Security;
 using KamatekCrm.Infrastructure.Data;
@@ -26,17 +28,23 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
     private readonly IServiceJobStatusPolicy _statusPolicy;
     private readonly IApplicationAuthorizationService _authorizationService;
     private readonly ILogger<ServiceJobCommandService>? _logger;
+    private readonly IPurchasingCommandService? _purchasingCommandService;
+    private readonly IDomainEventBus? _eventBus;
 
     public ServiceJobCommandService(
         IDbContextFactory<AppDbContext> dbContextFactory,
         IServiceJobStatusPolicy statusPolicy,
         IApplicationAuthorizationService authorizationService,
-        ILogger<ServiceJobCommandService>? logger = null)
+        ILogger<ServiceJobCommandService>? logger = null,
+        IPurchasingCommandService? purchasingCommandService = null,
+        IDomainEventBus? eventBus = null)
     {
         _dbContextFactory = dbContextFactory;
         _statusPolicy = statusPolicy;
         _authorizationService = authorizationService;
         _logger = logger;
+        _purchasingCommandService = purchasingCommandService;
+        _eventBus = eventBus;
     }
 
     public async Task<Result<ServiceJobSaveResult>> SaveAsync(
@@ -3013,6 +3021,9 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                             a => a.CustomerId == job.CustomerId && a.SerialNumber == sn, cancellationToken);
                         if (!exists)
                         {
+                            var warrantyMonths = job.PartWarrantyMonths.HasValue && job.PartWarrantyMonths.Value > 0
+                                ? job.PartWarrantyMonths.Value
+                                : 24;
                             var asset = new CustomerAsset
                             {
                                 CustomerId = job.CustomerId,
@@ -3021,7 +3032,9 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                                 Model = !string.IsNullOrWhiteSpace(job.DeviceModel) ? job.DeviceModel.Trim() : job.Title,
                                 SerialNumber = sn,
                                 Status = AssetStatus.Active,
-                                CreatedDate = now
+                                CreatedDate = now,
+                                InstalledDateUtc = now,
+                                WarrantyEndDateUtc = now.AddMonths(warrantyMonths)
                             };
                             context.CustomerAssets.Add(asset);
                             await context.SaveChangesAsync(cancellationToken);
@@ -3054,6 +3067,9 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                                     a => a.CustomerId == job.CustomerId && a.SerialNumber == serial, cancellationToken);
                                 if (!exists)
                                 {
+                                    var matWarrantyMonths = job.PartWarrantyMonths.HasValue && job.PartWarrantyMonths.Value > 0
+                                        ? job.PartWarrantyMonths.Value
+                                        : 24;
                                     context.CustomerAssets.Add(new CustomerAsset
                                     {
                                         CustomerId = job.CustomerId,
@@ -3062,7 +3078,9 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                                         Model = mat.ProductName,
                                         SerialNumber = serial,
                                         Status = AssetStatus.Active,
-                                        CreatedDate = now
+                                        CreatedDate = now,
+                                        InstalledDateUtc = now,
+                                        WarrantyEndDateUtc = now.AddMonths(matWarrantyMonths)
                                     });
                                 }
                             }
@@ -4472,5 +4490,268 @@ public sealed class ServiceJobCommandService : IServiceJobCommandService
                 j.WarrantyEndDateUtc,
                 j.WarrantyScopeNote))
             .FirstOrDefaultAsync(ct);
+    }
+
+    // @anchor: wf1a-w01-job-shortage-draft-po
+    public async Task<Result<JobShortageDraftPosResult>> CreateShortageDraftPosForJobAsync(
+        int serviceJobId,
+        string actorName,
+        CancellationToken cancellationToken = default)
+    {
+        var jobAuth = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (jobAuth.IsFailure) return Result.Failure<JobShortageDraftPosResult>(jobAuth.Error);
+        var poAuth = _authorizationService.Authorize(ApplicationPermission.ApprovePurchase);
+        if (poAuth.IsFailure) return Result.Failure<JobShortageDraftPosResult>(poAuth.Error);
+        if (_purchasingCommandService is null)
+            return Result.Failure<JobShortageDraftPosResult>("Satın alma servisi yapılandırılmamış.");
+        if (serviceJobId <= 0)
+            return Result.Failure<JobShortageDraftPosResult>("Geçerli bir iş emri seçilmelidir.");
+
+        var actor = string.IsNullOrWhiteSpace(actorName) ? "Sistem" : actorName.Trim();
+        var nowUtc = DateTime.UtcNow;
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var job = await context.ServiceJobs.AsNoTracking()
+            .Where(j => j.Id == serviceJobId && !j.IsDeleted)
+            .Select(j => new { j.Id, j.Title })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (job is null)
+            return Result.Failure<JobShortageDraftPosResult>("İş emri bulunamadı.");
+
+        var requiredRows = await context.ServiceJobItems.AsNoTracking()
+            .Where(i => i.ServiceJobId == serviceJobId && i.ProductId.HasValue && i.QuantityUsed > 0)
+            .GroupBy(i => i.ProductId!.Value)
+            .Select(g => new { ProductId = g.Key, RequiredQty = g.Sum(x => x.QuantityUsed) })
+            .ToListAsync(cancellationToken);
+
+        if (requiredRows.Count == 0)
+            return Result.Success(new JobShortageDraftPosResult([], [], [], 0, "İş emrinde malzeme satırı bulunmuyor."));
+
+        var productIds = requiredRows.Select(r => r.ProductId).ToList();
+        var physicalMap = await context.Inventories.AsNoTracking()
+            .Where(i => i.ProductId.HasValue && productIds.Contains(i.ProductId.Value))
+            .GroupBy(i => i.ProductId!.Value)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken);
+
+        var jobRefId = serviceJobId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var otherReservedMap = await context.StockReservations.AsNoTracking()
+            .Where(r => r.IsActive
+                        && productIds.Contains(r.ProductId)
+                        && (!r.ExpiresAt.HasValue || r.ExpiresAt.Value > nowUtc)
+                        && !(r.ReferenceType == ReservationReferenceType && r.ReferenceId == jobRefId))
+            .GroupBy(r => r.ProductId)
+            .Select(g => new { ProductId = g.Key, Qty = g.Sum(x => x.Quantity) })
+            .ToDictionaryAsync(x => x.ProductId, x => x.Qty, cancellationToken);
+
+        var openStatuses = new[]
+        {
+            PurchaseStatus.Pending,
+            PurchaseStatus.Ordered,
+            PurchaseStatus.Shipped,
+            PurchaseStatus.PartiallyReceived
+        };
+        var openPoPendingMap = await context.PurchaseOrderItems.AsNoTracking()
+            .Where(item => item.ProductId.HasValue
+                           && productIds.Contains(item.ProductId.Value)
+                           && item.PurchaseOrder != null
+                           && openStatuses.Contains(item.PurchaseOrder.Status))
+            .GroupBy(item => item.ProductId!.Value)
+            .Select(g => new { ProductId = g.Key, Pending = g.Sum(i => i.Quantity - i.ReceivedQuantity) })
+            .ToDictionaryAsync(x => x.ProductId, x => Math.Max(0, x.Pending), cancellationToken);
+
+        var productsById = await context.Products.AsNoTracking()
+            .Where(p => productIds.Contains(p.Id))
+            .ToDictionaryAsync(p => p.Id, cancellationToken);
+
+        var preferredSuppliers = await context.SupplierProducts.AsNoTracking()
+            .Where(sp => productIds.Contains(sp.ProductId) && sp.SupplierId > 0)
+            .OrderByDescending(sp => sp.IsPreferred)
+            .ThenByDescending(sp => sp.UpdatedAtUtc)
+            .Select(sp => new { sp.ProductId, sp.SupplierId, sp.LastUnitCost })
+            .ToListAsync(cancellationToken);
+
+        var preferredByProduct = new Dictionary<int, (int SupplierId, decimal UnitCost)>();
+        foreach (var sp in preferredSuppliers)
+        {
+            if (!preferredByProduct.ContainsKey(sp.ProductId))
+                preferredByProduct[sp.ProductId] = (sp.SupplierId, sp.LastUnitCost);
+        }
+
+        var groupedBySupplier = new Dictionary<int, List<(Product Product, int ShortageQty, decimal UnitCost)>>();
+        var unassignedNames = new List<string>();
+        var totalShortageItems = 0;
+
+        foreach (var row in requiredRows)
+        {
+            if (!productsById.TryGetValue(row.ProductId, out var product)) continue;
+            var physical = physicalMap.TryGetValue(row.ProductId, out var phy) ? phy : product.TotalStockQuantity;
+            var otherReserved = otherReservedMap.GetValueOrDefault(row.ProductId, 0);
+            var openPoPending = openPoPendingMap.GetValueOrDefault(row.ProductId, 0);
+            var netAvailable = Math.Max(0, physical - otherReserved) + openPoPending;
+            var shortage = row.RequiredQty - netAvailable;
+            if (shortage <= 0) continue;
+
+            totalShortageItems++;
+            int? supplierId = null;
+            decimal unitCost = product.PurchasePrice;
+            if (preferredByProduct.TryGetValue(row.ProductId, out var pref))
+            {
+                supplierId = pref.SupplierId;
+                if (pref.UnitCost > 0m) unitCost = pref.UnitCost;
+            }
+            else if (product.SupplierId is > 0)
+            {
+                supplierId = product.SupplierId.Value;
+            }
+
+            if (!supplierId.HasValue)
+            {
+                unassignedNames.Add($"{product.ProductName} ({shortage} {product.Unit})");
+                continue;
+            }
+
+            if (!groupedBySupplier.TryGetValue(supplierId.Value, out var list))
+            {
+                list = [];
+                groupedBySupplier[supplierId.Value] = list;
+            }
+            list.Add((product, shortage, Math.Max(0m, unitCost)));
+        }
+
+        if (totalShortageItems == 0)
+            return Result.Success(new JobShortageDraftPosResult([], [], [], 0, "Stok ve açık siparişler tüm iş emri kalemlerini karşılıyor."));
+
+        var createdPoIds = new List<int>();
+        var createdPoNumbers = new List<string>();
+        var stamp = nowUtc.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture);
+
+        foreach (var entry in groupedBySupplier)
+        {
+            var poLines = entry.Value.Select(item =>
+            {
+                var taxRate = (decimal)(item.Product.VatRate > 0 ? item.Product.VatRate : 20);
+                var subTotal = Math.Round(item.UnitCost * item.ShortageQty, 2, MidpointRounding.AwayFromZero);
+                var lineTotal = Math.Round(subTotal * (1m + (taxRate / 100m)), 2, MidpointRounding.AwayFromZero);
+                return new PurchaseLineInput(
+                    item.Product.Id,
+                    item.Product.ProductName,
+                    item.ShortageQty,
+                    item.UnitCost,
+                    0m,
+                    taxRate,
+                    lineTotal,
+                    item.Product.SKU,
+                    item.Product.Barcode,
+                    item.Product.Unit);
+            }).ToList();
+
+            var poNo = $"PO-SJ{serviceJobId}-S{entry.Key}-{stamp}";
+            var idempKey = Guid.NewGuid().ToString("N");
+            var poRes = await _purchasingCommandService.CreatePurchaseAsync(
+                new CreatePurchaseCommand(
+                    entry.Key,
+                    poNo,
+                    nowUtc,
+                    poLines,
+                    $"İş Emri #{serviceJobId} ({job.Title}) eksik malzeme taslak siparişi",
+                    actor,
+                    idempKey,
+                    ReceiveImmediately: false),
+                cancellationToken);
+
+            if (poRes.IsSuccess && poRes.Value is not null)
+            {
+                createdPoIds.Add(poRes.Value.PurchaseOrderId);
+                createdPoNumbers.Add(poNo);
+            }
+        }
+
+        if (createdPoNumbers.Count > 0)
+        {
+            context.ActivityLogs.Add(new ActivityLog
+            {
+                Action = "Create",
+                ActionType = "Create",
+                EntityName = "ServiceJob",
+                RecordId = serviceJobId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Description = $"Eksik malzeme taslak PO oluşturuldu: {string.Join(", ", createdPoNumbers)}",
+                Username = actor,
+                Timestamp = nowUtc,
+                UserAgent = "WPF Client"
+            });
+            await context.SaveChangesAsync(cancellationToken);
+            _eventBus?.Publish(new DataScopeChangedEvent(["Purchasing", "ServiceJobs"], serviceJobId, actor, nowUtc));
+        }
+
+        var summary = createdPoNumbers.Count > 0
+            ? $"{createdPoNumbers.Count} adet taslak PO oluşturuldu ({string.Join(", ", createdPoNumbers)})."
+            : "Eksik malzeme bulundu ancak tedarikçisi tanımlı ürün yok.";
+        if (unassignedNames.Count > 0)
+            summary += $" Tedarikçisiz: {unassignedNames.Count} kalem.";
+
+        return Result.Success(new JobShortageDraftPosResult(
+            createdPoIds, createdPoNumbers, unassignedNames, totalShortageItems, summary));
+    }
+
+    // @anchor: wf2a-w04-job-completion-collection-summary
+    public async Task<Result<JobCompletionCollectionSummaryDto>> GetJobCompletionCollectionSummaryAsync(
+        int serviceJobId,
+        CancellationToken cancellationToken = default)
+    {
+        var auth = _authorizationService.Authorize(ApplicationPermission.ManageServiceJobs);
+        if (auth.IsFailure) return Result.Failure<JobCompletionCollectionSummaryDto>(auth.Error);
+        if (serviceJobId <= 0)
+            return Result.Failure<JobCompletionCollectionSummaryDto>("Geçerli bir iş emri seçilmelidir.");
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var job = await context.ServiceJobs.AsNoTracking()
+            .Where(j => j.Id == serviceJobId && !j.IsDeleted)
+            .Select(j => new
+            {
+                j.Id,
+                j.CustomerId,
+                CustomerName = j.Customer != null
+                    ? (string.IsNullOrWhiteSpace(j.Customer.FullName) ? j.Customer.CompanyName : j.Customer.FullName)
+                    : "Müşteri Yok",
+                j.Price,
+                j.IsStockDeducted
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (job is null)
+            return Result.Failure<JobCompletionCollectionSummaryDto>("İş emri bulunamadı.");
+
+        var totalBilled = Math.Max(0m, job.Price);
+        decimal remaining = totalBilled;
+        decimal collected = 0m;
+
+        if (job.CustomerId > 0)
+        {
+            var jobTag = $"#{serviceJobId}";
+            var debtRows = await context.Transactions.AsNoTracking()
+                .Where(t => !t.IsReversed
+                            && t.CustomerId == job.CustomerId
+                            && t.Type == TransactionType.Debt
+                            && (t.Description != null && t.Description.Contains(jobTag)))
+                .Select(t => new { t.Amount, t.RemainingAmount })
+                .ToListAsync(cancellationToken);
+
+            if (debtRows.Count > 0)
+            {
+                totalBilled = debtRows.Sum(x => x.Amount);
+                remaining = debtRows.Sum(x => x.RemainingAmount);
+                collected = Math.Max(0m, totalBilled - remaining);
+            }
+        }
+
+        return Result.Success(new JobCompletionCollectionSummaryDto(
+            job.Id,
+            job.CustomerId > 0 ? job.CustomerId : null,
+            job.CustomerName ?? "Müşteri Yok",
+            Math.Round(totalBilled, 2, MidpointRounding.AwayFromZero),
+            Math.Round(collected, 2, MidpointRounding.AwayFromZero),
+            Math.Round(remaining, 2, MidpointRounding.AwayFromZero),
+            job.IsStockDeducted));
     }
 }

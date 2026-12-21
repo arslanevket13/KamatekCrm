@@ -31,7 +31,7 @@ public sealed record BarcodeLabelRequest(
 /// QuestPDF + saf C# vektörel SVG ile barkod etiketi PDF çıktısı üretir.
 /// Şablonlar: Termal 50x30 mm, Termal 58x40 mm, A4 24'lü Etiket (3x8).
 /// </summary>
-public static class BarcodeLabelPdfService
+public static partial class BarcodeLabelPdfService
 {
     private static readonly CultureInfo TrCulture = CultureInfo.GetCultureInfo("tr-TR");
 

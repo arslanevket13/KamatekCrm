@@ -912,6 +912,154 @@
                             </DataGrid>
                         </Grid>
                     </TabItem>
+
+                    <!-- S360-2B: Zaman Çizelgesi, Görüşmeler, Evrak Kasası & Hatırlatıcılar -->
+                    <TabItem Header="360° Takip &amp; Zaman Çizelgesi">
+                        <Grid Margin="0,10,0,0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Scorecard Strip & Actions -->
+                            <DockPanel Grid.Row="0" Margin="0,0,0,10">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ui:Button Content="+ Görüşme" Command="{Binding OpenInteractionDrawerCommand}" Appearance="Primary" Height="30" Padding="10,0" Margin="0,0,5,0" FontSize="11.5"/>
+                                    <ui:Button Content="+ Hatırlatıcı" Command="{Binding OpenReminderDrawerCommand}" Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,5,0" FontSize="11.5"/>
+                                    <ui:Button Content="+ Evrak" Command="{Binding OpenCategorizedDocDrawerCommand}" Appearance="Secondary" Height="30" Padding="10,0" Margin="0,0,5,0" FontSize="11.5"/>
+                                    <ui:Button Content="360 PDF" Icon="{ui:SymbolIcon DocumentPdf24}" Command="{Binding ExportSupplier360PdfCommand}" Appearance="Secondary" Height="30" Padding="10,0" FontSize="11.5"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <Border CornerRadius="6" Padding="10,5" Margin="0,0,6,0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                                        <StackPanel><TextBlock Text="Karne" FontSize="10" Foreground="{DynamicResource DsTextSecondaryBrush}"/><TextBlock Text="{Binding ScorecardScoreText}" FontSize="13" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource ThemePrimary}"/></StackPanel>
+                                    </Border>
+                                    <Border CornerRadius="6" Padding="10,5" Margin="0,0,6,0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                                        <StackPanel><TextBlock Text="Teslim %" FontSize="10" Foreground="{DynamicResource DsTextSecondaryBrush}"/><TextBlock Text="{Binding ScorecardDeliveryText}" FontSize="13" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource DsTextPrimaryBrush}"/></StackPanel>
+                                    </Border>
+                                    <Border CornerRadius="6" Padding="10,5" Margin="0,0,6,0" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                                        <StackPanel><TextBlock Text="Açık RMA" FontSize="10" Foreground="{DynamicResource DsTextSecondaryBrush}"/><TextBlock Text="{Binding ScorecardOpenRmaText}" FontSize="13" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource DsTextPrimaryBrush}"/></StackPanel>
+                                    </Border>
+                                    <Border CornerRadius="6" Padding="10,5" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                                        <StackPanel><TextBlock Text="Açık Bakiye" FontSize="10" Foreground="{DynamicResource DsTextSecondaryBrush}"/><TextBlock Text="{Binding ScorecardOpenBalanceText}" FontSize="13" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource DsTextPrimaryBrush}"/></StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <!-- Sub-Tab Chips -->
+                            <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+                                <ui:Button Content="Zaman Çizelgesi" Command="{Binding SetProfileSubTabCommand}" CommandParameter="Timeline" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                                    <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsTimelineSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                                </ui:Button>
+                                <ui:Button Content="Görüşmeler" Command="{Binding SetProfileSubTabCommand}" CommandParameter="Interactions" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                                    <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsInteractionsSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                                </ui:Button>
+                                <ui:Button Content="Evrak &amp; İrsaliye" Command="{Binding SetProfileSubTabCommand}" CommandParameter="Vault" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                                    <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsVaultSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                                </ui:Button>
+                                <ui:Button Content="Takvim &amp; Hatırlatıcılar" Command="{Binding SetProfileSubTabCommand}" CommandParameter="Reminders" Height="28" Padding="10,0" FontSize="11.5">
+                                    <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsRemindersSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                                </ui:Button>
+                            </StackPanel>
+
+                            <!-- Sub-Tab 0: Unified Timeline -->
+                            <Grid Grid.Row="2" Visibility="{Binding IsTimelineSubTab, Converter={StaticResource BoolToVis}}">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                <DockPanel Grid.Row="0" Margin="0,0,0,6">
+                                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+                                        <ui:Button Content="Tümü" Command="{Binding SetTimelineFilterCommand}" CommandParameter="All" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                        <ui:Button Content="Sipariş" Command="{Binding SetTimelineFilterCommand}" CommandParameter="Order" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                        <ui:Button Content="Finans" Command="{Binding SetTimelineFilterCommand}" CommandParameter="Finance" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                        <ui:Button Content="Evrak" Command="{Binding SetTimelineFilterCommand}" CommandParameter="Document" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                        <ui:Button Content="Görüşme" Command="{Binding SetTimelineFilterCommand}" CommandParameter="Interaction" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                        <ui:Button Content="RMA" Command="{Binding SetTimelineFilterCommand}" CommandParameter="Rma" Height="25" Padding="8,0" FontSize="11" Appearance="Secondary"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                        <ui:TextBox Text="{Binding TimelineSearch, UpdateSourceTrigger=PropertyChanged}" PlaceholderText="Olay ara..." Width="160" Height="26" Margin="0,0,4,0" FontSize="11"/>
+                                        <ui:Button Content="Ara" Command="{Binding SearchTimelineCommand}" Height="26" Padding="8,0" FontSize="11" Appearance="Secondary"/>
+                                    </StackPanel>
+                                </DockPanel>
+                                <DataGrid Grid.Row="1" ItemsSource="{Binding UnifiedTimeline}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                                          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                                          AutomationProperties.Name="Tedarikçi Birleşik Zaman Çizelgesi">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Tarih" Binding="{Binding OccurredAtUtc, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Width="125"/>
+                                        <DataGridTextColumn Header="Tür" Binding="{Binding EventType}" Width="85"/>
+                                        <DataGridTextColumn Header="Başlık" Binding="{Binding Title}" Width="170"/>
+                                        <DataGridTextColumn Header="Özet" Binding="{Binding Subtitle}" Width="*"/>
+                                        <DataGridTextColumn Header="Tutar" Binding="{Binding Amount, StringFormat='{}{0:N2} ₺'}" Width="105"/>
+                                        <DataGridTextColumn Header="Durum" Binding="{Binding StatusBadge}" Width="90"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+
+                            <!-- Sub-Tab 1: Interactions -->
+                            <DataGrid Grid.Row="2" ItemsSource="{Binding SupplierInteractionsList}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                                      Visibility="{Binding IsInteractionsSubTab, Converter={StaticResource BoolToVis}}"
+                                      Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                                      AutomationProperties.Name="Tedarikçi Görüşme Geçmişi">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Tarih" Binding="{Binding CreatedAtUtc, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Width="125"/>
+                                    <DataGridTextColumn Header="Kanal" Binding="{Binding Channel}" Width="85"/>
+                                    <DataGridTextColumn Header="Yön" Binding="{Binding Direction}" Width="75"/>
+                                    <DataGridTextColumn Header="Konu" Binding="{Binding Subject}" Width="160"/>
+                                    <DataGridTextColumn Header="Özet" Binding="{Binding Summary}" Width="*"/>
+                                    <DataGridTextColumn Header="Sonuç" Binding="{Binding Outcome}" Width="100"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+
+                            <!-- Sub-Tab 2: Categorized Vault -->
+                            <Grid Grid.Row="2" Visibility="{Binding IsVaultSubTab, Converter={StaticResource BoolToVis}}">
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,6">
+                                    <ui:Button Content="Tümü" Command="{Binding SetDocCategoryFilterCommand}" CommandParameter="All" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                    <ui:Button Content="İrsaliye" Command="{Binding SetDocCategoryFilterCommand}" CommandParameter="Waybill" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                    <ui:Button Content="Fatura" Command="{Binding SetDocCategoryFilterCommand}" CommandParameter="Invoice" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                    <ui:Button Content="Fiyat Listesi" Command="{Binding SetDocCategoryFilterCommand}" CommandParameter="PriceList" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                    <ui:Button Content="Sözleşme" Command="{Binding SetDocCategoryFilterCommand}" CommandParameter="Contract" Height="25" Padding="8,0" Margin="0,0,3,0" FontSize="11" Appearance="Secondary"/>
+                                    <ui:Button Content="Dekont" Command="{Binding SetDocCategoryFilterCommand}" CommandParameter="Receipt" Height="25" Padding="8,0" FontSize="11" Appearance="Secondary"/>
+                                </StackPanel>
+                                <DataGrid Grid.Row="1" ItemsSource="{Binding CategorizedDocuments}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                                          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                                          AutomationProperties.Name="Tedarikçi Kategorize Evrak Kasası">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Kategori" Binding="{Binding Category}" Width="95"/>
+                                        <DataGridTextColumn Header="Belge No" Binding="{Binding DocumentNumber}" Width="110"/>
+                                        <DataGridTextColumn Header="Dosya Adı" Binding="{Binding FileName}" Width="*"/>
+                                        <DataGridTextColumn Header="Tarih" Binding="{Binding UploadedAtUtc, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Width="125"/>
+                                        <DataGridTextColumn Header="Yükleyen" Binding="{Binding UploadedBy}" Width="95"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </Grid>
+
+                            <!-- Sub-Tab 3: Reminders -->
+                            <DataGrid Grid.Row="2" ItemsSource="{Binding SupplierRemindersList}" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                                      Visibility="{Binding IsRemindersSubTab, Converter={StaticResource BoolToVis}}"
+                                      Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                                      AutomationProperties.Name="Tedarikçi Takvim ve Hatırlatıcıları">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Tarih" Binding="{Binding DueAtUtc, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Width="125"/>
+                                    <DataGridTextColumn Header="Tür" Binding="{Binding ReminderType}" Width="105"/>
+                                    <DataGridTextColumn Header="Başlık" Binding="{Binding Title}" Width="*"/>
+                                    <DataGridTextColumn Header="Öncelik" Binding="{Binding Priority}" Width="75"/>
+                                    <DataGridTemplateColumn Header="Aksiyon" Width="175">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <ui:Button Content="Tamamla" Height="24" Padding="7,0" Margin="0,0,3,0" FontSize="10.5" Appearance="Primary"
+                                                               Command="{Binding DataContext.CompleteReminderCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                    <ui:Button Content="+1g" Height="24" Padding="6,0" Margin="0,0,3,0" FontSize="10.5" Appearance="Secondary"
+                                                               Command="{Binding DataContext.SnoozeReminder1DayCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                    <ui:Button Content="+3g" Height="24" Padding="6,0" FontSize="10.5" Appearance="Secondary"
+                                                               Command="{Binding DataContext.SnoozeReminder3DaysCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
                 </TabControl>
 
                 <!-- Action Buttons -->
@@ -1092,6 +1240,113 @@
                 <ui:Button Grid.Row="2" Command="{Binding SubmitResolveRmaCommand}" Content="Kararı Kaydet ve Kapat"
                            Icon="{ui:SymbolIcon Checkmark24}" Appearance="Primary" Height="40" HorizontalAlignment="Stretch"
                            AutomationProperties.Name="RMA kararını kaydet"/>
+            </Grid>
+        </Border>
+
+        <!-- S360-2B Slide-Over Backdrop -->
+        <Border Grid.Column="0" Grid.ColumnSpan="2" Panel.ZIndex="25"
+                Background="{DynamicResource SurfaceOverlayBrush}"
+                Visibility="{Binding HasAnyProfile360DrawerOpen, Converter={StaticResource BoolToVis}}"/>
+
+        <!-- S360-2B Drawer: Hızlı Görüşme Kaydı -->
+        <Border Grid.Column="0" Grid.ColumnSpan="2" Panel.ZIndex="30"
+                HorizontalAlignment="Right" Width="400" VerticalAlignment="Stretch"
+                Visibility="{Binding IsInteractionDrawerOpen, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1,0,0,0" Padding="18">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                    <ui:Button DockPanel.Dock="Right" Content="Kapat" Command="{Binding CloseProfile360DrawersCommand}" Appearance="Secondary" Height="28" Padding="10,0"/>
+                    <TextBlock Text="Hızlı Görüşme Kaydı" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                </DockPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                    <StackPanel>
+                        <TextBlock Text="Kanal" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                        <ComboBox SelectedValue="{Binding InteractionChannel}" SelectedValuePath="Content" Height="34" Margin="0,0,0,8">
+                            <ComboBoxItem Content="Phone"/><ComboBoxItem Content="WhatsApp"/><ComboBoxItem Content="Email"/><ComboBoxItem Content="Meeting"/><ComboBoxItem Content="Site"/>
+                        </ComboBox>
+                        <TextBlock Text="Sonuç" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                        <ComboBox SelectedValue="{Binding InteractionOutcome}" SelectedValuePath="Content" Height="34" Margin="0,0,0,8">
+                            <ComboBoxItem Content="PriceQuote"/><ComboBoxItem Content="PaymentTerms"/><ComboBoxItem Content="DeliveryConfirm"/><ComboBoxItem Content="RmaFollowUp"/><ComboBoxItem Content="Dispute"/><ComboBoxItem Content="Info"/>
+                        </ComboBox>
+                        <TextBlock Text="Konu *" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                        <ui:TextBox Text="{Binding InteractionSubject, UpdateSourceTrigger=PropertyChanged}" Height="34" Margin="0,0,0,8"/>
+                        <TextBlock Text="Özet / Not" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                        <ui:TextBox Text="{Binding InteractionSummary, UpdateSourceTrigger=PropertyChanged}" Height="64" TextWrapping="Wrap" AcceptsReturn="True" Margin="0,0,0,8"/>
+                        <TextBlock Text="Söz Verilen Tarih (Otomatik Hatırlatıcı)" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <ui:Button Content="Yarın 10:00" Command="{Binding SetPromisedQuickDateCommand}" CommandParameter="Tomorrow" Height="26" Padding="8,0" Margin="0,0,4,0" FontSize="11" Appearance="Secondary"/>
+                            <ui:Button Content="+3 Gün" Command="{Binding SetPromisedQuickDateCommand}" CommandParameter="Plus3" Height="26" Padding="8,0" Margin="0,0,4,0" FontSize="11" Appearance="Secondary"/>
+                            <ui:Button Content="Haftaya" Command="{Binding SetPromisedQuickDateCommand}" CommandParameter="NextWeek" Height="26" Padding="8,0" FontSize="11" Appearance="Secondary"/>
+                        </StackPanel>
+                        <DatePicker SelectedDate="{Binding InteractionPromisedDateLocal}" Height="34" Margin="0,0,0,8"/>
+                        <CheckBox Content="Otomatik takip hatırlatıcısı oluştur" IsChecked="{Binding InteractionAutoCreateReminder}" FontSize="12"/>
+                    </StackPanel>
+                </ScrollViewer>
+                <ui:Button Grid.Row="2" Command="{Binding SaveInteractionCommand}" Content="Görüşmeyi Kaydet" Appearance="Primary" Height="36" HorizontalAlignment="Stretch" Margin="0,10,0,0"/>
+            </Grid>
+        </Border>
+
+        <!-- S360-2B Drawer: Hatırlatıcı Ekle -->
+        <Border Grid.Column="0" Grid.ColumnSpan="2" Panel.ZIndex="30"
+                HorizontalAlignment="Right" Width="400" VerticalAlignment="Stretch"
+                Visibility="{Binding IsReminderDrawerOpen, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1,0,0,0" Padding="18">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                    <ui:Button DockPanel.Dock="Right" Content="Kapat" Command="{Binding CloseProfile360DrawersCommand}" Appearance="Secondary" Height="28" Padding="10,0"/>
+                    <TextBlock Text="Yeni Hatırlatıcı" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                </DockPanel>
+                <StackPanel Grid.Row="1">
+                    <TextBlock Text="Tür" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox SelectedValue="{Binding ReminderType}" SelectedValuePath="Content" Height="34" Margin="0,0,0,8">
+                        <ComboBoxItem Content="CallBack"/><ComboBoxItem Content="PaymentDue"/><ComboBoxItem Content="DeliveryCheck"/><ComboBoxItem Content="PriceUpdate"/><ComboBoxItem Content="ContractRenewal"/><ComboBoxItem Content="RmaReturn"/>
+                    </ComboBox>
+                    <TextBlock Text="Başlık *" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ui:TextBox Text="{Binding ReminderTitle, UpdateSourceTrigger=PropertyChanged}" Height="34" Margin="0,0,0,8"/>
+                    <TextBlock Text="Öncelik" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox SelectedValue="{Binding ReminderPriority}" SelectedValuePath="Content" Height="34" Margin="0,0,0,8">
+                        <ComboBoxItem Content="Critical"/><ComboBoxItem Content="High"/><ComboBoxItem Content="Normal"/>
+                    </ComboBox>
+                    <TextBlock Text="Tarih" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <ui:Button Content="Yarın" Command="{Binding SetReminderQuickDateCommand}" CommandParameter="Tomorrow" Height="26" Padding="8,0" Margin="0,0,4,0" FontSize="11" Appearance="Secondary"/>
+                        <ui:Button Content="+3 Gün" Command="{Binding SetReminderQuickDateCommand}" CommandParameter="Plus3" Height="26" Padding="8,0" Margin="0,0,4,0" FontSize="11" Appearance="Secondary"/>
+                        <ui:Button Content="Haftaya" Command="{Binding SetReminderQuickDateCommand}" CommandParameter="NextWeek" Height="26" Padding="8,0" FontSize="11" Appearance="Secondary"/>
+                    </StackPanel>
+                    <DatePicker SelectedDate="{Binding ReminderDueLocal}" Height="34" Margin="0,0,0,8"/>
+                    <TextBlock Text="Not" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ui:TextBox Text="{Binding ReminderNotes, UpdateSourceTrigger=PropertyChanged}" Height="64" TextWrapping="Wrap" AcceptsReturn="True"/>
+                </StackPanel>
+                <ui:Button Grid.Row="2" Command="{Binding SaveReminderCommand}" Content="Hatırlatıcıyı Kaydet" Appearance="Primary" Height="36" HorizontalAlignment="Stretch"/>
+            </Grid>
+        </Border>
+
+        <!-- S360-2B Drawer: Kategorize Evrak & İrsaliye Yükle -->
+        <Border Grid.Column="0" Grid.ColumnSpan="2" Panel.ZIndex="30"
+                HorizontalAlignment="Right" Width="400" VerticalAlignment="Stretch"
+                Visibility="{Binding IsCategorizedDocDrawerOpen, Converter={StaticResource BoolToVis}}"
+                Background="{DynamicResource DsSurfaceBrush}"
+                BorderBrush="{DynamicResource DsDividerBrush}" BorderThickness="1,0,0,0" Padding="18">
+            <Grid>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <DockPanel Grid.Row="0" Margin="0,0,0,12">
+                    <ui:Button DockPanel.Dock="Right" Content="Kapat" Command="{Binding CloseProfile360DrawersCommand}" Appearance="Secondary" Height="28" Padding="10,0"/>
+                    <TextBlock Text="Evrak &amp; İrsaliye Yükle" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource DsTextPrimaryBrush}"/>
+                </DockPanel>
+                <StackPanel Grid.Row="1">
+                    <TextBlock Text="Kategori" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ComboBox SelectedValue="{Binding UploadDocCategory}" SelectedValuePath="Content" Height="34" Margin="0,0,0,8">
+                        <ComboBoxItem Content="Waybill"/><ComboBoxItem Content="Invoice"/><ComboBoxItem Content="PriceList"/><ComboBoxItem Content="Contract"/><ComboBoxItem Content="Receipt"/><ComboBoxItem Content="Rma"/>
+                    </ComboBox>
+                    <TextBlock Text="Belge / İrsaliye No (Opsiyonel)" FontSize="11.5" Foreground="{DynamicResource DsTextSecondaryBrush}" Margin="0,0,0,4"/>
+                    <ui:TextBox Text="{Binding UploadDocNumber, UpdateSourceTrigger=PropertyChanged}" Height="34" Margin="0,0,0,8"/>
+                    <TextBlock Text="Dosya SHA-256 ile tekilleştirilerek kasaya kaydedilir." FontSize="11" Foreground="{DynamicResource DsTextSecondaryBrush}" TextWrapping="Wrap"/>
+                </StackPanel>
+                <ui:Button Grid.Row="2" Command="{Binding UploadCategorizedDocumentCommand}" Content="Dosya Seç ve Yükle" Appearance="Primary" Height="36" HorizontalAlignment="Stretch"/>
             </Grid>
         </Border>
     </Grid>

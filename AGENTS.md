@@ -1,7 +1,7 @@
 # KamatekCRM — N3ON Pointer & Execution Contract
 
 1. **Açılış / Kapanış:** Oturum başında `python D:\Kasa\Kasa\scripts\n3on_brain.py context --repo D:\Antigravity\KamatekCrm` çalıştır (`--mode eco` düşük bütçe için); oturumu `/kapat` ile kapat.
-1b. **Hindsight Hafıza (zorunlu):** Sunucu `http://localhost:8888` (MCP: `.agents/mcp.json` → `hindsight` = bank `kamatek-crm`, `hindsight-archive` = bank `coding-agent::KamatekCrm`). Kapalıysa `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-hindsight.ps1` çalıştır.
+1b. **Hindsight Hafıza (zorunlu):** Sunucu `http://localhost:8888` (MCP: `.agents/mcp.json` → `hindsight` = bank `kamatek-crm`, `hindsight-archive` = bank `coding-agent::KamatekCrm`). Kapalıysa `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-hindsight.ps1` çalıştır. **Web UI (Control Plane):** `http://localhost:9999` her zaman açık — `start-hindsight.ps1` varsayılan başlatır (`-NoWebUi` ile kapanır); oturum açılış kısayolu + `HindsightAlwaysOn-Watchdog` görevi (10 dk) ayakta tutar (`scripts/register-hindsight-autostart.ps1`).
    - **Görev başı:** kod okumadan/yazmadan önce ilgili modül/sembol/geçmiş hata için `recall` (mimari sorularda `reflect`) — önce `hindsight`, sonra `hindsight-archive`.
    - **Kayıtlı anti-pattern'i tekrarlama;** çelişki varsa diskteki kaynak doğrudur, hafıza notu düzeltilir.
    - **Görev sonu:** çözülen bug, `CS*` hatası, şema/port/UI tuzağı ve modül kararını `retain` ile yaz (şifre/token/connection string ASLA). Dersleri 1 satır `.agents/memory/lessons-learned.md` dosyasına da ekle.

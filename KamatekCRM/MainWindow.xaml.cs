@@ -233,6 +233,23 @@ namespace KamatekCrm
             }
         }
 
+        private async void LanSyncChip_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                var svc = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions
+                    .GetService<KamatekCrm.Services.LanSync.IPostgresLanSyncService>(App.ServiceProvider);
+                if (svc is not null)
+                {
+                    await svc.ReconnectAsync();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"LanSyncChip_Click: {ex.Message}");
+            }
+        }
+
         #endregion
 
         #region Global Keyboard Shortcuts (Ctrl+K, Ctrl+S, Esc, F2/F3/F4)

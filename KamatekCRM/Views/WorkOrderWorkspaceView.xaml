@@ -111,6 +111,21 @@
 
                 <!-- Right Actions -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:Button Content="Eksik Taslak PO" Icon="{ui:SymbolIcon Cart24}" Appearance="Secondary"
+                               Height="32" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                               ToolTip="Eksik malzemeler için tedarikçiye göre taslak satın alma siparişi oluştur"
+                               AutomationProperties.Name="Eksik Malzeme Taslak PO Oluştur"
+                               Command="{Binding CreateShortageDraftPoCommand}"/>
+                    <ui:Button Content="Tahsilat Al" Icon="{ui:SymbolIcon Money24}" Appearance="Secondary"
+                               Height="32" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                               ToolTip="İş emri kalan bakiyesi için tek tık tahsilat ekranını aç"
+                               AutomationProperties.Name="İş Emri Tahsilat Al"
+                               Command="{Binding OpenCompletionCollectionCommand}"/>
+                    <ui:Button Content="Bakım Planla" Icon="{ui:SymbolIcon CalendarClock24}" Appearance="Secondary"
+                               Height="32" Padding="10,0" Margin="0,0,6,0" Cursor="Hand"
+                               ToolTip="12 aylık periyodik bakım sözleşmesi oluştur (15 gün önce otomatik takip açılır)"
+                               AutomationProperties.Name="Periyodik Bakım Planla"
+                               Command="{Binding CreateMaintenancePlanCommand}"/>
                     <ui:Button Content="PDF İndir" Icon="{ui:SymbolIcon DocumentPdf24}" Appearance="Secondary"
                                Height="32" Padding="12,0" Margin="0,0,6,0" Cursor="Hand"
                                Command="{Binding DownloadPrimaryPdfCommand}"/>

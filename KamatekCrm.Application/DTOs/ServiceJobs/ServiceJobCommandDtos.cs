@@ -32,6 +32,22 @@ public sealed record ServiceJobNewAssetInput(
     string? SerialNumber,
     string? Location);
 
+public sealed record JobShortageDraftPosResult(
+    IReadOnlyList<int> CreatedPoIds,
+    IReadOnlyList<string> CreatedPoNumbers,
+    IReadOnlyList<string> UnassignedProductNames,
+    int TotalShortageItems,
+    string SummaryMessage);
+
+public sealed record JobCompletionCollectionSummaryDto(
+    int ServiceJobId,
+    int? CustomerId,
+    string CustomerName,
+    decimal TotalBilled,
+    decimal AlreadyCollected,
+    decimal RemainingBalance,
+    bool IsStockDeducted);
+
 public sealed record ServiceJobSaveResult(
     int JobId,
     bool IsStockReserved,

@@ -90,6 +90,7 @@ namespace KamatekCrm.ViewModels
 
             // Çalışma anındaki durumu yansıt
             RefreshLiveStatus();
+            InitializeLanSyncDiagnostics();
 
             // Sunucu modundaysa istemci listesini yükle ve timer'ı başlat
             if (_isMainServer)

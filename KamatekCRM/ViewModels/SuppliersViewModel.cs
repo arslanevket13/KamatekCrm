@@ -252,6 +252,7 @@ namespace KamatekCrm.ViewModels
                     LoadLinkedProductsAsync(value).SafeFireAndForget("SuppliersViewModel.LoadLinkedProductsAsync");
                     LoadLedgerAsync(value).SafeFireAndForget("SuppliersViewModel.LoadLedgerAsync");
                     LoadSupplier360DataAsync(value).SafeFireAndForget("SuppliersViewModel.LoadSupplier360DataAsync");
+                    LoadProfile360Async(value).SafeFireAndForget("SuppliersViewModel.LoadProfile360Async");
                     SyncSelectedSupplierLogoAndCategories(value);
                     ExportStatementPdfCommand.NotifyCanExecuteChanged();
                     PrepareWhatsAppReconciliationCommand.NotifyCanExecuteChanged();

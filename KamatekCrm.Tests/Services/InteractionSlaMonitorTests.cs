@@ -8,6 +8,7 @@ using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.Infrastructure.Services;
 using KamatekCrm.Shared.Enums;
 using KamatekCrm.Shared.Models;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using Xunit;
@@ -179,6 +180,75 @@ namespace KamatekCrm.Tests.Services
             // Snooze süresi geçtikten sonra kayıt yeniden değerlendirmeye girer.
             var afterSnooze = await monitor.ProcessDueAsync(nowUtc.AddHours(2));
             afterSnooze.EscalatedCount.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task ProcessDueAsync_RelationalSqlite_EscalatesUnanswered48hOnceAndSkipsFresh()
+        {
+            await using var connection = new SqliteConnection("DataSource=:memory:");
+            await connection.OpenAsync();
+
+            var options = new DbContextOptionsBuilder<AppDbContext>()
+                .UseSqlite(connection)
+                .Options;
+
+            await using (var init = new AppDbContext(options))
+            {
+                await init.Database.EnsureCreatedAsync();
+            }
+
+            var factory = new Mock<IDbContextFactory<AppDbContext>>();
+            factory.Setup(f => f.CreateDbContextAsync(It.IsAny<CancellationToken>()))
+                .ReturnsAsync(() => new AppDbContext(options));
+
+            var events = new Mock<IInteractionEventNotifier>();
+            var workstation = new Mock<IWorkstationDataChangeNotifier>();
+            var monitor = new InteractionSlaMonitorService(factory.Object, events.Object, workstation.Object);
+
+            var nowUtc = new DateTime(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
+            int oldId;
+            int freshId;
+
+            await using (var seed = new AppDbContext(options))
+            {
+                var oldUnanswered = NewInteraction("TALEP-48H-OLD", slaDueUtc: null);
+                var freshUnanswered = NewInteraction("TALEP-48H-NEW", slaDueUtc: null);
+                seed.CustomerInteractions.AddRange(oldUnanswered, freshUnanswered);
+                await seed.SaveChangesAsync();
+
+                // ApplyAuditInformation CreatedDate'i overwrite ettiği için SQL ile test zaman damgası verilir
+                await seed.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE \"CustomerInteractions\" SET \"CreatedDate\" = {nowUtc.AddHours(-49)} WHERE \"Id\" = {oldUnanswered.Id}");
+                await seed.Database.ExecuteSqlInterpolatedAsync(
+                    $"UPDATE \"CustomerInteractions\" SET \"CreatedDate\" = {nowUtc.AddHours(-12)} WHERE \"Id\" = {freshUnanswered.Id}");
+
+                oldId = oldUnanswered.Id;
+                freshId = freshUnanswered.Id;
+            }
+
+            var firstRun = await monitor.ProcessDueAsync(nowUtc);
+            firstRun.EscalatedCount.Should().Be(1);
+            firstRun.WarnedCount.Should().Be(0);
+
+            // İdempotent: ikinci çalıştırmada aynı kayıt tekrar eskale edilmez
+            var secondRun = await monitor.ProcessDueAsync(nowUtc.AddMinutes(5));
+            secondRun.EscalatedCount.Should().Be(0);
+            secondRun.WarnedCount.Should().Be(0);
+
+            await using (var verify = new AppDbContext(options))
+            {
+                var escalated = await verify.CustomerInteractions.SingleAsync(i => i.Id == oldId);
+                escalated.SlaEscalatedAtUtc.Should().Be(nowUtc);
+                escalated.RequiresManagerAttention.Should().BeTrue();
+                escalated.EntriesJson.Should().Contain("48 saati");
+
+                var fresh = await verify.CustomerInteractions.SingleAsync(i => i.Id == freshId);
+                fresh.SlaEscalatedAtUtc.Should().BeNull();
+                fresh.RequiresManagerAttention.Should().BeFalse();
+
+                var logCount = await verify.ActivityLogs.CountAsync(l => l.RecordId == oldId.ToString() && l.Action == "SlaEscalated");
+                logCount.Should().Be(1);
+            }
         }
     }
 }

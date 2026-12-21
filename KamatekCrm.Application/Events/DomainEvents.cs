@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace KamatekCrm.ApplicationCore.Events;
 
@@ -44,5 +45,11 @@ public sealed record WorkOrderHandoverEvent(
     int TransferredInteractionsCount,
     int TransferredInstallationsCount,
     string Reason,
+    string Actor,
+    DateTime OccurredAtUtc) : IDomainEvent;
+
+public sealed record DataScopeChangedEvent(
+    IReadOnlyList<string> Scopes,
+    int? EntityId,
     string Actor,
     DateTime OccurredAtUtc) : IDomainEvent;

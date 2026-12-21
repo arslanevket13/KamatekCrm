@@ -242,6 +242,7 @@ namespace KamatekCrm.Infrastructure.Services
                 await context.SaveChangesAsync(cancellationToken);
 
                 _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Created");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
 
                 return Result.Success(MapToDto(interaction));
             }, cancellationToken: cancellationToken);
@@ -670,6 +671,7 @@ namespace KamatekCrm.Infrastructure.Services
                 await context.SaveChangesAsync(cancellationToken);
 
                 _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Updated");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
 
                 return Result.Success(MapToDto(interaction));
             });
@@ -708,6 +710,7 @@ namespace KamatekCrm.Infrastructure.Services
 
                 await context.SaveChangesAsync(cancellationToken);
                 _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Updated");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
 
                 return Result.Success();
             });
@@ -746,6 +749,7 @@ namespace KamatekCrm.Infrastructure.Services
 
                 await context.SaveChangesAsync(cancellationToken);
                 _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Updated");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
 
                 return Result.Success();
             });
@@ -779,6 +783,7 @@ namespace KamatekCrm.Infrastructure.Services
 
                 await context.SaveChangesAsync(cancellationToken);
                 _eventNotifier?.NotifyInteractionChanged(interaction.Id, interaction.InteractionNumber, interaction.CustomerId, "Updated");
+                _workstationNotifier?.NotifyChanged("Interactions", interaction.Id);
 
                 return Result.Success();
             });

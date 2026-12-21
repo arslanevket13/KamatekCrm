@@ -80,6 +80,13 @@
                                    Appearance="Secondary" Height="34" Padding="10,0" Margin="0,0,4,0" Cursor="Hand"
                                    AutomationProperties.Name="Teklif PDF oluştur"/>
 
+                        <ui:Button Command="{Binding SendToPosCartCommand}"
+                                   Icon="{ui:SymbolIcon Cart24}" Content="POS Sepetine Aktar"
+                                   Appearance="Primary" Height="34" Padding="10,0" Margin="0,0,4,0" Cursor="Hand"
+                                   IsEnabled="{Binding CanSendToPosCart}"
+                                   ToolTip="Onaylı teklifi POS sepetine aktar (ödeme sonrası otomatik kapatılır)"
+                                   AutomationProperties.Name="Teklifi POS Sepetine Aktar"/>
+
                         <ui:Button Command="{Binding ExportSaleReceiptPdfCommand}"
                                    Icon="{ui:SymbolIcon DocumentText24}" Content="Makbuz"
                                    Appearance="Secondary" Height="34" Padding="8,0" Margin="0,0,4,0" Cursor="Hand"

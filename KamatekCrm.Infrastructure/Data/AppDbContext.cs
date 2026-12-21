@@ -120,9 +120,24 @@ namespace KamatekCrm.Infrastructure.Data
         public DbSet<QuoteDelivery> QuoteDeliveries { get; set; }
         public DbSet<QuotePackageTemplate> QuotePackageTemplates { get; set; }
         public DbSet<ServiceJobEvidence> ServiceJobEvidence { get; set; }
+        public DbSet<ServiceJobLoaner> ServiceJobLoaners { get; set; }
 
         // --- Finans & Hazine 360 ---
         public DbSet<FinancialAccount> FinancialAccounts { get; set; }
+
+        // --- Analitik & Raporlar (AN1A) ---
+        public DbSet<SavedReportTemplate> SavedReportTemplates { get; set; }
+        public DbSet<ScheduledReportRun> ScheduledReportRuns { get; set; }
+
+        // --- Ayarlar, Sistem Sağlığı & Yedekleme (AY1A) ---
+        public DbSet<BackupHistoryRecord> BackupHistoryRecords { get; set; }
+        public DbSet<SystemAutomationSetting> SystemAutomationSettings { get; set; }
+
+        // --- Akıllı Operasyonlar (SU3A / SU4A) ---
+        public DbSet<BankStatementImport> BankStatementImports { get; set; }
+        public DbSet<BankStatementImportLine> BankStatementImportLines { get; set; }
+        public DbSet<ProductBundleItem> ProductBundleItems { get; set; }
+        public DbSet<VehicleKitTemplate> VehicleKitTemplates { get; set; }
         public DbSet<CashDayClosing> CashDayClosings { get; set; }
         public DbSet<RecurringExpense> RecurringExpenses { get; set; }
 
@@ -538,6 +553,7 @@ namespace KamatekCrm.Infrastructure.Data
                 entity.Property(e => e.SecurityStamp).HasMaxLength(64);
                 entity.Property(e => e.AvatarPath).HasMaxLength(500);
                 entity.Property(e => e.MaxDiscountPercent).HasColumnType("decimal(5,2)");
+                entity.Property(e => e.ShiftMinutesCap).HasDefaultValue(480);
             });
 
             modelBuilder.Entity<UserPermissionOverride>(entity =>

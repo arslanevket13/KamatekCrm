@@ -393,3 +393,26 @@ public sealed record CustodyDeliveryNotePdfModel(
     string? ReceiverName,
     string? Notes,
     IReadOnlyList<CustodyDeliveryNoteLinePdfModel> Lines);
+
+// @anchor: wf1a-w05-quote-to-pos-dto
+public sealed record ApprovedQuoteCartLineDto(
+    int ProductId,
+    string ProductName,
+    string ProductCode,
+    string Unit,
+    int Quantity,
+    decimal UnitPriceTry,
+    decimal DiscountPercent,
+    int TaxRate);
+
+public sealed record ApprovedQuoteCartPayloadDto(
+    int QuoteId,
+    string QuoteNumber,
+    int? CustomerId,
+    string CustomerName,
+    int? WarehouseId,
+    string OriginalCurrency,
+    decimal AppliedExchangeRate,
+    decimal GlobalDiscountPercent,
+    Guid ConversionIdempotencyKey,
+    IReadOnlyList<ApprovedQuoteCartLineDto> Lines);

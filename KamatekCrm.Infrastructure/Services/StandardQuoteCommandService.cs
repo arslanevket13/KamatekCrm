@@ -1658,4 +1658,60 @@ public sealed class StandardQuoteCommandService : IStandardQuoteCommandService
         if (transaction is not null) await transaction.RollbackAsync(cancellationToken);
         return Result.Failure<T>(error);
     }
+
+    // @anchor: wf1a-w05-quote-to-pos-payload
+    public async Task<Result<ApprovedQuoteCartPayloadDto>> GetApprovedQuoteCartPayloadAsync(
+        int quoteId,
+        CancellationToken cancellationToken = default)
+    {
+        var quoteAuth = _authorization.Authorize(ApplicationPermission.ManageQuotes);
+        if (quoteAuth.IsFailure) return Result.Failure<ApprovedQuoteCartPayloadDto>(quoteAuth.Error);
+        if (quoteId <= 0)
+            return Result.Failure<ApprovedQuoteCartPayloadDto>("Geçerli bir teklif seçilmelidir.");
+
+        await using var context = await _dbContextFactory.CreateDbContextAsync(cancellationToken);
+        var quote = await context.Quotes.AsNoTracking()
+            .Include(q => q.Customer)
+            .Include(q => q.Lines)
+            .SingleOrDefaultAsync(q => q.Id == quoteId && !q.IsDeleted, cancellationToken);
+
+        if (quote is null)
+            return Result.Failure<ApprovedQuoteCartPayloadDto>("Teklif bulunamadı.");
+        if (quote.ConvertedSalesOrderId.HasValue)
+            return Result.Failure<ApprovedQuoteCartPayloadDto>($"Bu teklif daha önce #{quote.ConvertedSalesOrderId.Value} satışına dönüştürülmüş.");
+        if (quote.Status != QuoteStatus.Approved)
+            return Result.Failure<ApprovedQuoteCartPayloadDto>("Yalnızca onaylı teklifler POS sepetine aktarılabilir.");
+        if (quote.Lines.Count == 0)
+            return Result.Failure<ApprovedQuoteCartPayloadDto>("Teklifte aktarılacak malzeme satırı bulunmuyor.");
+
+        var fxRate = quote.ExchangeRate > 0m ? quote.ExchangeRate : 1m;
+        var customerName = quote.Customer != null
+            ? (string.IsNullOrWhiteSpace(quote.Customer.FullName) ? quote.Customer.CompanyName : quote.Customer.FullName) ?? "Perakende Müşteri"
+            : "Perakende Müşteri";
+
+        var lines = quote.Lines
+            .OrderBy(l => l.Id)
+            .Select(l => new ApprovedQuoteCartLineDto(
+                l.ProductId,
+                l.ProductName,
+                l.ProductCode,
+                l.Unit,
+                l.Quantity,
+                FinancialCalculator.RoundMoney(l.UnitPrice * fxRate),
+                l.DiscountPercent,
+                (int)Math.Round(l.TaxPercent)))
+            .ToList();
+
+        return Result.Success(new ApprovedQuoteCartPayloadDto(
+            quote.Id,
+            quote.QuoteNumber,
+            quote.CustomerId,
+            customerName,
+            quote.WarehouseId,
+            quote.Currency,
+            fxRate,
+            quote.GlobalDiscountPercent,
+            Guid.NewGuid(),
+            lines));
+    }
 }

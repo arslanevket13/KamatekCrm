@@ -19,6 +19,9 @@ namespace KamatekCrm.Shared.Models
         // İletişim ve Resmi Bilgiler
         // -------------------------------------------------------------
         public string Address { get; set; } = "Kurtuluş, Ziya Paşa Cd. 72/A Odunpazarı / Eskişehir";
+        public double? OfficeLatitude { get; set; }
+        public double? OfficeLongitude { get; set; }
+        public string? OfficeMapsUrl { get; set; }
         public string Phone { get; set; } = "0222 230 40 50";
         public string Email { get; set; } = "info@kamatekelektrik.com";
         public string Website { get; set; } = "www.kamatekelektrik.com";

@@ -16,9 +16,18 @@ namespace KamatekCrm.Services
         public bool IsVisible { get; set; } = true;
     }
 
+    public sealed class SavedTabDescriptor
+    {
+        public string TabKey { get; set; } = string.Empty;
+        public bool IsPinned { get; set; }
+        public bool IsActive { get; set; }
+    }
+
     public sealed class UserLayoutState
     {
         public bool SidebarCollapsed { get; set; }
+
+        public List<SavedTabDescriptor> OpenTabs { get; set; } = new();
 
         public Dictionary<string, double[]> SplitterColumns { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -73,6 +82,35 @@ namespace KamatekCrm.Services
             {
                 var state = _state ?? TryLoadUnsafe() ?? new UserLayoutState();
                 state.SidebarCollapsed = collapsed;
+                state.UpdatedAtUtc = DateTime.UtcNow;
+                _state = state;
+                SaveUnsafe(state);
+            }
+        }
+
+        public static IReadOnlyList<SavedTabDescriptor> GetOpenTabs()
+        {
+            lock (SyncRoot)
+            {
+                var state = _state ?? TryLoadUnsafe();
+                if (state?.OpenTabs is null || state.OpenTabs.Count == 0)
+                    return Array.Empty<SavedTabDescriptor>();
+                return state.OpenTabs.ToArray();
+            }
+        }
+
+        public static void SetOpenTabs(IEnumerable<SavedTabDescriptor> tabs)
+        {
+            lock (SyncRoot)
+            {
+                var state = _state ?? TryLoadUnsafe() ?? new UserLayoutState();
+                state.OpenTabs = new List<SavedTabDescriptor>();
+                foreach (var t in tabs)
+                {
+                    if (string.IsNullOrWhiteSpace(t.TabKey)) continue;
+                    state.OpenTabs.Add(t);
+                    if (state.OpenTabs.Count >= 10) break;
+                }
                 state.UpdatedAtUtc = DateTime.UtcNow;
                 _state = state;
                 SaveUnsafe(state);

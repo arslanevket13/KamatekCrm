@@ -278,6 +278,7 @@ namespace KamatekCrm.Services
     {
         public string Scope { get; }
         public int? EntityId { get; }
+        public bool IsFromRemoteLan { get; init; }
 
         public WorkstationDataChangedEvent(string scope, int? entityId = null)
         {

@@ -33,7 +33,9 @@ public sealed class DirectSalesService : IDirectSalesService
         string? notes,
         string? currentUserName,
         string idempotencyKey,
-        bool holdInStoreAsCustody = false)
+        bool holdInStoreAsCustody = false,
+        int? sourceStandardQuoteId = null,
+        Guid? quoteConversionIdempotencyKey = null)
     {
         var command = new CompleteSaleCommand(
             customerId,
@@ -52,7 +54,9 @@ public sealed class DirectSalesService : IDirectSalesService
             currentUserName ?? "Kasiyer",
             idempotencyKey,
             DeferPhysicalStockDeduction: holdInStoreAsCustody,
-            CreateCustomerCustodyReservations: holdInStoreAsCustody);
+            CreateCustomerCustodyReservations: holdInStoreAsCustody,
+            SourceStandardQuoteId: sourceStandardQuoteId,
+            QuoteConversionIdempotencyKey: quoteConversionIdempotencyKey);
 
         var result = await _transactions.CompleteSaleAsync(command);
         if (result.IsFailure || result.Value is null)

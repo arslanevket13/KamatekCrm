@@ -31,7 +31,8 @@ public sealed record WaitingRepairMatchDto(
     string JobCode,
     string CustomerName,
     string DeviceSummary,
-    IReadOnlyList<string> MatchedProductNames);
+    IReadOnlyList<string> MatchedProductNames,
+    bool AllRequiredPartsAvailable = false);
 
 public sealed record PriceSpikeWarningDto(
     int ProductId,
@@ -40,6 +41,22 @@ public sealed record PriceSpikeWarningDto(
     decimal NewCost,
     decimal SpikePercent);
 
+public sealed record PriceProtectionSuggestionDto(
+    int ProductId,
+    string ProductName,
+    decimal OldCost,
+    decimal NewCost,
+    decimal CurrentSalePrice,
+    decimal CurrentMarginPercent,
+    decimal TargetMarginPercent,
+    decimal SuggestedSalePrice,
+    bool CostMasked = false);
+
+public sealed record SalePriceUpdateItem(
+    int ProductId,
+    decimal NewSalePrice,
+    decimal? NewMinMarginPercent = null);
+
 public sealed record PurchaseCommandResult(
     int PurchaseOrderId,
     decimal TotalAmount,
@@ -47,7 +64,8 @@ public sealed record PurchaseCommandResult(
     int? ReceiptId = null,
     PurchaseStatus? NewStatus = null,
     IReadOnlyList<PriceSpikeWarningDto>? PriceSpikeWarnings = null,
-    IReadOnlyList<WaitingRepairMatchDto>? WaitingRepairs = null);
+    IReadOnlyList<WaitingRepairMatchDto>? WaitingRepairs = null,
+    IReadOnlyList<PriceProtectionSuggestionDto>? PriceProtectionSuggestions = null);
 
 public sealed record ReceivePurchaseCommand(
     int PurchaseOrderId,

@@ -19,11 +19,13 @@ namespace KamatekCrm.Diagnostics
         private const double CriticalLagThresholdMs = 2000.0;
         private const int CriticalWaitTimeoutMs = 2050;
         private static readonly TimeSpan AlertCooldown = TimeSpan.FromSeconds(3);
+        private static readonly TimeSpan StartupGracePeriod = TimeSpan.FromSeconds(6);
 
         private readonly Dispatcher _dispatcher;
         private readonly ILiveDiagnosticsHub _hub;
         private readonly CancellationTokenSource _cts = new();
         private readonly Thread _workerThread;
+        private DateTime _startedAtUtc = DateTime.UtcNow;
         private DateTime _lastAlertUtc = DateTime.MinValue;
         private bool _disposed;
 
@@ -43,6 +45,7 @@ namespace KamatekCrm.Diagnostics
         public void Start()
         {
             if (_disposed || _workerThread.IsAlive) return;
+            _startedAtUtc = DateTime.UtcNow;
             _workerThread.Start();
         }
 
@@ -84,13 +87,18 @@ namespace KamatekCrm.Diagnostics
                     double elapsedMs = sw.Elapsed.TotalMilliseconds;
                     _hub.UpdateUiLag(elapsedMs);
 
-                    if (!signaled || elapsedMs >= CriticalLagThresholdMs)
+                    // Soğuk başlangıç (JIT / XAML sözlükleri / EF Core ilk yükleme) sırasında sahte Critical/UiFreeze alarmını bastır.
+                    bool inStartupGrace = (DateTime.UtcNow - _startedAtUtc) < StartupGracePeriod;
+                    if (!inStartupGrace)
                     {
-                        EmitFreezeEvent(DiagnosticSeverity.Critical, elapsedMs, !signaled);
-                    }
-                    else if (elapsedMs >= WarnLagThresholdMs)
-                    {
-                        EmitFreezeEvent(DiagnosticSeverity.Warn, elapsedMs, timedOut: false);
+                        if (!signaled || elapsedMs >= CriticalLagThresholdMs)
+                        {
+                            EmitFreezeEvent(DiagnosticSeverity.Critical, elapsedMs, !signaled);
+                        }
+                        else if (elapsedMs >= WarnLagThresholdMs)
+                        {
+                            EmitFreezeEvent(DiagnosticSeverity.Warn, elapsedMs, timedOut: false);
+                        }
                     }
 
                     if (!token.IsCancellationRequested)

@@ -684,7 +684,7 @@
                                                    Foreground="{DynamicResource TextSecondaryBrush}"/>
                                     </DockPanel>
                                     <ProgressBar Minimum="0" Maximum="100"
-                                                 Value="{Binding PasswordStrengthScore}"
+                                                 Value="{Binding PasswordStrengthScore, Mode=OneWay}"
                                                  Height="6" Margin="0,2,0,6"
                                                  Foreground="{DynamicResource ThemePrimary}"
                                                  Background="{DynamicResource DsDividerBrush}"/>

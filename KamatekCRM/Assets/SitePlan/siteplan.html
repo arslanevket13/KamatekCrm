@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SitePlan Studio</title>
+<style>
+  :root, body.theme-light {
+    --bg: #f8fafc;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --border: #cbd5e1;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #1d4ed8;
+    --accent-soft: rgba(29, 78, 216, 0.14);
+    --grid: #e2e8f0;
+    --fov-fill: rgba(29, 78, 216, 0.18);
+    --fov-stroke: rgba(29, 78, 216, 0.72);
+    --ir-stroke: rgba(14, 116, 144, 0.45);
+    --cable: #0f766e;
+    --hub: #7c3aed;
+    --danger: #b91c1c;
+    --pill-bg: rgba(255, 255, 255, 0.92);
+  }
+  body.theme-dark {
+    --bg: #0f172a;
+    --surface: #1e293b;
+    --surface-2: #0b1220;
+    --border: #334155;
+    --text: #f8fafc;
+    --muted: #94a3b8;
+    --accent: #60a5fa;
+    --accent-soft: rgba(96, 165, 250, 0.22);
+    --grid: #1e293b;
+    --fov-fill: rgba(96, 165, 250, 0.20);
+    --fov-stroke: rgba(96, 165, 250, 0.85);
+    --ir-stroke: rgba(34, 211, 238, 0.48);
+    --cable: #2dd4bf;
+    --hub: #a78bfa;
+    --danger: #f87171;
+    --pill-bg: rgba(15, 23, 42, 0.92);
+  }
+  body.theme-glass {
+    --bg: #eef2ff;
+    --surface: rgba(255, 255, 255, 0.86);
+    --surface-2: rgba(241, 245, 249, 0.85);
+    --border: #94a3b8;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #2563eb;
+    --accent-soft: rgba(37, 99, 235, 0.16);
+    --grid: #dbeafe;
+    --fov-fill: rgba(37, 99, 235, 0.18);
+    --fov-stroke: rgba(37, 99, 235, 0.72);
+    --ir-stroke: rgba(14, 165, 233, 0.45);
+    --cable: #0d9488;
+    --hub: #6d28d9;
+    --danger: #b91c1c;
+    --pill-bg: rgba(255, 255, 255, 0.90);
+  }
+  * { box-sizing: border-box; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    background: var(--bg); color: var(--text);
+  }
+  .toolbar {
+    position: absolute; top: 10px; left: 10px; right: 10px; z-index: 20;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 6px 8px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
+  }
+  .tool-btn {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    border-radius: 7px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: background 0.12s, border-color 0.12s;
+  }
+  .tool-btn:hover { background: var(--surface-2); }
+  .tool-btn.active {
+    background: var(--accent); color: #ffffff; border-color: var(--accent);
+  }
+  .tool-btn.primary {
+    border-color: var(--accent); color: var(--accent);
+  }
+  .sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+  .status-pill {
+    margin-left: auto; font-size: 11px; color: var(--muted);
+    background: var(--surface-2); border: 1px solid var(--border);
+    border-radius: 999px; padding: 4px 10px; font-variant-numeric: tabular-nums;
+  }
+  #stage {
+    position: absolute; inset: 0; width: 100%; height: 100%;
+    cursor: crosshair; display: block;
+  }
+  .hint-bar {
+    position: absolute; left: 10px; bottom: 10px; z-index: 15;
+    background: var(--pill-bg); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 10px; font-size: 11px; color: var(--muted);
+  }
+  .scale-modal {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    z-index: 40; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 10px; padding: 14px; width: 290px; display: none;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.25);
+  }
+  .scale-modal h4 { margin: 0 0 8px 0; font-size: 13px; }
+  .scale-modal input {
+    width: 100%; padding: 6px 8px; border: 1px solid var(--border);
+    border-radius: 6px; font-size: 13px; background: var(--surface); color: var(--text);
+  }
+  .scale-modal .row { display: flex; justify-content: flex-end; gap: 6px; margin-top: 10px; }
+  #fileInput { display: none; }
+</style>
+</head>
+<body class="theme-light">
+  <div class="toolbar" role="toolbar" aria-label="Kat Planı Araçları">
+    <button class="tool-btn" data-tool="scale" id="btnScale">1. Ölçek Çiz</button>
+    <button class="tool-btn active" data-tool="camera" id="btnCamera">2. Kamera Ekle</button>
+    <button class="tool-btn" data-tool="hub" id="btnHub">3. NVR / Switch Ekle</button>
+    <button class="tool-btn" data-tool="cable" id="btnCable">4. Kablo / Düğüm</button>
+    <button class="tool-btn primary" id="btnExport">5. Dışa Aktar</button>
+    <div class="sep"></div>
+    <button class="tool-btn" id="btnPickImg" title="Kroki / Fotoğraf Seç (Ctrl+V destekli)">Görsel Seç</button>
+    <button class="tool-btn" id="btnUndo" title="Geri Al (Ctrl+Z)">Geri Al</button>
+    <button class="tool-btn" id="btnRedo" title="İleri Al (Ctrl+Y)">İleri Al</button>
+    <button class="tool-btn" id="btnDelete" title="Seçili Öğeyi Sil (Delete)">Sil</button>
+    <span class="status-pill" id="statusPill">Ölçek: Kalibre Edilmedi | 0 Kamera</span>
+  </div>
+
+  <canvas id="stage"></canvas>
+  <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" />
+
+  <div class="hint-bar" id="hintBar">
+    Krokiyi Ctrl+V ile yapıştırın veya Görsel Seç'e tıklayın. Kaydırma: tekerlek = zoom, Space+sürükle = kaydır.
+  </div>
+
+  <div class="scale-modal" id="scaleModal">
+    <h4>Bilinen Duvar Uzunluğu (metre)</h4>
+    <input type="number" id="scaleMetersInput" min="0.2" max="500" step="0.1" value="5.0" />
+    <div class="row">
+      <button class="tool-btn" id="btnScaleCancel">İptal</button>
+      <button class="tool-btn active" id="btnScaleApply">Uygula</button>
+    </div>
+  </div>
+
+<script>
+(function () {
+  "use strict";
+
+  const ALLOWED_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
+  const MAX_IMG_DIM = 2400;
+  const MAX_PAYLOAD_BYTES = 8 * 1024 * 1024;
+  const HANDLE_DIST_PX = 42;
+
+  const canvas = document.getElementById("stage");
+  const ctx = canvas.getContext("2d");
+  const statusPill = document.getElementById("statusPill");
+  const hintBar = document.getElementById("hintBar");
+  const fileInput = document.getElementById("fileInput");
+  const scaleModal = document.getElementById("scaleModal");
+  const scaleMetersInput = document.getElementById("scaleMetersInput");
+
+  let activeTool = "camera";
+  let pendingCatalogItem = null;
+  let bgImage = null;
+  let selectedId = null;
+  let cableSourceId = null;
+  let scalePoints = [];
+  let pendingScalePx = 0;
+
+  let view = { x: 40, y: 70, zoom: 1.0 };
+  let isPanning = false;
+  let spaceDown = false;
+  let panStart = { x: 0, y: 0, vx: 0, vy: 0 };
+  let dragState = null; // { mode: 'move'|'rotate', nodeId }
+
+  let doc = {
+    schemaVersion: 1,
+    title: "Kat Planı Ön Keşif",
+    projectOrQuoteId: null,
+    imageWidthPx: 1400,
+    imageHeightPx: 900,
+    metersPerPixel: 0,
+    verticalDropMetersPerCamera: 3.5,
+    cableSlackPercent: 15,
+    ceilingNotes: "",
+    backgroundImageDataUrl: null,
+    nodes: [],
+    cableSegments: []
+  };
+
+  let undoStack = [];
+  let redoStack = [];
+  let notifyTimer = null;
+
+  function postHost(type, payload) {
+    try {
+      if (window.chrome && window.chrome.webview && window.chrome.webview.postMessage) {
+        window.chrome.webview.postMessage(JSON.stringify({ type: type, payload: payload }));
+      }
+    } catch (err) {
+      // Host mevcut değilse sessizce geç
+    }
+  }
+
+  function snapshot() {
+    const copy = JSON.parse(JSON.stringify(Object.assign({}, doc, { backgroundImageDataUrl: null })));
+    undoStack.push(JSON.stringify(copy));
+    if (undoStack.length > 40) undoStack.shift();
+    redoStack = [];
+  }
+
+  function restoreSnapshot(raw) {
+    const keepBg = doc.backgroundImageDataUrl;
+    const parsed = JSON.parse(raw);
+    parsed.backgroundImageDataUrl = keepBg;
+    doc = parsed;
+    if (selectedId && !doc.nodes.some(n => n.id === selectedId)) selectedId = null;
+    scheduleNotify();
+    render();
+  }
+
+  function undo() {
+    if (undoStack.length === 0) return;
+    const current = JSON.stringify(Object.assign({}, doc, { backgroundImageDataUrl: null }));
+    redoStack.push(current);
+    restoreSnapshot(undoStack.pop());
+  }
+
+  function redo() {
+    if (redoStack.length === 0) return;
+    const current = JSON.stringify(Object.assign({}, doc, { backgroundImageDataUrl: null }));
+    undoStack.push(current);
+    restoreSnapshot(redoStack.pop());
+  }
+
+  function cssVar(name) {
+    return getComputedStyle(document.body).getPropertyValue(name).trim();
+  }
+
+  function genId() {
+    return "n" + Math.random().toString(16).slice(2, 10);
+  }
+
+  function setActiveTool(tool) {
+    activeTool = tool;
+    scalePoints = [];
+    cableSourceId = null;
+    document.querySelectorAll(".tool-btn[data-tool]").forEach(btn => {
+      btn.classList.toggle("active", btn.dataset.tool === tool);
+    });
+    const hints = {
+      scale: "Bilinen bir duvarın başlangıç ve bitiş noktalarına tıklayın.",
+      camera: "Kroki üzerinde kamera yerleştirmek için tıklayın; taşımak veya ucundan döndürmek için sürükleyin.",
+      hub: "NVR veya PoE Switch yerleştirmek için tıklayın.",
+      cable: "Önce NVR/Switch, sonra hedef kamera düğümüne tıklayarak bağlantıyı atayın."
+    };
+    hintBar.textContent = hints[tool] || "";
+    render();
+  }
+
+  document.querySelectorAll(".tool-btn[data-tool]").forEach(btn => {
+    btn.addEventListener("click", () => setActiveTool(btn.dataset.tool));
+  });
+  document.getElementById("btnExport").addEventListener("click", exportPlan);
+  document.getElementById("btnPickImg").addEventListener("click", () => fileInput.click());
+  document.getElementById("btnUndo").addEventListener("click", undo);
+  document.getElementById("btnRedo").addEventListener("click", redo);
+  document.getElementById("btnDelete").addEventListener("click", deleteSelected);
+
+  document.getElementById("btnScaleCancel").addEventListener("click", () => {
+    scaleModal.style.display = "none";
+    scalePoints = [];
+    render();
+  });
+  document.getElementById("btnScaleApply").addEventListener("click", () => {
+    const meters = parseFloat(String(scaleMetersInput.value).replace(",", "."));
+    if (!isFinite(meters) || meters <= 0 || pendingScalePx <= 1) {
+      postHost("ERROR", { message: "Geçerli bir metre değeri girin." });
+      return;
+    }
+    snapshot();
+    doc.metersPerPixel = meters / pendingScalePx;
+    scaleModal.style.display = "none";
+    scalePoints = [];
+    scheduleNotify();
+    render();
+  });
+
+  function deleteSelected() {
+    if (!selectedId) return;
+    snapshot();
+    doc.nodes = doc.nodes.filter(n => n.id !== selectedId);
+    doc.nodes.forEach(n => {
+      if (n.targetHubId === selectedId) n.targetHubId = null;
+    });
+    selectedId = null;
+    scheduleNotify();
+    render();
+  }
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+    canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    render();
+  }
+  window.addEventListener("resize", resizeCanvas);
+
+  function screenToWorld(sx, sy) {
+    return { x: (sx - view.x) / view.zoom, y: (sy - view.y) / view.zoom };
+  }
+
+  function findHit(wx, wy) {
+    if (selectedId) {
+      const sel = doc.nodes.find(n => n.id === selectedId);
+      if (sel && sel.kind === "Camera") {
+        const rad = (sel.rotationDeg || 0) * Math.PI / 180;
+        const hx = sel.xPx + Math.cos(rad) * (HANDLE_DIST_PX / view.zoom);
+        const hy = sel.yPx + Math.sin(rad) * (HANDLE_DIST_PX / view.zoom);
+        if (Math.hypot(wx - hx, wy - hy) <= 14 / view.zoom) {
+          return { mode: "rotate", node: sel };
+        }
+      }
+    }
+    for (let i = doc.nodes.length - 1; i >= 0; i--) {
+      const n = doc.nodes[i];
+      if (Math.hypot(wx - n.xPx, wy - n.yPx) <= 18 / view.zoom) {
+        return { mode: "move", node: n };
+      }
+    }
+    return null;
+  }
+
+  function nearestHubFor(cam) {
+    const hubs = doc.nodes.filter(n => n.kind === "Nvr" || n.kind === "Switch");
+    if (cam.targetHubId) {
+      const ex = hubs.find(h => h.id === cam.targetHubId);
+      if (ex) return ex;
+    }
+    if (hubs.length === 0) return null;
+    hubs.sort((a, b) =>
+      (Math.abs(a.xPx - cam.xPx) + Math.abs(a.yPx - cam.yPx)) -
+      (Math.abs(b.xPx - cam.xPx) + Math.abs(b.yPx - cam.yPx)));
+    return hubs[0];
+  }
+
+  function rebuildSegments() {
+    const segs = [];
+    doc.nodes.filter(n => n.kind === "Camera").forEach(cam => {
+      const hub = nearestHubFor(cam);
+      if (!hub) return;
+      const distPx = Math.abs(hub.xPx - cam.xPx) + Math.abs(hub.yPx - cam.yPx);
+      segs.push({
+        fromId: hub.id,
+        toId: cam.id,
+        manhattanMeters2D: doc.metersPerPixel > 0 ? +(distPx * doc.metersPerPixel).toFixed(2) : 0
+      });
+    });
+    doc.cableSegments = segs;
+  }
+
+  function updateStatusPill() {
+    const camCount = doc.nodes.filter(n => n.kind === "Camera").length;
+    const scaleText = doc.metersPerPixel > 0
+      ? `Ölçek: ${(1 / doc.metersPerPixel).toFixed(1)} px/m`
+      : "Ölçek: Kalibre Edilmedi";
+    statusPill.textContent = `${scaleText} | ${camCount} Kamera`;
+  }
+
+  function scheduleNotify() {
+    rebuildSegments();
+    updateStatusPill();
+    clearTimeout(notifyTimer);
+    notifyTimer = setTimeout(() => {
+      postHost("PLAN_CHANGED", {
+        document: Object.assign({}, doc, { backgroundImageDataUrl: null }),
+        selectedNodeId: selectedId
+      });
+    }, 90);
+  }
+
+  function drawScene(targetCtx, forExport) {
+    const w = forExport ? doc.imageWidthPx : window.innerWidth;
+    const h = forExport ? doc.imageHeightPx : window.innerHeight;
+    targetCtx.save();
+    targetCtx.fillStyle = cssVar("--bg");
+    targetCtx.fillRect(0, 0, w, h);
+
+    if (!forExport) {
+      targetCtx.translate(view.x, view.y);
+      targetCtx.scale(view.zoom, view.zoom);
+    }
+
+    // Plan arkaplanı
+    targetCtx.fillStyle = cssVar("--surface");
+    targetCtx.fillRect(0, 0, doc.imageWidthPx, doc.imageHeightPx);
+
+    if (bgImage) {
+      targetCtx.drawImage(bgImage, 0, 0, doc.imageWidthPx, doc.imageHeightPx);
+    } else {
+      targetCtx.strokeStyle = cssVar("--grid");
+      targetCtx.lineWidth = 1;
+      for (let gx = 0; gx <= doc.imageWidthPx; gx += 40) {
+        targetCtx.beginPath(); targetCtx.moveTo(gx, 0); targetCtx.lineTo(gx, doc.imageHeightPx); targetCtx.stroke();
+      }
+      for (let gy = 0; gy <= doc.imageHeightPx; gy += 40) {
+        targetCtx.beginPath(); targetCtx.moveTo(0, gy); targetCtx.lineTo(doc.imageWidthPx, gy); targetCtx.stroke();
+      }
+    }
+    targetCtx.strokeStyle = cssVar("--border");
+    targetCtx.lineWidth = 1.5;
+    targetCtx.strokeRect(0, 0, doc.imageWidthPx, doc.imageHeightPx);
+
+    const fovFill = cssVar("--fov-fill");
+    const fovStroke = cssVar("--fov-stroke");
+    const irStroke = cssVar("--ir-stroke");
+    const cableColor = cssVar("--cable");
+    const hubColor = cssVar("--hub");
+    const textColor = cssVar("--text");
+    const accentColor = cssVar("--accent");
+
+    // 1. Kamera FOV konileri + IR menzil yayları
+    doc.nodes.filter(n => n.kind === "Camera").forEach(cam => {
+      const radiusPx = doc.metersPerPixel > 0
+        ? Math.max(40, Math.min(800, (cam.irDistanceM || 30) / doc.metersPerPixel))
+        : 120;
+      const rot = (cam.rotationDeg || 0) * Math.PI / 180;
+      const half = ((cam.fovDeg || 90) * Math.PI / 180) / 2;
+
+      targetCtx.beginPath();
+      targetCtx.moveTo(cam.xPx, cam.yPx);
+      targetCtx.arc(cam.xPx, cam.yPx, radiusPx, rot - half, rot + half);
+      targetCtx.closePath();
+      targetCtx.fillStyle = fovFill;
+      targetCtx.fill();
+      targetCtx.strokeStyle = fovStroke;
+      targetCtx.lineWidth = 1.4;
+      targetCtx.stroke();
+
+      targetCtx.beginPath();
+      targetCtx.setLineDash([5, 5]);
+      targetCtx.arc(cam.xPx, cam.yPx, radiusPx, rot - half, rot + half);
+      targetCtx.strokeStyle = irStroke;
+      targetCtx.lineWidth = 1.2;
+      targetCtx.stroke();
+      targetCtx.setLineDash([]);
+    });
+
+    // 2. Manhattan kesikli kablo hatları
+    doc.cableSegments.forEach(seg => {
+      const from = doc.nodes.find(n => n.id === seg.fromId);
+      const to = doc.nodes.find(n => n.id === seg.toId);
+      if (!from || !to) return;
+      targetCtx.beginPath();
+      targetCtx.setLineDash([7, 5]);
+      targetCtx.moveTo(from.xPx, from.yPx);
+      targetCtx.lineTo(to.xPx, from.yPx);
+      targetCtx.lineTo(to.xPx, to.yPx);
+      targetCtx.strokeStyle = cableColor;
+      targetCtx.lineWidth = 2;
+      targetCtx.stroke();
+      targetCtx.setLineDash([]);
+
+      if (doc.metersPerPixel > 0) {
+        const lx = (from.xPx + to.xPx) / 2;
+        const ly = from.yPx - 6;
+        targetCtx.font = "600 11px Segoe UI, sans-serif";
+        targetCtx.fillStyle = cableColor;
+        targetCtx.textAlign = "center";
+        targetCtx.fillText(`${seg.manhattanMeters2D.toFixed(1)} m`, lx, ly);
+      }
+    });
+
+    // 3. Ölçek çizim önizlemesi
+    if (!forExport && scalePoints.length > 0) {
+      targetCtx.fillStyle = cssVar("--danger");
+      scalePoints.forEach(pt => {
+        targetCtx.beginPath();
+        targetCtx.arc(pt.x, pt.y, 5 / view.zoom, 0, Math.PI * 2);
+        targetCtx.fill();
+      });
+      if (scalePoints.length === 2) {
+        targetCtx.beginPath();
+        targetCtx.moveTo(scalePoints[0].x, scalePoints[0].y);
+        targetCtx.lineTo(scalePoints[1].x, scalePoints[1].y);
+        targetCtx.strokeStyle = cssVar("--danger");
+        targetCtx.lineWidth = 2 / view.zoom;
+        targetCtx.stroke();
+      }
+    }
+
+    // 4. Düğümler (Kamera / NVR / Switch)
+    let camIdx = 0;
+    doc.nodes.forEach(node => {
+      const isSelected = !forExport && node.id === selectedId;
+      if (node.kind === "Camera") {
+        camIdx++;
+        targetCtx.beginPath();
+        targetCtx.arc(node.xPx, node.yPx, 12, 0, Math.PI * 2);
+        targetCtx.fillStyle = isSelected ? accentColor : "#1e3a8a";
+        targetCtx.fill();
+        targetCtx.strokeStyle = "#ffffff";
+        targetCtx.lineWidth = 2;
+        targetCtx.stroke();
+
+        targetCtx.fillStyle = "#ffffff";
+        targetCtx.font = "700 10px Segoe UI, sans-serif";
+        targetCtx.textAlign = "center";
+        targetCtx.textBaseline = "middle";
+        targetCtx.fillText(String(camIdx), node.xPx, node.yPx);
+
+        if (isSelected) {
+          const rad = (node.rotationDeg || 0) * Math.PI / 180;
+          const hx = node.xPx + Math.cos(rad) * (HANDLE_DIST_PX / view.zoom);
+          const hy = node.yPx + Math.sin(rad) * (HANDLE_DIST_PX / view.zoom);
+          targetCtx.beginPath();
+          targetCtx.moveTo(node.xPx, node.yPx);
+          targetCtx.lineTo(hx, hy);
+          targetCtx.strokeStyle = accentColor;
+          targetCtx.lineWidth = 1.6 / view.zoom;
+          targetCtx.stroke();
+
+          targetCtx.beginPath();
+          targetCtx.arc(hx, hy, 6 / view.zoom, 0, Math.PI * 2);
+          targetCtx.fillStyle = "#ffffff";
+          targetCtx.fill();
+          targetCtx.strokeStyle = accentColor;
+          targetCtx.lineWidth = 2 / view.zoom;
+          targetCtx.stroke();
+        }
+      } else {
+        targetCtx.fillStyle = isSelected ? accentColor : hubColor;
+        targetCtx.strokeStyle = "#ffffff";
+        targetCtx.lineWidth = 2;
+        targetCtx.fillRect(node.xPx - 14, node.yPx - 11, 28, 22);
+        targetCtx.strokeRect(node.xPx - 14, node.yPx - 11, 28, 22);
+
+        targetCtx.fillStyle = "#ffffff";
+        targetCtx.font = "700 9px Segoe UI, sans-serif";
+        targetCtx.textAlign = "center";
+        targetCtx.textBaseline = "middle";
+        targetCtx.fillText(node.kind === "Nvr" ? "NVR" : "SW", node.xPx, node.yPx);
+      }
+
+      targetCtx.fillStyle = textColor;
+      targetCtx.font = "600 11px Segoe UI, sans-serif";
+      targetCtx.textAlign = "center";
+      targetCtx.textBaseline = "top";
+      targetCtx.fillText(node.label || node.kind, node.xPx, node.yPx + 16);
+    });
+
+    targetCtx.restore();
+  }
+
+  function render() {
+    drawScene(ctx, false);
+  }
+
+  canvas.addEventListener("mousedown", e => {
+    if (e.button === 1 || spaceDown) {
+      isPanning = true;
+      panStart = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y };
+      return;
+    }
+    if (e.button !== 0) return;
+
+    const pt = screenToWorld(e.clientX, e.clientY);
+
+    if (activeTool === "scale") {
+      scalePoints.push(pt);
+      if (scalePoints.length === 2) {
+        pendingScalePx = Math.hypot(scalePoints[1].x - scalePoints[0].x, scalePoints[1].y - scalePoints[0].y);
+        scaleModal.style.display = "block";
+        scaleMetersInput.focus();
+        scaleMetersInput.select();
+      }
+      render();
+      return;
+    }
+
+    const hit = findHit(pt.x, pt.y);
+    if (activeTool === "cable" && hit) {
+      if (!cableSourceId && (hit.node.kind === "Nvr" || hit.node.kind === "Switch")) {
+        cableSourceId = hit.node.id;
+        selectedId = hit.node.id;
+        hintBar.textContent = "Şimdi bağlamak istediğiniz kamera düğümüne tıklayın.";
+      } else if (cableSourceId && hit.node.kind === "Camera") {
+        snapshot();
+        hit.node.targetHubId = cableSourceId;
+        selectedId = hit.node.id;
+        cableSourceId = null;
+        hintBar.textContent = "Kablo rotası güncellendi.";
+        scheduleNotify();
+      }
+      render();
+      return;
+    }
+
+    if (hit) {
+      snapshot();
+      selectedId = hit.node.id;
+      dragState = { mode: hit.mode, nodeId: hit.node.id };
+      scheduleNotify();
+      render();
+      return;
+    }
+
+    if (activeTool === "camera" || activeTool === "hub") {
+      snapshot();
+      const isCam = activeTool === "camera";
+      const cat = pendingCatalogItem && ((isCam && pendingCatalogItem.kind === 0) || (!isCam && pendingCatalogItem.kind !== 0))
+        ? pendingCatalogItem
+        : null;
+      const node = {
+        id: genId(),
+        kind: isCam ? "Camera" : (cat && cat.kind === 2 ? "Switch" : "Nvr"),
+        productId: cat ? cat.productId : null,
+        label: cat ? cat.name : (isCam ? `Kamera ${doc.nodes.filter(n => n.kind === "Camera").length + 1}` : "NVR"),
+        xPx: Math.round(pt.x),
+        yPx: Math.round(pt.y),
+        rotationDeg: 0,
+        fovDeg: cat ? (cat.fovDeg || 90) : 90,
+        irDistanceM: cat ? (cat.irDistanceM || 30) : 30,
+        poeWatts: cat ? (cat.poeWatts || 0) : (isCam ? 7 : 0),
+        isPoE: cat ? !!cat.isPoE : isCam,
+        hasAudio: cat ? !!cat.hasAudio : false,
+        hasColorVu: cat ? !!cat.hasColorVu : false,
+        lensLabel: cat ? (cat.lensLabel || "") : "",
+        resolutionLabel: cat ? (cat.resolutionLabel || "") : "",
+        targetHubId: null,
+        cableWaypointIds: []
+      };
+      doc.nodes.push(node);
+      selectedId = node.id;
+      scheduleNotify();
+      render();
+    } else {
+      selectedId = null;
+      scheduleNotify();
+      render();
+    }
+  });
+
+  window.addEventListener("mousemove", e => {
+    if (isPanning) {
+      view.x = panStart.vx + (e.clientX - panStart.x);
+      view.y = panStart.vy + (e.clientY - panStart.y);
+      render();
+      return;
+    }
+    if (!dragState) return;
+    const node = doc.nodes.find(n => n.id === dragState.nodeId);
+    if (!node) return;
+    const pt = screenToWorld(e.clientX, e.clientY);
+    if (dragState.mode === "move") {
+      node.xPx = Math.round(Math.max(0, Math.min(doc.imageWidthPx, pt.x)));
+      node.yPx = Math.round(Math.max(0, Math.min(doc.imageHeightPx, pt.y)));
+    } else if (dragState.mode === "rotate") {
+      node.rotationDeg = Math.round(Math.atan2(pt.y - node.yPx, pt.x - node.xPx) * 180 / Math.PI);
+    }
+    render();
+  });
+
+  window.addEventListener("mouseup", () => {
+    isPanning = false;
+    if (dragState) {
+      dragState = null;
+      scheduleNotify();
+    }
+  });
+
+  canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.12 : 0.89;
+    const nextZoom = Math.max(0.25, Math.min(4.0, view.zoom * factor));
+    view.x = e.clientX - (e.clientX - view.x) * (nextZoom / view.zoom);
+    view.y = e.clientY - (e.clientY - view.y) * (nextZoom / view.zoom);
+    view.zoom = nextZoom;
+    render();
+  }, { passive: false });
+
+  window.addEventListener("keydown", e => {
+    if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+    if (e.code === "Space") { spaceDown = true; e.preventDefault(); }
+    if (e.key === "Delete") deleteSelected();
+    if (e.ctrlKey && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); }
+    if (e.ctrlKey && e.key.toLowerCase() === "y") { e.preventDefault(); redo(); }
+  });
+  window.addEventListener("keyup", e => {
+    if (e.code === "Space") spaceDown = false;
+  });
+
+  function loadImageBlob(blob) {
+    if (!blob || !ALLOWED_MIMES.has(blob.type)) {
+      postHost("ERROR", { message: "Yalnızca PNG, JPEG veya WebP görselleri kabul edilir." });
+      return;
+    }
+    if (blob.size > MAX_PAYLOAD_BYTES) {
+      postHost("ERROR", { message: "Görsel boyutu 8 MB sınırını aşıyor." });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        let tw = img.width;
+        let th = img.height;
+        if (Math.max(tw, th) > MAX_IMG_DIM) {
+          const ratio = MAX_IMG_DIM / Math.max(tw, th);
+          tw = Math.round(tw * ratio);
+          th = Math.round(th * ratio);
+        }
+        const off = document.createElement("canvas");
+        off.width = tw;
+        off.height = th;
+        off.getContext("2d").drawImage(img, 0, 0, tw, th);
+        const dataUrl = off.toDataURL("image/jpeg", 0.90);
+        if (dataUrl.length > MAX_PAYLOAD_BYTES * 1.4) {
+          postHost("ERROR", { message: "Sıkıştırılmış görsel boyutu sınırı aşıyor." });
+          return;
+        }
+        bgImage = img;
+        doc.imageWidthPx = tw;
+        doc.imageHeightPx = th;
+        doc.backgroundImageDataUrl = dataUrl;
+        view.zoom = Math.min(1.0, (window.innerWidth - 60) / tw, (window.innerHeight - 100) / th);
+        view.x = Math.max(20, (window.innerWidth - tw * view.zoom) / 2);
+        view.y = Math.max(66, (window.innerHeight - th * view.zoom) / 2);
+        scheduleNotify();
+        render();
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(blob);
+  }
+
+  fileInput.addEventListener("change", e => {
+    const file = e.target.files && e.target.files[0];
+    if (file) loadImageBlob(file);
+    fileInput.value = "";
+  });
+
+  window.addEventListener("paste", e => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type && ALLOWED_MIMES.has(items[i].type)) {
+        loadImageBlob(items[i].getAsFile());
+        break;
+      }
+    }
+  });
+
+  function exportPlan() {
+    rebuildSegments();
+    const off = document.createElement("canvas");
+    off.width = doc.imageWidthPx;
+    off.height = doc.imageHeightPx;
+    const offCtx = off.getContext("2d");
+    drawScene(offCtx, true);
+    const pngDataUrl = off.toDataURL("image/png");
+    postHost("EXPORT_RESULT", {
+      document: Object.assign({}, doc, { backgroundImageDataUrl: null }),
+      pngDataUrl: pngDataUrl
+    });
+  }
+
+  window.sitePlanHost = {
+    setTheme: function (theme) {
+      document.body.classList.remove("theme-light", "theme-dark", "theme-glass");
+      if (theme === "dark") document.body.classList.add("theme-dark");
+      else if (theme === "glass") document.body.classList.add("theme-glass");
+      else document.body.classList.add("theme-light");
+      render();
+    },
+    setPendingCatalogItem: function (item) {
+      pendingCatalogItem = item || null;
+      if (item) setActiveTool(item.kind === 0 ? "camera" : "hub");
+    },
+    loadPlan: function (nextDoc) {
+      if (!nextDoc) return;
+      doc = Object.assign({}, doc, nextDoc);
+      if (doc.backgroundImageDataUrl) {
+        const img = new Image();
+        img.onload = () => { bgImage = img; render(); };
+        img.src = doc.backgroundImageDataUrl;
+      }
+      scheduleNotify();
+      render();
+    },
+    updateNode: function (nodeId, patch) {
+      const node = doc.nodes.find(n => n.id === nodeId);
+      if (!node || !patch) return;
+      snapshot();
+      Object.assign(node, patch);
+      scheduleNotify();
+      render();
+    },
+    deleteSelected: deleteSelected,
+    openFilePicker: function () { fileInput.click(); },
+    requestExport: exportPlan
+  };
+
+  resizeCanvas();
+  updateStatusPill();
+  postHost("READY", { version: 1 });
+})();
+</script>
+</body>
+</html>

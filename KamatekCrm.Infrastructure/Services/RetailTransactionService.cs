@@ -120,7 +120,10 @@ public sealed class RetailTransactionService : IRetailTransactionService
                 TaxTotal = command.Items.Sum(item => item.LineTotal - ((item.UnitPrice * item.Quantity) - item.DiscountAmount)),
                 TotalAmount = total,
                 Notes = command.Notes?.Trim() ?? "POS Perakende Satış",
-                Status = SalesOrderStatus.Completed
+                Status = SalesOrderStatus.Completed,
+                CreatedBy = string.IsNullOrWhiteSpace(command.CreatedBy)
+                    ? null
+                    : (command.CreatedBy.Trim().Length > 128 ? command.CreatedBy.Trim()[..128] : command.CreatedBy.Trim())
             };
             foreach (var line in command.Items)
             {
@@ -251,6 +254,41 @@ public sealed class RetailTransactionService : IRetailTransactionService
                         });
                     }
                 }
+            }
+
+            // @anchor: wf1a-w05-pos-stamp-standard-quote
+            if (command.SourceStandardQuoteId is > 0)
+            {
+                var sourceQuote = await context.Quotes
+                    .SingleOrDefaultAsync(q => q.Id == command.SourceStandardQuoteId.Value && !q.IsDeleted, cancellationToken);
+                if (sourceQuote is null)
+                    return await FailAsync<SaleTransactionResult>(transaction, "Kaynak malzeme teklifi bulunamadı.", cancellationToken);
+                if (sourceQuote.ConvertedSalesOrderId.HasValue)
+                    return await FailAsync<SaleTransactionResult>(transaction, $"Bu teklif daha önce #{sourceQuote.ConvertedSalesOrderId.Value} satışına dönüştürülmüş.", cancellationToken);
+
+                var convUtc = DateTime.UtcNow;
+                var convKey = command.QuoteConversionIdempotencyKey.HasValue && command.QuoteConversionIdempotencyKey.Value != Guid.Empty
+                    ? command.QuoteConversionIdempotencyKey.Value
+                    : Guid.NewGuid();
+                sourceQuote.ConvertedSalesOrderId = order.Id;
+                sourceQuote.ConvertedAtUtc = convUtc;
+                sourceQuote.UpdatedAtUtc = convUtc;
+                sourceQuote.FulfillmentStatus = command.CreateCustomerCustodyReservations
+                    ? QuoteFulfillmentStatus.SoldPendingPickup
+                    : QuoteFulfillmentStatus.Delivered;
+
+                context.ActivityLogs.Add(new ActivityLog
+                {
+                    Action = "Update",
+                    ActionType = "Update",
+                    EntityName = "StandardQuote",
+                    RecordId = sourceQuote.Id.ToString(),
+                    ReferenceId = $"STANDARD-QUOTE-CONVERT:{convKey:N}",
+                    Description = $"Teklif #{sourceQuote.QuoteNumber} POS satışı #{order.OrderNumber} ile kapatıldı.",
+                    Username = command.CreatedBy,
+                    Timestamp = convUtc,
+                    UserAgent = "WPF Client"
+                });
             }
 
             AddAudit(context, "Create", "SalesOrder", order.Id.ToString(), $"Satış tamamlandı: {order.OrderNumber}, {total:N2} ₺", command.CreatedBy);

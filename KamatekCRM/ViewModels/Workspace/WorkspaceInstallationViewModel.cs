@@ -137,7 +137,7 @@ namespace KamatekCrm.ViewModels
                 await planVm.InitializeAsync(Technician == "—" || Technician == "Atanmadı" ? null : Technician);
 
                 var planWindow = new SchedulePlanningWindow(planVm) { Owner = _ownerProvider() };
-                if (planWindow.ShowDialog() != true) return;
+                if (WpfDialogService.ShowModalWindow(planWindow) != true) return;
 
                 var result = await _commandService.PlanInstallationAsync(new PlanInstallationRequest(
                     _jobId,
@@ -188,7 +188,7 @@ namespace KamatekCrm.ViewModels
                 }
 
                 var window = new InstallationEditorWindow(vm) { Owner = _ownerProvider() };
-                window.ShowDialog();
+                WpfDialogService.ShowModalWindow(window);
                 await _refresh();
             }
             catch (Exception ex)

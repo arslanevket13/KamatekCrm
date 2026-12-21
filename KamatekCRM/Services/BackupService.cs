@@ -237,6 +237,18 @@ public sealed class BackupService : IBackupService
 
     public static string ResolvePsqlPath(int serverMajor = 0) => ResolvePostgresTool("psql.exe", serverMajor);
 
+    public static string? TryResolvePgRestorePath(int serverMajor = 0)
+    {
+        try
+        {
+            return ResolvePostgresTool("pg_restore.exe", serverMajor);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Aktif sistemde çözümlenen pg_dump yolunu ve sürüm bilgisini döndürür (Ayarlar/Tanılama ekranları için).
     /// </summary>

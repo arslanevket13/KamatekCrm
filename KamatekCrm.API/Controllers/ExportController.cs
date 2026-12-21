@@ -2,6 +2,9 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using KamatekCrm.Infrastructure.Data;
 using KamatekCrm.API.Services;
+using KamatekCrm.ApplicationCore.Interfaces;
+using KamatekCrm.ApplicationCore.Security;
+using KamatekCrm.Shared.DTOs;
 using Microsoft.AspNetCore.Authorization;
 
 namespace KamatekCrm.API.Controllers
@@ -13,33 +16,38 @@ namespace KamatekCrm.API.Controllers
     {
         private readonly AppDbContext _context;
         private readonly IExcelService _excel;
+        private readonly IApplicationAuthorizationService _authorization;
 
-        public ExportController(AppDbContext context, IExcelService excel)
+        public ExportController(AppDbContext context, IExcelService excel, IApplicationAuthorizationService authorization)
         {
             _context = context;
             _excel = excel;
+            _authorization = authorization;
         }
 
+        private const int MaxExportRows = 10_000;
+
         /// <summary>
-        /// Servis işlerini Excel'e export et
+        /// Servis işlerini Excel'e export et (<=366 gün, max 10.000 satır, LaborCost ViewCosts maskeli)
         /// </summary>
         [HttpGet("service-jobs")]
         public async Task<IActionResult> ExportServiceJobs(
             [FromQuery] DateTime? startDate,
             [FromQuery] DateTime? endDate)
         {
-            var query = _context.ServiceJobs
-                .Include(j => j.Customer)
-                .Include(j => j.AssignedUser)
-                .AsQueryable();
+            var canViewCost = _authorization.IsAuthorized(ApplicationPermission.ViewCosts);
+            var end = (endDate ?? DateTime.UtcNow).ToUniversalTime();
+            var start = (startDate ?? end.AddDays(-90)).ToUniversalTime();
+            if (start > end) start = end.AddDays(-30);
+            if ((end - start).TotalDays > 366)
+                return BadRequest(ApiResponse<object>.Fail("Dışa aktarma tarih aralığı en fazla 366 gün olabilir."));
 
-            if (startDate.HasValue)
-                query = query.Where(j => j.CreatedDate >= startDate.Value);
-            if (endDate.HasValue)
-                query = query.Where(j => j.CreatedDate <= endDate.Value);
+            var query = _context.ServiceJobs.AsNoTracking()
+                .Where(j => j.CreatedDate >= start && j.CreatedDate <= end);
 
             var data = await query
                 .OrderByDescending(j => j.CreatedDate)
+                .Take(MaxExportRows)
                 .Select(j => new ServiceJobExportRow
                 {
                     Id = j.Id,
@@ -51,7 +59,7 @@ namespace KamatekCrm.API.Controllers
                     CreatedDate = j.CreatedDate,
                     CompletedDate = j.CompletedDate,
                     Price = j.Price,
-                    LaborCost = j.LaborCost
+                    LaborCost = canViewCost ? j.LaborCost : 0m
                 })
                 .ToListAsync();
 
@@ -69,8 +77,9 @@ namespace KamatekCrm.API.Controllers
         [HttpGet("customers")]
         public async Task<IActionResult> ExportCustomers()
         {
-            var data = await _context.Customers
+            var data = await _context.Customers.AsNoTracking()
                 .OrderBy(c => c.FullName)
+                .Take(MaxExportRows)
                 .Select(c => new CustomerExportRow
                 {
                     Id = c.Id,
@@ -97,8 +106,9 @@ namespace KamatekCrm.API.Controllers
         [HttpGet("categories")]
         public async Task<IActionResult> ExportCategories()
         {
-            var data = await _context.Categories
+            var data = await _context.Categories.AsNoTracking()
                 .OrderBy(c => c.Name)
+                .Take(MaxExportRows)
                 .Select(c => new
                 {
                     c.Id,

@@ -132,15 +132,32 @@
             
             <!-- === EYLEM BUTONLARI === -->
             <Border Grid.Row="2" Style="{DynamicResource CardBorder}" Margin="0,0,0,8" Padding="8">
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                    <Button Content="💾 Kaydet" Command="{Binding SaveRouteCommand}" 
-                            Background="{DynamicResource ThemeSuccess}" Style="{StaticResource ActionBtn}" Margin="0,0,4,0"/>
-                    <Button Content="⚡ Optimize" Command="{Binding OptimizeRouteCommand}" 
-                            Background="{DynamicResource ThemeWarning}" Style="{StaticResource ActionBtn}" Margin="0,0,4,0"/>
-                    <Button Content="🗑 Temizle" Command="{Binding ClearRouteCommand}" 
-                            Background="{DynamicResource TextFillColorSecondaryBrush}" Style="{StaticResource ActionBtn}" Margin="0,0,4,0"/>
-                    <Button Content="🔄" Command="{Binding RefreshCommand}" 
-                            Background="{DynamicResource ThemePrimary}" Style="{StaticResource ActionBtn}"/>
+                <StackPanel>
+                    <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,6">
+                        <Button Content="Kaydet" Command="{Binding SaveRouteCommand}"
+                                Background="{DynamicResource ThemeSuccess}" Style="{StaticResource ActionBtn}"
+                                Margin="0,0,4,4" Padding="10,6" AutomationProperties.Name="Rotayı Kaydet"/>
+                        <Button Content="Optimize" Command="{Binding OptimizeRouteCommand}"
+                                Background="{DynamicResource ThemeWarning}" Style="{StaticResource ActionBtn}"
+                                Margin="0,0,4,4" Padding="10,6" AutomationProperties.Name="Rotayı Optimize Et"/>
+                        <Button Content="Temizle" Command="{Binding ClearRouteCommand}"
+                                Background="{DynamicResource TextFillColorSecondaryBrush}" Style="{StaticResource ActionBtn}"
+                                Margin="0,0,4,4" Padding="10,6" AutomationProperties.Name="Rotayı Temizle"/>
+                        <Button Content="Yenile" Command="{Binding RefreshCommand}"
+                                Background="{DynamicResource ThemePrimary}" Style="{StaticResource ActionBtn}"
+                                Margin="0,0,0,4" Padding="10,6" AutomationProperties.Name="Rotayı Yenile"/>
+                    </WrapPanel>
+                    <WrapPanel HorizontalAlignment="Center">
+                        <Button Content="Akıllı Dağıt" Command="{Binding AutoDispatchMultiTechCommand}"
+                                Background="{DynamicResource StatusInfoFg}" Style="{StaticResource ActionBtn}"
+                                Margin="0,0,4,0" Padding="9,5" FontSize="11" AutomationProperties.Name="Çoklu Teknisyen Akıllı Dağıt"/>
+                        <Button Content="WhatsApp" Command="{Binding SendTechnicianWhatsAppCommand}"
+                                Background="{DynamicResource StatusSuccessFg}" Style="{StaticResource ActionBtn}"
+                                Margin="0,0,4,0" Padding="9,5" FontSize="11" AutomationProperties.Name="Teknisyene WhatsApp Brifingi Gönder"/>
+                        <Button Content="Grup Özet" Command="{Binding SendTeamGroupWhatsAppCommand}"
+                                Background="{DynamicResource ThemePrimary}" Style="{StaticResource ActionBtn}"
+                                Padding="9,5" FontSize="11" AutomationProperties.Name="Ekip Grubuna Özet Gönder"/>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
             
@@ -189,6 +206,12 @@
                                                 
                                                 <!-- Butonlar -->
                                                 <StackPanel Grid.Column="2" Orientation="Vertical" VerticalAlignment="Center">
+                                                    <Button Content="Kilit" FontSize="10" Padding="4,1" Margin="0,0,0,2"
+                                                            Command="{Binding DataContext.ToggleLockStopCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}" Cursor="Hand"
+                                                            Foreground="{DynamicResource ThemeWarning}" Background="Transparent" BorderThickness="0"
+                                                            ToolTip="Durağı kilitle veya kilidi aç"
+                                                            AutomationProperties.Name="Durağı Kilitle"/>
                                                     <Button Content="▲" FontSize="10" Padding="4,0" Margin="0,0,0,0"
                                                             Command="{Binding DataContext.MoveUpCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                             CommandParameter="{Binding}" Cursor="Hand" Background="Transparent" BorderThickness="0"/>
@@ -249,6 +272,235 @@
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </TabItem>
+
+                <!-- RP1B: Akilli Otopilot Sekmesi (0 ShowDialog) -->
+                <TabItem Header="Otopilot">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Vardiya Yükü" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <TextBlock Text="{Binding ShiftLoadDisplay}" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,2,0,8"/>
+
+                                <TextBlock Text="Seçili Durak Link / Konum Çöz" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <Grid Margin="0,2,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding LocationInputText, UpdateSourceTrigger=PropertyChanged}"
+                                             Margin="0,0,4,0" Padding="6,4" FontSize="11"
+                                             ToolTip="maps.app.goo.gl linki veya enlem,boylam"
+                                             AutomationProperties.Name="Durak Konum Linki"/>
+                                    <Button Grid.Column="1" Content="Çöz" Command="{Binding ResolveLocationForStopCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource ThemePrimary}"
+                                            Padding="10,4" FontSize="11" AutomationProperties.Name="Konumu Çöz ve Kaydet"/>
+                                </Grid>
+
+                                <TextBlock Text="Kim En Yakın? (Acil İş)" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <Grid Margin="0,2,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding NearestQueryInput, UpdateSourceTrigger=PropertyChanged}"
+                                             Margin="0,0,4,0" Padding="6,4" FontSize="11"
+                                             ToolTip="Adres, koordinat veya harita linki"
+                                             AutomationProperties.Name="Acil İş Konumu"/>
+                                    <Button Grid.Column="1" Content="Bul" Command="{Binding FindNearestTechniciansCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource StatusInfoFg}"
+                                            Padding="10,4" FontSize="11" AutomationProperties.Name="En Yakın Teknisyeni Bul"/>
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding NearestSuggestions}" Margin="0,0,0,8">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource ThemeSurface}" BorderBrush="{DynamicResource ThemeBorder}"
+                                                    BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="{Binding TechnicianName}" FontWeight="SemiBold" FontSize="11"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        <TextBlock FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}">
+                                                            <Run Text="{Binding DistanceKm, StringFormat={}{0:N1} km, Mode=OneWay}"/>
+                                                            <Run Text=" · "/>
+                                                            <Run Text="{Binding FreeShiftMinutes, StringFormat={}Boş {0} dk, Mode=OneWay}"/>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="Seç"
+                                                            Command="{Binding DataContext.AssignNearestTechnicianCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource StatusSuccessFg}"
+                                                            Padding="8,4" FontSize="10" AutomationProperties.Name="Teknisyeni Seç"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Text="Çoklu-Teknisyen Panosu" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,4"/>
+                                <ItemsControl ItemsSource="{Binding MultiTechSummaries}" Margin="0,0,0,8">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource ThemeSurface}" BorderBrush="{DynamicResource ThemeBorder}"
+                                                    BorderThickness="1" CornerRadius="6" Padding="8,6" Margin="0,0,0,4">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel Grid.Column="0">
+                                                        <TextBlock Text="{Binding TechnicianName}" FontWeight="SemiBold" FontSize="11"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                                        <TextBlock Text="{Binding StatsDisplay}" FontSize="10" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                                        <TextBlock Text="{Binding LoadDisplay}" FontSize="10" FontWeight="SemiBold" Foreground="{DynamicResource StatusWarningFg}"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Content="Uygula"
+                                                            Command="{Binding DataContext.ApplyDispatchCardCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}"
+                                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource ThemePrimary}"
+                                                            Padding="8,4" FontSize="10" AutomationProperties.Name="Dağıtım Planını Uygula"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Text="Şirket Merkezi (Stop 0)" FontSize="11" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <Grid Margin="0,2,0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Grid.Column="0" Text="{Binding OfficeMapsUrlInput, UpdateSourceTrigger=PropertyChanged}"
+                                             Margin="0,0,4,0" Padding="6,4" FontSize="11"
+                                             ToolTip="Şirket merkezi harita linki veya koordinat"
+                                             AutomationProperties.Name="Şirket Merkezi Konumu"/>
+                                    <Button Grid.Column="1" Content="Kaydet" Command="{Binding SaveOfficeLocationCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource StatusSuccessFg}"
+                                            Padding="10,4" FontSize="11" AutomationProperties.Name="Şirket Merkezini Kaydet"/>
+                                </Grid>
+
+                                <TextBlock Text="{Binding AutopilotStatusMessage}" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </TabItem>
+
+                <!-- W09: Sabah Cikisi Cantasi (Pick-List & Arac Transferi, 0 ShowDialog) -->
+                <TabItem Header="Sabah Çıkış">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                                <TextBlock Text="Sabah Çıkış Çantası (Pick-List)" FontSize="13" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                                <TextBlock Text="Kaynak Depo" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox ItemsSource="{Binding PickListSourceWarehouses}" SelectedItem="{Binding SelectedSourceWarehouse}"
+                                          DisplayMemberPath="Name" Margin="0,2,0,6"
+                                          AutomationProperties.Name="Pick-List Kaynak Depo"/>
+                                <TextBlock Text="Araç Deposu" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                <ComboBox ItemsSource="{Binding PickListVehicleWarehouses}" SelectedItem="{Binding SelectedVehicleWarehouse}"
+                                          DisplayMemberPath="Name" Margin="0,2,0,8"
+                                          AutomationProperties.Name="Pick-List Araç Deposu"/>
+                                <WrapPanel Orientation="Horizontal">
+                                    <Button Content="Listeyi Hesapla" Command="{Binding CalculateMorningPickListCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource ThemePrimary}"
+                                            Margin="0,0,6,6" Padding="10,6" FontSize="11"
+                                            AutomationProperties.Name="Sabah Çıkış Malzeme Listesini Hesapla"/>
+                                    <Button Content="Araca Transfer Et" Command="{Binding TransferPickListToVehicleCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource StatusSuccessFg}"
+                                            Margin="0,0,6,6" Padding="10,6" FontSize="11"
+                                            AutomationProperties.Name="Araç Deposuna Transfer Et"/>
+                                    <Button Content="PDF Yazdır" Command="{Binding ExportPickListPdfCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource TextSecondaryBrush}"
+                                            Margin="0,0,6,6" Padding="10,6" FontSize="11"
+                                            AutomationProperties.Name="Pick-List PDF Yazdır"/>
+                                </WrapPanel>
+                                <TextBlock Text="{Binding PickListStatusMessage}" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,4"/>
+                            </StackPanel>
+                            <DataGrid ItemsSource="{Binding PickListLines}" AutoGenerateColumns="False" IsReadOnly="True"
+                                      ColumnHeaderHeight="36" CanUserAddRows="False"
+                                      AutomationProperties.Name="Sabah Çıkış Malzeme Listesi">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Ürün" Binding="{Binding ProductName}" Width="*"/>
+                                    <DataGridTextColumn Header="İşler" Binding="{Binding ContributingJobLabels}" Width="72"/>
+                                    <DataGridTextColumn Header="İht." Binding="{Binding TotalRequiredQty}" Width="42"/>
+                                    <DataGridTextColumn Header="Araç" Binding="{Binding AlreadyInVehicleQty}" Width="44"/>
+                                    <DataGridTextColumn Header="Alın." Binding="{Binding NetToLoadQty}" Width="44"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </Border>
+                </TabItem>
+                <!-- SU4B U10: Araç Standart Çanta (Min-Stok) ve Rota Km/Yakıt Özeti -->
+                <TabItem Header="Araç Çanta">
+                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1" CornerRadius="8" Padding="10">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel>
+                                <TextBlock Text="Araç Standart Çanta (Min-Stok)" FontSize="12.5" FontWeight="Bold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,6"/>
+                                <WrapPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                    <TextBox Text="{Binding NewKitProductIdText, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="80" Height="26" Margin="0,0,4,4" FontSize="11"
+                                             ToolTip="Ürün ID" AutomationProperties.Name="Çanta ürün kimliği"/>
+                                    <TextBox Text="{Binding NewKitMinQtyText, UpdateSourceTrigger=PropertyChanged}"
+                                             Width="50" Height="26" Margin="0,0,4,4" FontSize="11"
+                                             ToolTip="Min Adet" AutomationProperties.Name="Minimum adet"/>
+                                    <Button Content="Ekle" Command="{Binding AddVanKitTemplateItemCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource ThemePrimary}"
+                                            Padding="10,4" FontSize="11" Margin="0,0,4,4" AutomationProperties.Name="Çanta şablonuna ekle"/>
+                                    <Button Content="Kontrol Et" Command="{Binding EvaluateVanKitCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource StatusInfoFg}"
+                                            Padding="10,4" FontSize="11" Margin="0,0,4,4" AutomationProperties.Name="Araç eksiklerini kontrol et"/>
+                                    <Button Content="Eksikleri Yükle" Command="{Binding ReplenishVanKitCommand}"
+                                            Style="{StaticResource ActionBtn}" Background="{DynamicResource StatusSuccessFg}"
+                                            Padding="10,4" FontSize="11" Margin="0,0,0,4" AutomationProperties.Name="Eksikleri araç deposuna yükle"/>
+                                </WrapPanel>
+                                <TextBlock Text="{Binding VanKitStatusMessage}" FontSize="11" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,6"/>
+                                <DataGrid ItemsSource="{Binding VanKitShortages}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          ColumnHeaderHeight="36" CanUserAddRows="False" MaxHeight="160" Margin="0,0,0,8"
+                                          Visibility="{Binding HasVanKitShortages, Converter={StaticResource BoolToVis}}"
+                                          AutomationProperties.Name="Araç çantası eksik listesi">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Ürün" Binding="{Binding ProductName}" Width="*"/>
+                                        <DataGridTextColumn Header="Min" Binding="{Binding MinQuantity}" Width="40"/>
+                                        <DataGridTextColumn Header="Araç" Binding="{Binding CurrentVehicleQty}" Width="42"/>
+                                        <DataGridTextColumn Header="Eksik" Binding="{Binding ShortageQty}" Width="46"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+
+                                <TextBlock Text="Rota Km / Yakıt Özeti (₺/km)" FontSize="11.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,4,0,4"
+                                           Visibility="{Binding HasFuelAnomalies, Converter={StaticResource BoolToVis}}"/>
+                                <DataGrid ItemsSource="{Binding FuelAnomalies}" AutoGenerateColumns="False" IsReadOnly="True"
+                                          ColumnHeaderHeight="36" CanUserAddRows="False" MaxHeight="140"
+                                          Visibility="{Binding HasFuelAnomalies, Converter={StaticResource BoolToVis}}"
+                                          AutomationProperties.Name="Rota yakıt anomali tablosu">
+                                    <DataGrid.Columns>
+                                        <DataGridTextColumn Header="Teknisyen" Binding="{Binding TechnicianName}" Width="*"/>
+                                        <DataGridTextColumn Header="km" Binding="{Binding PlannedKm, StringFormat={}{0:N1}}" Width="46"/>
+                                        <DataGridTextColumn Header="Yakıt" Binding="{Binding FuelExpense, StringFormat={}{0:N0}}" Width="55"/>
+                                        <DataGridTextColumn Header="₺/km" Binding="{Binding CostPerKm, StringFormat={}{0:N2}}" Width="52"/>
+                                    </DataGrid.Columns>
+                                </DataGrid>
+                            </StackPanel>
                         </ScrollViewer>
                     </Border>
                 </TabItem>

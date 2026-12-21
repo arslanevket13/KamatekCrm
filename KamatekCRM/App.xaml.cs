@@ -336,6 +336,31 @@ namespace KamatekCrm
                         services.AddSingleton<InteractionSlaMonitorHostedService>();
                         services.AddHostedService(provider => provider.GetRequiredService<InteractionSlaMonitorHostedService>());
 
+                        // @anchor: wf3a-di-registration
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IMaintenanceContractService, KamatekCrm.Infrastructure.Services.MaintenanceContractService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IFieldLogisticsService, KamatekCrm.Infrastructure.Services.FieldLogisticsService>();
+                        // @anchor: rp1a-di-registration
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.ILocationResolverService, KamatekCrm.Infrastructure.Services.LocationResolverService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.ISmartRouteDispatchService, KamatekCrm.Infrastructure.Services.SmartRouteDispatchService>();
+                        // @anchor: su1a-di-registration
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.ISmartPurchasingGuardService, KamatekCrm.Infrastructure.Services.SmartPurchasingGuardService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IQuoteCostDriftService, KamatekCrm.Infrastructure.Services.QuoteCostDriftService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IDataHygieneService, KamatekCrm.Infrastructure.Services.DataHygieneService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IBossDigestService, KamatekCrm.Infrastructure.Services.BossDigestService>();
+                        // @anchor: su2a-di-registration
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.ISmartPosIntelligenceService, KamatekCrm.Infrastructure.Services.SmartPosIntelligenceService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.ICustomerIntelligenceService, KamatekCrm.Infrastructure.Services.CustomerIntelligenceService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IOperationsRadarService, KamatekCrm.Infrastructure.Services.OperationsRadarService>();
+                        // @anchor: su3a-di-registration
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IBankCsvMatcherService, KamatekCrm.Infrastructure.Services.BankCsvMatcherService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IInventoryIntelligenceService, KamatekCrm.Infrastructure.Services.InventoryIntelligenceService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IFaultSuggestionService, KamatekCrm.Infrastructure.Services.FaultSuggestionService>();
+                        // @anchor: su4a-di-registration
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.ICallerCardLookupService, KamatekCrm.Infrastructure.Services.CallerCardLookupService>();
+                        services.AddScoped<KamatekCrm.ApplicationCore.Interfaces.IVanKitAndFuelService, KamatekCrm.Infrastructure.Services.VanKitAndFuelService>();
+                        services.AddSingleton<MaintenanceRenewalHostedService>();
+                        services.AddHostedService(provider => provider.GetRequiredService<MaintenanceRenewalHostedService>());
+
                     })
 
                     .Build();
@@ -414,6 +439,15 @@ namespace KamatekCrm
 
                 var loginViewModel = navigationService.CurrentView as LoginViewModel;
                 await InitializeDatabaseOnStartupAsync(loginViewModel, mainWindow, _appCts.Token);
+
+                try
+                {
+                    ServiceProvider?.GetService<Services.LanSync.IPostgresLanSyncService>()?.Start();
+                }
+                catch (Exception ex)
+                {
+                    System.Diagnostics.Debug.WriteLine($"LanSync start: {ex.Message}");
+                }
 
                 // Açılış sonrasında ana pencere ve login akışını bloklamadan güncelleme denetimi (5s gecikmeli, await edilebilir)
                 await CheckStartupUpdatesAsync(_appCts.Token);
@@ -1224,6 +1258,26 @@ namespace KamatekCrm
 
         protected override void OnExit(ExitEventArgs e)
         {
+            try
+            {
+                var lanSync = ServiceProvider?.GetService<Services.LanSync.IPostgresLanSyncService>();
+                lanSync?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"LanSync dispose: {ex.Message}");
+            }
+
+            try
+            {
+                var scheduler = ServiceProvider?.GetService<Services.Backup.IAutomatedBackupScheduler>();
+                scheduler?.Dispose();
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"BackupScheduler dispose: {ex.Message}");
+            }
+
             _liveDiagnosticsSensorHost?.Dispose();
             _liveDiagnosticsSensorHost = null;
             Log.CloseAndFlush();

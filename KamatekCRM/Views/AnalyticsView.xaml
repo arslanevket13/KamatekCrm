@@ -3,213 +3,599 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.WPF;assembly=LiveChartsCore.SkiaSharpView.WPF"
              xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-             xmlns:km="clr-namespace:KamatekCrm.Components"
-             Background="{DynamicResource SurfacePageBrush}">
-    
+             Background="{DynamicResource SurfacePageBrush}"
+             AutomationProperties.Name="Analitik ve Raporlar Ekranı">
+
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid Margin="32">
+        <Grid Margin="16,14,16,16">
             <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/> <!-- Header & Toolbar -->
-                <RowDefinition Height="Auto"/> <!-- KPI Cards -->
-                <RowDefinition Height="*"/>    <!-- Charts Grid -->
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <!-- ═══════════════ ROW 0: HEADER & FILTERS ═══════════════ -->
-            <DockPanel Grid.Row="0" Margin="0,0,0,32">
-                <!-- Right: Action Buttons & Filter -->
+            <!-- ═══ ROW 0: COMPACT HEADER & ACTIONS ═══ -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,10">
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                    <!-- Date Range Filter -->
-                    <Border Background="{DynamicResource CardBackgroundFillColorDefaultBrush}" 
-                            CornerRadius="8" Padding="4" Margin="0,0,16,0"
-                            BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
-                        <StackPanel Orientation="Horizontal">
-                            <ui:Button Content="Bu Hafta" Command="{Binding SetPeriodCommand}" CommandParameter="Week" Height="32" Padding="12,0" Margin="0,0,4,0" Cursor="Hand">
-                                <ui:Button.Style>
-                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
-                                        <Setter Property="Appearance" Value="Secondary"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsWeekSelected}" Value="True">
-                                                <Setter Property="Appearance" Value="Primary"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </ui:Button.Style>
-                            </ui:Button>
-                            <ui:Button Content="Bu Ay" Command="{Binding SetPeriodCommand}" CommandParameter="Month" Height="32" Padding="12,0" Margin="0,0,4,0" Cursor="Hand">
-                                <ui:Button.Style>
-                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
-                                        <Setter Property="Appearance" Value="Secondary"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsMonthSelected}" Value="True">
-                                                <Setter Property="Appearance" Value="Primary"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </ui:Button.Style>
-                            </ui:Button>
-                            <ui:Button Content="Bu Yıl" Command="{Binding SetPeriodCommand}" CommandParameter="Year" Height="32" Padding="12,0" Cursor="Hand">
-                                <ui:Button.Style>
-                                    <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
-                                        <Setter Property="Appearance" Value="Secondary"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsYearSelected}" Value="True">
-                                                <Setter Property="Appearance" Value="Primary"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </ui:Button.Style>
-                            </ui:Button>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Export Button -->
-                    <ui:Button Content="Rapor İndir (PDF)" 
+                    <ui:Button Content="Yenile"
+                               Icon="{ui:SymbolIcon ArrowClockwise24}"
+                               Command="{Binding RefreshDataCommand}"
+                               Appearance="Secondary"
+                               Height="32" Padding="10,0" Margin="0,0,8,0"
+                               AutomationProperties.Name="Analitik Verilerini Yenile"/>
+                    <ui:Button Content="Yönetici Paketi (PDF+CSV)"
+                               Icon="{ui:SymbolIcon Folder24}"
+                               Command="{Binding RunExecutivePackNowCommand}"
+                               Appearance="Secondary"
+                               Height="32" Padding="10,0" Margin="0,0,8,0"
+                               AutomationProperties.Name="Yönetici Paketi PDF ve CSV Oluştur"/>
+                    <ui:Button Content="PDF Rapor"
                                Icon="{ui:SymbolIcon ArrowDownload24}"
                                Command="{Binding ExportPdfCommand}"
-                               Appearance="Secondary"
-                               Height="40" Padding="16,0" Cursor="Hand"/>
+                               Appearance="Primary"
+                               Height="32" Padding="12,0"
+                               AutomationProperties.Name="Analitik Raporu PDF İndir"/>
                 </StackPanel>
 
-                <!-- Left: Title & Subtitle -->
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <ui:SymbolIcon Symbol="ChartMultiple24" FontSize="28" Foreground="{DynamicResource ThemePrimary}" Margin="0,0,12,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="Analitik &amp; Raporlar" 
-                                   FontSize="28" FontWeight="Bold" 
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ui:SymbolIcon Symbol="ChartMultiple24" FontSize="22" Foreground="{DynamicResource ThemePrimary}" Margin="0,0,8,0"/>
+                    <StackPanel>
+                        <TextBlock Text="Analitik &amp; Raporlar"
+                                   FontSize="20" FontWeight="Bold"
                                    Foreground="{DynamicResource TextHeadingBrush}"/>
+                        <TextBlock Text="{Binding SelectedPeriodDisplay, StringFormat='{}Dönem: {0} · Sunucu taraflı 500k BI motoru'}"
+                                   FontSize="11.5"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
-                    <TextBlock Text="İşletme performansı, teknisyen verimliliği ve gelir trend analizi" 
-                               FontSize="13" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="40,4,0,0"/>
                 </StackPanel>
             </DockPanel>
 
-            <!-- ═══════════════ ROW 1: ENHANCED KPI CARDS ═══════════════ -->
-            <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,32">
-                <!-- KPI 1: Toplam İşler -->
-                <km:KmKpiCard Title="Toplam İş Hacmi"
-                              Value="{Binding TotalJobs}"
-                              Icon="&#xE9D2;"
-                              Subtitle="kayıtlı iş emri"
-                              AccentBrush="{DynamicResource KpiGradientPurple}"
-                              Margin="0,0,24,0"/>
+            <!-- ═══ ROW 1: CLICKABLE PERIOD & MODULE CHIPS ═══ -->
+            <Border Grid.Row="1" CornerRadius="10" Padding="10,8" Margin="0,0,0,12"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Dönem:" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <ui:Button Content="Bugün" Command="{Binding SetPeriodCommand}" CommandParameter="Today" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsTodaySelected}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="7G" Command="{Binding SetPeriodCommand}" CommandParameter="Week" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsWeekSelected}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="30G" Command="{Binding SetPeriodCommand}" CommandParameter="Days30" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsDays30Selected}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="Bu Ay" Command="{Binding SetPeriodCommand}" CommandParameter="Month" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsMonthSelected}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="Çeyrek" Command="{Binding SetPeriodCommand}" CommandParameter="Quarter" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsQuarterSelected}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="Bu Yıl" Command="{Binding SetPeriodCommand}" CommandParameter="Year" Height="28" Padding="10,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsYearSelected}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                    </StackPanel>
 
-                <!-- KPI 2: Tamamlanan -->
-                <km:KmKpiCard Title="Tamamlanan İşler"
-                              Value="{Binding CompletedJobs}"
-                              Icon="&#xE73E;"
-                              Subtitle="başarıyla teslim edildi"
-                              AccentBrush="{DynamicResource KpiGradientGreen}"
-                              Margin="0,0,24,0"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <TextBlock Text="Modül:" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   VerticalAlignment="Center" Margin="12,0,8,0"/>
+                        <ui:Button Content="Özet" Command="{Binding SetModuleCommand}" CommandParameter="Summary" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsSummaryModule}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="Satış" Command="{Binding SetModuleCommand}" CommandParameter="Sales" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsSalesModule}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="Finans" Command="{Binding SetModuleCommand}" CommandParameter="Finance" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsFinanceModule}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="Servis" Command="{Binding SetModuleCommand}" CommandParameter="Service" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsServiceModule}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                        <ui:Button Content="Stok" Command="{Binding SetModuleCommand}" CommandParameter="Stock" Height="28" Padding="10,0" FontSize="11.5">
+                            <ui:Button.Style>
+                                <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                    <Setter Property="Appearance" Value="Secondary"/>
+                                    <Style.Triggers><DataTrigger Binding="{Binding IsStockModule}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                                </Style>
+                            </ui:Button.Style>
+                        </ui:Button>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
-                <!-- KPI 3: Başarı Oranı -->
-                <km:KmKpiCard Title="Servis Başarı Oranı"
-                              Value="{Binding SuccessRate}"
-                              Suffix="%" Format="N1"
-                              Icon="&#xF272;"
-                              Subtitle="müşteri memnuniyet hedefi"
-                              AccentBrush="{DynamicResource KpiGradientCyan}"
-                              Margin="0,0,0,0"/>
+            <!-- ═══ ROW 2: SUB-TAB BAR & BUSY INDICATOR ═══ -->
+            <DockPanel Grid.Row="2" Margin="0,0,0,10">
+                <ui:ProgressRing DockPanel.Dock="Right" IsIndeterminate="True" Width="20" Height="20"
+                                 Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}"/>
+                <StackPanel Orientation="Horizontal">
+                    <ui:Button Content="Genel BI" Command="{Binding SetSubTabCommand}" CommandParameter="Overview" Height="30" Padding="12,0" Margin="0,0,6,0" FontSize="12" AutomationProperties.Name="Genel BI Sekmesi">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Setter Property="Appearance" Value="Secondary"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding IsOverviewSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+                    <ui:Button Content="Anomali &amp; Fırsatlar" Command="{Binding SetSubTabCommand}" CommandParameter="Anomalies" Height="30" Padding="12,0" Margin="0,0,6,0" FontSize="12" AutomationProperties.Name="Anomali ve Fırsatlar Sekmesi">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Setter Property="Appearance" Value="Secondary"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding IsAnomaliesSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+                    <ui:Button Content="ABC &amp; RFM" Command="{Binding SetSubTabCommand}" CommandParameter="AbcRfm" Height="30" Padding="12,0" Margin="0,0,6,0" FontSize="12" AutomationProperties.Name="ABC ve RFM Sekmesi">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Setter Property="Appearance" Value="Secondary"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding IsAbcRfmSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+                    <ui:Button Content="Personel Karneleri" Command="{Binding SetSubTabCommand}" CommandParameter="Scorecards" Height="30" Padding="12,0" Margin="0,0,6,0" FontSize="12" AutomationProperties.Name="Personel Karneleri Sekmesi">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Setter Property="Appearance" Value="Secondary"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding IsScorecardsSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+                    <ui:Button Content="Şablonlar &amp; Paketler" Command="{Binding SetSubTabCommand}" CommandParameter="Templates" Height="30" Padding="12,0" FontSize="12" AutomationProperties.Name="Şablonlar ve Otomatik Paketler Sekmesi">
+                        <ui:Button.Style>
+                            <Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}">
+                                <Setter Property="Appearance" Value="Secondary"/>
+                                <Style.Triggers><DataTrigger Binding="{Binding IsTemplatesSubTab}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers>
+                            </Style>
+                        </ui:Button.Style>
+                    </ui:Button>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- ═══ ROW 3: KPI DELTA CARDS (1366x768 COMPACT) ═══ -->
+            <UniformGrid Grid.Row="3" Columns="4" Margin="0,0,0,12"
+                         Visibility="{Binding IsOverviewSubTab, Converter={StaticResource BoolToVis}}">
+                <!-- Net Satış -->
+                <Border CornerRadius="10" Padding="14,12" Margin="0,0,10,0"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="Net Satış (İade Düşülmüş)" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{Binding NetSales, StringFormat='{}{0:N2} ₺'}"
+                                   FontSize="19" FontWeight="Bold" Margin="0,4,0,2"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding NetSalesDeltaText}" FontSize="11"
+                                   Foreground="{DynamicResource ThemePrimary}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Operasyonel Net -->
+                <Border CornerRadius="10" Padding="14,12" Margin="0,0,10,0"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="Operasyonel Net (Transfer Hariç)" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{Binding OperatingProfit, StringFormat='{}{0:N2} ₺'}"
+                                   FontSize="19" FontWeight="Bold" Margin="0,4,0,2"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock FontSize="11" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextSecondaryBrush}">
+                            <Run Text="Gelir: "/>
+                            <Run Text="{Binding OperatingIncome, StringFormat='{}{0:N0} ₺', Mode=OneWay}"/>
+                            <Run Text=" · Gider: "/>
+                            <Run Text="{Binding OperatingExpense, StringFormat='{}{0:N0} ₺', Mode=OneWay}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+
+                <!-- Brüt Kâr (ViewCosts Maskeli) -->
+                <Border CornerRadius="10" Padding="14,12" Margin="0,0,10,0"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="Brüt Kâr &amp; Marj" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{Binding GrossProfitDisplay}"
+                                   FontSize="19" FontWeight="Bold" Margin="0,4,0,2"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding GrossMarginDisplay}" FontSize="11"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource ThemeSuccess}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Servis Başarı Oranı -->
+                <Border CornerRadius="10" Padding="14,12"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                    <StackPanel>
+                        <TextBlock Text="Servis Başarı Oranı" FontSize="11.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        <TextBlock Text="{Binding SuccessRate, StringFormat='{}%{0:N1}'}"
+                                   FontSize="19" FontWeight="Bold" Margin="0,4,0,2"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock FontSize="11" Typography.NumeralAlignment="Tabular"
+                                   Foreground="{DynamicResource TextSecondaryBrush}">
+                            <Run Text="{Binding CompletedJobs, Mode=OneWay}"/>
+                            <Run Text=" / "/>
+                            <Run Text="{Binding TotalJobs, Mode=OneWay}"/>
+                            <Run Text=" iş tamamlandı"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
             </UniformGrid>
 
-            <!-- ═══════════════ ROW 2: CHARTS GRID ═══════════════ -->
-            <Grid Grid.Row="2">
+            <!-- ═══ ROW 4: 2x2 THEME-AWARE CHARTS GRID (GENEL BI) ═══ -->
+            <Grid Grid.Row="4" Visibility="{Binding IsOverviewSubTab, Converter={StaticResource BoolToVis}}">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*"/>   <!-- Pie Chart -->
-                    <ColumnDefinition Width="1.8*"/> <!-- Bar & Line Charts -->
+                    <ColumnDefinition Width="1*"/>
+                    <ColumnDefinition Width="1.2*"/>
                 </Grid.ColumnDefinitions>
-
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <!-- ═══ 1. PIE CHART: ARIZA TÜRÜ DAĞILIMI ═══ -->
-                <Border Grid.Row="0" Grid.Column="0" Grid.RowSpan="2" CornerRadius="12" Margin="0,0,24,0" Padding="24"
+                <!-- 1. Arıza Türü Dağılımı -->
+                <Border Grid.Row="0" Grid.Column="0" CornerRadius="10" Margin="0,0,10,10" Padding="14,12"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource BorderDefaultBrush}"
-                        BorderThickness="1"
-                        Effect="{DynamicResource Elevation2}">
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Margin="0,0,0,20">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="ChartMultiple24" FontSize="20" Foreground="{DynamicResource ThemePrimary}" Margin="0,0,10,0"/>
-                                <TextBlock Text="Arıza Türü Dağılımı" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                            </StackPanel>
-                            <TextBlock Text="Kategorilere göre iş oranı" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="30,4,0,0"/>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <TextBlock Text="Arıza Türü Dağılımı" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                            <TextBlock Text="Kategorilere göre iş emri oranı" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
-
-                        <lvc:PieChart Grid.Row="1" 
-                                     Series="{Binding JobDistributionSeries}" 
-                                     LegendPosition="Bottom"
-                                     Height="320"/>
+                        <lvc:PieChart Grid.Row="1"
+                                      Series="{Binding JobDistributionSeries}"
+                                      LegendTextPaint="{Binding LegendTextPaint}"
+                                      LegendPosition="Bottom"
+                                      Height="210"/>
                     </Grid>
                 </Border>
 
-                <!-- ═══ 2. COLUMN CHART: TEKNİSYEN PERFORMANSI ═══ -->
-                <Border Grid.Row="0" Grid.Column="1" CornerRadius="12" Margin="0,0,0,24" Padding="24"
+                <!-- 2. En İyi Teknisyenler -->
+                <Border Grid.Row="0" Grid.Column="1" CornerRadius="10" Margin="0,0,0,10" Padding="14,12"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource BorderDefaultBrush}"
-                        BorderThickness="1"
-                        Effect="{DynamicResource Elevation2}">
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Margin="0,0,0,20">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="People24" FontSize="20" Foreground="{DynamicResource ThemeSuccess}" Margin="0,0,10,0"/>
-                                <TextBlock Text="En İyi Teknisyenler (Top 5)" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                            </StackPanel>
-                            <TextBlock Text="Tamamlanan iş sayısına göre personel sıralaması" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="30,4,0,0"/>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <TextBlock Text="En İyi Teknisyenler (Top 5)" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                            <TextBlock Text="Tamamlanan iş sayısına göre sıralama" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
-
-                        <lvc:CartesianChart Grid.Row="1" 
-                                            Series="{Binding TechPerformanceSeries}" 
+                        <lvc:CartesianChart Grid.Row="1"
+                                            Series="{Binding TechPerformanceSeries}"
                                             XAxes="{Binding TechXAxes}"
-                                            Height="220"
+                                            YAxes="{Binding TechYAxes}"
+                                            LegendTextPaint="{Binding LegendTextPaint}"
+                                            Height="210"
                                             TooltipPosition="Top"/>
                     </Grid>
                 </Border>
 
-                <!-- ═══ 3. LINE CHART: AYLIK TREND ═══ -->
-                <Border Grid.Row="1" Grid.Column="1" CornerRadius="12" Margin="0,0,0,0" Padding="24"
+                <!-- 3. Son 6 Ay Tamamlanan İş Trendi -->
+                <Border Grid.Row="1" Grid.Column="0" CornerRadius="10" Margin="0,0,10,0" Padding="14,12"
                         Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
-                        BorderBrush="{DynamicResource BorderDefaultBrush}"
-                        BorderThickness="1"
-                        Effect="{DynamicResource Elevation2}">
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-
-                        <StackPanel Grid.Row="0" Margin="0,0,0,20">
-                            <StackPanel Orientation="Horizontal">
-                                <ui:SymbolIcon Symbol="ChartMultiple24" FontSize="20" Foreground="{DynamicResource ThemeWarning}" Margin="0,0,10,0"/>
-                                <TextBlock Text="Son 6 Ay İş Trendi" FontSize="16" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
-                            </StackPanel>
-                            <TextBlock Text="Aylık tamamlanan servis talepleri değişimi" FontSize="12" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="30,4,0,0"/>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <TextBlock Text="Son 6 Ay Tamamlanan İş Trendi" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                            <TextBlock Text="Yalnızca tamamlanan (Completed) servis kayıtları" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
                         </StackPanel>
-
-                        <lvc:CartesianChart Grid.Row="1" 
-                                            Series="{Binding TrendSeries}" 
+                        <lvc:CartesianChart Grid.Row="1"
+                                            Series="{Binding TrendSeries}"
                                             XAxes="{Binding TrendXAxes}"
-                                            Height="220"
+                                            YAxes="{Binding TrendYAxes}"
+                                            LegendTextPaint="{Binding LegendTextPaint}"
+                                            Height="195"
+                                            TooltipPosition="Top"/>
+                    </Grid>
+                </Border>
+
+                <!-- 4. Son 6 Ay Net Satış Trendi -->
+                <Border Grid.Row="1" Grid.Column="1" CornerRadius="10" Padding="14,12"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Margin="0,0,0,6">
+                            <TextBlock Text="Son 6 Ay Net Satış Trendi" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource TextHeadingBrush}"/>
+                            <TextBlock Text="Tamamlanan satışlar eksi iadeler (₺)" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                        </StackPanel>
+                        <lvc:CartesianChart Grid.Row="1"
+                                            Series="{Binding SalesTrendSeries}"
+                                            XAxes="{Binding SalesTrendXAxes}"
+                                            YAxes="{Binding SalesTrendYAxes}"
+                                            LegendTextPaint="{Binding LegendTextPaint}"
+                                            Height="195"
                                             TooltipPosition="Top"/>
                     </Grid>
                 </Border>
             </Grid>
+
+            <!-- ═══ ROW 4B: ANOMALİ & FIRSATLAR SEKME ═══ -->
+            <StackPanel Grid.Row="4" Visibility="{Binding IsAnomaliesSubTab, Converter={StaticResource BoolToVis}}">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                    <ui:Button Content="Tümü" Command="{Binding SetSeverityFilterCommand}" CommandParameter="All" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                        <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsSeverityAll}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                    </ui:Button>
+                    <ui:Button Content="Kritik" Command="{Binding SetSeverityFilterCommand}" CommandParameter="Critical" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                        <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsSeverityCritical}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                    </ui:Button>
+                    <ui:Button Content="Uyarı" Command="{Binding SetSeverityFilterCommand}" CommandParameter="Warn" Height="28" Padding="10,0" Margin="0,0,4,0" FontSize="11.5">
+                        <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsSeverityWarn}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                    </ui:Button>
+                    <ui:Button Content="Fırsat" Command="{Binding SetSeverityFilterCommand}" CommandParameter="Opportunity" Height="28" Padding="10,0" FontSize="11.5">
+                        <ui:Button.Style><Style TargetType="ui:Button" BasedOn="{StaticResource {x:Type ui:Button}}"><Setter Property="Appearance" Value="Secondary"/><Style.Triggers><DataTrigger Binding="{Binding IsSeverityOpportunity}" Value="True"><Setter Property="Appearance" Value="Primary"/></DataTrigger></Style.Triggers></Style></ui:Button.Style>
+                    </ui:Button>
+                </StackPanel>
+
+                <ItemsControl ItemsSource="{Binding FilteredInsights}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border CornerRadius="8" Padding="12,10" Margin="0,0,0,8"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                                <DockPanel LastChildFill="True">
+                                    <ui:Button DockPanel.Dock="Right" Content="İncele"
+                                               Command="{Binding DataContext.OpenInsightDeepLinkCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                               CommandParameter="{Binding}"
+                                               Appearance="Secondary" Height="28" Padding="12,0" VerticalAlignment="Center"
+                                               AutomationProperties.Name="Anomali Detayını İncele"/>
+                                    <Border DockPanel.Dock="Right" CornerRadius="6" Padding="8,4" Margin="0,0,10,0"
+                                            Background="{DynamicResource SurfacePageBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}" BorderThickness="1"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding MetricBadge}" FontSize="11.5" FontWeight="Bold"
+                                                   Typography.NumeralAlignment="Tabular"
+                                                   Foreground="{DynamicResource ThemePrimary}"/>
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                        <TextBlock Text="{Binding Recommendation}" FontSize="11.5" Margin="0,2,0,0"
+                                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+
+            <!-- ═══ ROW 4C: ABC & RFM SEKME ═══ -->
+            <StackPanel Grid.Row="4" Visibility="{Binding IsAbcRfmSubTab, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding AbcSummaries}" Margin="0,0,0,10">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate><UniformGrid Columns="3"/></ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border CornerRadius="8" Padding="12,10" Margin="0,0,8,0"
+                                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                    BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding AbcClass, StringFormat='{}Sınıf {0}'}" FontSize="13" FontWeight="Bold" Foreground="{DynamicResource ThemePrimary}"/>
+                                    <TextBlock Text="{Binding TotalRevenue, StringFormat='{}{0:N0} ₺'}" FontSize="16" FontWeight="Bold" Typography.NumeralAlignment="Tabular" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                                    <TextBlock Text="{Binding ProductCount, StringFormat='{}{0} ürün'}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}"/>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <TextBlock Text="Aksiyon Öncelikli Müşteri RFM Segmentleri" FontSize="13" FontWeight="Bold"
+                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                <DataGrid ItemsSource="{Binding ActionableRfmCustomers}" AutoGenerateColumns="False"
+                          IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                          MaxHeight="280" Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                          BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                          AutomationProperties.Name="Müşteri RFM Tablosu">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Müşteri" Binding="{Binding CustomerName}" Width="*"/>
+                        <DataGridTextColumn Header="Segment" Binding="{Binding Segment}" Width="110"/>
+                        <DataGridTextColumn Header="Gün" Binding="{Binding RecencyDays}" Width="65">
+                            <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="Typography.NumeralAlignment" Value="Tabular"/><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/></Style></DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="Sipariş" Binding="{Binding Frequency}" Width="70">
+                            <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="Typography.NumeralAlignment" Value="Tabular"/><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/></Style></DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTextColumn Header="Ciro" Binding="{Binding Monetary, StringFormat='{}{0:N0} ₺'}" Width="110">
+                            <DataGridTextColumn.ElementStyle><Style TargetType="TextBlock"><Setter Property="Typography.NumeralAlignment" Value="Tabular"/><Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/></Style></DataGridTextColumn.ElementStyle>
+                        </DataGridTextColumn>
+                        <DataGridTemplateColumn Header="Aksiyon" Width="105">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <ui:Button Content="Takip Aç" Height="24" Padding="8,0" FontSize="11"
+                                               Command="{Binding DataContext.StartCustomerFollowUpCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                               CommandParameter="{Binding}" Appearance="Secondary"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+
+            <!-- ═══ ROW 4D: PERSONEL KARNELERİ SEKME ═══ -->
+            <StackPanel Grid.Row="4" Visibility="{Binding IsScorecardsSubTab, Converter={StaticResource BoolToVis}}">
+                <TextBlock Text="Teknisyen Performans Karnesi" FontSize="13" FontWeight="Bold"
+                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                <DataGrid ItemsSource="{Binding TechnicianScorecards}" AutoGenerateColumns="False"
+                          IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                          MaxHeight="210" Margin="0,0,0,12"
+                          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                          BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                          AutomationProperties.Name="Teknisyen Karnesi Tablosu">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Teknisyen" Binding="{Binding TechnicianName}" Width="*"/>
+                        <DataGridTextColumn Header="Tamamlanan" Binding="{Binding CompletedJobs}" Width="95"/>
+                        <DataGridTextColumn Header="SLA %" Binding="{Binding SlaCompliancePercent, StringFormat='{}{0:N1}%'}" Width="85"/>
+                        <DataGridTextColumn Header="Ort. Saat" Binding="{Binding AvgResolutionHours, StringFormat='{}{0:N1}'}" Width="85"/>
+                        <DataGridTextColumn Header="Tekrar %" Binding="{Binding RepeatFaultRatePercent, StringFormat='{}{0:N1}%'}" Width="85"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <TextBlock Text="Satış / Ödeme Kanalı Karnesi" FontSize="13" FontWeight="Bold"
+                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                <DataGrid ItemsSource="{Binding SalesChannelScorecards}" AutoGenerateColumns="False"
+                          IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                          MaxHeight="190"
+                          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                          BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                          AutomationProperties.Name="Satış Kanalı Karnesi Tablosu">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Kanal" Binding="{Binding ChannelLabel}" Width="*"/>
+                        <DataGridTextColumn Header="Sipariş" Binding="{Binding CompletedOrders}" Width="85"/>
+                        <DataGridTextColumn Header="Net Satış" Binding="{Binding NetSales, StringFormat='{}{0:N0} ₺'}" Width="120"/>
+                        <DataGridTextColumn Header="Ort. Sepet" Binding="{Binding AvgBasket, StringFormat='{}{0:N0} ₺'}" Width="110"/>
+                        <DataGridTextColumn Header="İndirim %" Binding="{Binding DiscountPercent, StringFormat='{}{0:N1}%'}" Width="90"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
+
+            <!-- ═══ ROW 4E: ŞABLONLAR & OTOMATİK PAKETLER SEKME (P2-1B / AN3) ═══ -->
+            <StackPanel Grid.Row="4" Visibility="{Binding IsTemplatesSubTab, Converter={StaticResource BoolToVis}}">
+                <Border CornerRadius="8" Padding="10,8" Margin="0,0,0,10"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1">
+                    <DockPanel>
+                        <ui:Button DockPanel.Dock="Right" Content="Şablon Kaydet" Icon="{ui:SymbolIcon Save24}"
+                                   Command="{Binding SaveCurrentAsTemplateCommand}" Appearance="Primary" Height="32" Padding="12,0"
+                                   AutomationProperties.Name="Aktif Filtreleri Şablon Olarak Kaydet"/>
+                        <ui:Button DockPanel.Dock="Right" Content="Klasörü Aç" Icon="{ui:SymbolIcon FolderOpen24}"
+                                   Command="{Binding OpenLastPackFolderCommand}" Appearance="Secondary" Height="32" Padding="10,0" Margin="0,0,6,0"
+                                   Visibility="{Binding HasLastPackFolder, Converter={StaticResource BoolToVis}}"/>
+                        <ui:TextBox Text="{Binding NewTemplateName, UpdateSourceTrigger=PropertyChanged}"
+                                    PlaceholderText="Yeni şablon adı (boşsa dönem+modül adı kullanılır)"
+                                    Height="32" Margin="0,0,8,0" Foreground="{DynamicResource TextPrimaryBrush}"/>
+                    </DockPanel>
+                </Border>
+
+                <TextBlock Text="Kayıtlı Rapor Şablonları" FontSize="13" FontWeight="Bold"
+                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                <DataGrid ItemsSource="{Binding SavedTemplates}" AutoGenerateColumns="False"
+                          IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                          MaxHeight="185" Margin="0,0,0,12"
+                          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                          BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                          AutomationProperties.Name="Kayıtlı Rapor Şablonları Tablosu">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Şablon Adı" Binding="{Binding Name}" Width="*"/>
+                        <DataGridTextColumn Header="Modül" Binding="{Binding ModuleKey}" Width="90"/>
+                        <DataGridTextColumn Header="Dönem" Binding="{Binding PeriodKey}" Width="80"/>
+                        <DataGridTextColumn Header="Sabit" Binding="{Binding IsPinned}" Width="60"/>
+                        <DataGridTemplateColumn Header="Aksiyon" Width="190">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:Button Content="Uygula" Height="24" Padding="8,0" Margin="0,0,3,0" FontSize="10.5" Appearance="Primary"
+                                                   Command="{Binding DataContext.ApplyTemplateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        <ui:Button Content="Sabitle" Height="24" Padding="7,0" Margin="0,0,3,0" FontSize="10.5" Appearance="Secondary"
+                                                   Command="{Binding DataContext.TogglePinTemplateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                        <ui:Button Content="Sil" Height="24" Padding="7,0" FontSize="10.5" Appearance="Secondary"
+                                                   Command="{Binding DataContext.DeleteTemplateCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}"/>
+                                    </StackPanel>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <TextBlock Text="Otomatik Paket Çalışma Geçmişi" FontSize="13" FontWeight="Bold"
+                           Foreground="{DynamicResource TextHeadingBrush}" Margin="0,0,0,6"/>
+                <DataGrid ItemsSource="{Binding ScheduledRuns}" AutoGenerateColumns="False"
+                          IsReadOnly="True" CanUserAddRows="False" ColumnHeaderHeight="36"
+                          MaxHeight="185"
+                          Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                          BorderBrush="{DynamicResource BorderDefaultBrush}" BorderThickness="1"
+                          AutomationProperties.Name="Otomatik Paket Çalışma Geçmişi">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Tarih (UTC)" Binding="{Binding ExecutedAtUtc, StringFormat='{}{0:dd.MM.yyyy HH:mm}'}" Width="125"/>
+                        <DataGridTextColumn Header="Format" Binding="{Binding OutputFormat}" Width="80"/>
+                        <DataGridTextColumn Header="Durum" Binding="{Binding Status}" Width="85"/>
+                        <DataGridTextColumn Header="Dosya Yolu" Binding="{Binding FilePath}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </StackPanel>
         </Grid>
     </ScrollViewer>
 </UserControl>
